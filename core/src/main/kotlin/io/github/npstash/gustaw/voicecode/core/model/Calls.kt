@@ -1,0 +1,97 @@
+package io.github.npstash.gustaw.voicecode.core.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** The version of the room protocol that the app speaks. */
+const val ROOM_PROTOCOL: Int = 1
+
+@Serializable
+data class LoginRequest(
+    val user: String,
+    val password: String,
+) {
+    override fun toString(): String = "LoginRequest(user=$user)"
+}
+
+@Serializable
+data class LoginResult(
+    val url: String,
+    val room: String,
+    val identity: String,
+    val token: String,
+    @SerialName("expires_in_s") val expiresInS: Int,
+) {
+    override fun toString(): String = "LoginResult(url=$url, room=$room, identity=$identity)"
+}
+
+@Serializable
+data class LoginError(
+    val error: String,
+    val message: String,
+    @SerialName("retry_after_s") val retryAfterS: Long? = null,
+)
+
+@Serializable
+data class Hello(
+    val protocol: Int,
+    @SerialName("speech_side") val speechSide: SpeechSide? = null,
+    @SerialName("app_version") val appVersion: String? = null,
+)
+
+@Serializable
+data class Welcome(
+    val protocol: Int,
+    val conversation: String,
+    val user: String,
+    val administrator: Boolean,
+    @SerialName("speech_side") val speechSide: SpeechSide,
+)
+
+@Serializable
+data class TypedCommand(
+    val request: String,
+    val text: String,
+)
+
+@Serializable
+data class CommandRun(
+    val request: String,
+    val command: String,
+    val choice: Int? = null,
+    val value: String? = null,
+)
+
+@Serializable
+enum class PlaybackEvent {
+    @SerialName("started")
+    Started,
+
+    @SerialName("ended")
+    Ended,
+
+    @SerialName("failed")
+    Failed,
+}
+
+@Serializable
+data class PlaybackReport(
+    val output: String,
+    val index: Int,
+    val event: PlaybackEvent,
+)
+
+@Serializable
+data class Accepted(
+    val request: String? = null,
+)
+
+/** The RPC error codes of the service. */
+object ServiceErrorCode {
+    const val BAD_REQUEST: Int = 2001
+    const val NO_HELLO: Int = 2002
+    const val UNSUPPORTED_PROTOCOL: Int = 2003
+    const val NOT_ALLOWED: Int = 2004
+    const val UNKNOWN_COMMAND: Int = 2005
+    val all: IntRange = BAD_REQUEST..UNKNOWN_COMMAND
+}

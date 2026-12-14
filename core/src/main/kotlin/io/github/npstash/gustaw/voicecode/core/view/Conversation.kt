@@ -1,0 +1,257 @@
+package io.github.npstash.gustaw.voicecode.core.view
+
+import io.github.npstash.gustaw.voicecode.core.channel.FIRST_SEQ
+import io.github.npstash.gustaw.voicecode.core.config.Configuration
+import io.github.npstash.gustaw.voicecode.core.model.AgentChat
+import io.github.npstash.gustaw.voicecode.core.model.AgentState
+import io.github.npstash.gustaw.voicecode.core.model.ConnectionItem
+import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
+import io.github.npstash.gustaw.voicecode.core.model.ContentItem
+import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
+import io.github.npstash.gustaw.voicecode.core.model.DeliveryItem
+import io.github.npstash.gustaw.voicecode.core.model.DeliveryResult
+import io.github.npstash.gustaw.voicecode.core.model.EntryItem
+import io.github.npstash.gustaw.voicecode.core.model.EntryKind
+import io.github.npstash.gustaw.voicecode.core.model.HistoryEndItem
+import io.github.npstash.gustaw.voicecode.core.model.StateItem
+import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
+import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
+import io.github.npstash.gustaw.voicecode.core.session.CallResult
+import io.github.npstash.gustaw.voicecode.core.session.ConnectStart
+import io.github.npstash.gustaw.voicecode.core.session.Session
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class DeliveryStage {
+    /** The call with the typed command has no answer yet. */
+    Sending,
+    Waiting,
+    Accepted,
+    Failed,
+}
+
+data class EntryDelivery(
+    val stage: DeliveryStage,
+    val reason: String? = null,
+)
+
+data class ConversationEntry(
+    val id: Long?,
+    val kind: EntryKind,
+    val text: String,
+    val original: String? = null,
+    val language: String? = null,
+    val noticeKind: String? = null,
+    val agent: String? = null,
+    val time: String? = null,
+    val history: Boolean = false,
+    /** The request of a typed command of this connection. */
+    val request: String? = null,
+    val delivery: EntryDelivery? = null,
+    /** The entry is from the app: the service did not send it yet. */
+    val local: Boolean = false,
+)
+
+data class ConversationState(
+    val connection: ConnectionState = ConnectionState.Disconnected,
+    val connectionMessage: String? = null,
+    val micOn: Boolean = true,
+    val conversationState: ConversationPhase? = null,
+    val agent: String? = null,
+    val agentState: AgentState? = null,
+    val agentChat: AgentChat? = null,
+    val status: String? = null,
+    val entries: List<ConversationEntry> = emptyList(),
+    val historyLoading: Boolean = false,
+    val device: String? = null,
+    val canSend: Boolean = false,
+)
+
+sealed interface ConversationAction {
+    data object Connect : ConversationAction
+
+    data object Disconnect : ConversationAction
+
+    data class SetMic(val on: Boolean) : ConversationAction
+
+    data class SendTyped(val text: String) : ConversationAction
+
+    data object OpenDevices : ConversationAction
+}
+
+/** The logic of the view Conversation: turns the actions and the content items into states. */
+class ConversationLogic(
+    private val session: Session,
+    private val configuration: Configuration,
+    private val navigation: NavigationLogic,
+    private val settings: SettingsLogic,
+    devices: AudioDevices,
+    private val scope: CoroutineScope,
+) {
+    private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
+    private var entriesMax: Int = configuration.load().config.chatEntriesMax
+
+    val state: StateFlow<ConversationState> = mutableState.asStateFlow()
+
+    init {
+        scope.launch {
+            devices.list.collect { list: AudioDeviceList ->
+                val name: String? = list.devices.firstOrNull { it.id == list.selectedId }?.name
+                mutableState.update { it.copy(device = name) }
+            }
+        }
+    }
+
+    fun onAction(action: ConversationAction) {
+        when (action) {
+            is ConversationAction.Connect -> connect()
+            is ConversationAction.Disconnect -> session.disconnect()
+            is ConversationAction.SetMic -> {
+                session.setMic(on = action.on)
+                mutableState.update { it.copy(micOn = action.on) }
+            }
+            is ConversationAction.SendTyped -> sendTyped(text = action.text.trim())
+            is ConversationAction.OpenDevices -> navigation.onAction(NavigationAction.Open(view = AppView.Devices))
+        }
+    }
+
+    /** Gets one item of the content channel. */
+    fun receive(item: ContentItem) {
+        mutableState.update { reduce(state = it, item = item) }
+    }
+
+    private fun connect() {
+        settings.reload()
+        when (val start: ConnectStart = session.connect()) {
+            is ConnectStart.Missing -> {
+                settings.showMissing(keys = start.keys)
+                navigation.onAction(NavigationAction.Open(view = AppView.Settings))
+            }
+            is ConnectStart.Started -> settings.connectStarted()
+            is ConnectStart.Active -> Unit
+        }
+    }
+
+    private fun sendTyped(text: String) {
+        if (text.isEmpty() || !mutableState.value.canSend) {
+            return
+        }
+        val request: String = session.newRequest()
+        val entry = ConversationEntry(
+            id = null,
+            kind = EntryKind.Typed,
+            text = text,
+            request = request,
+            delivery = EntryDelivery(stage = DeliveryStage.Sending),
+            local = true,
+        )
+        mutableState.update { it.copy(entries = trim(entries = it.entries + entry)) }
+        scope.launch {
+            val result: CallResult = session.sendTyped(request = request, text = text)
+            if (result is CallResult.Failed) {
+                setDelivery(
+                    request = request,
+                    delivery = EntryDelivery(stage = DeliveryStage.Failed, reason = result.message),
+                )
+            }
+        }
+    }
+
+    private fun setDelivery(request: String, delivery: EntryDelivery) {
+        mutableState.update { state ->
+            state.copy(entries = state.entries.map { if (it.request == request) it.copy(delivery = delivery) else it })
+        }
+    }
+
+    private fun reduce(state: ConversationState, item: ContentItem): ConversationState {
+        if (item is ConnectionItem) {
+            return onConnection(state = state, item = item)
+        }
+        val start: ConversationState = if (item.seq == FIRST_SEQ) clearContent(state = state) else state
+        return when (item) {
+            is StateItem -> start.copy(
+                conversationState = item.state,
+                micOn = !item.muted,
+                agent = item.agent,
+                agentState = item.agentState,
+                agentChat = item.chat,
+                status = item.status,
+            )
+            is EntryItem -> onEntry(state = start, item = item)
+            is HistoryEndItem -> start.copy(historyLoading = false)
+            is DeliveryItem -> start.copy(
+                entries = start.entries.map { entry ->
+                    if (entry.request == item.request) {
+                        entry.copy(delivery = EntryDelivery(stage = stage(result = item.result), reason = item.reason))
+                    } else {
+                        entry
+                    }
+                },
+            )
+            else -> start
+        }
+    }
+
+    private fun onConnection(state: ConversationState, item: ConnectionItem): ConversationState {
+        val connected: Boolean = item.connection == ConnectionState.Connected
+        val keepsContent: Boolean = connected || item.connection == ConnectionState.Reconnecting
+        if (item.connection == ConnectionState.Connecting) {
+            entriesMax = configuration.load().config.chatEntriesMax
+        }
+        val base: ConversationState = if (keepsContent) state else clearContent(state = state).copy(micOn = true)
+        return base.copy(connection = item.connection, connectionMessage = item.message, canSend = connected)
+    }
+
+    private fun clearContent(state: ConversationState): ConversationState = state.copy(
+        conversationState = null,
+        agent = null,
+        agentState = null,
+        agentChat = null,
+        status = null,
+        entries = emptyList(),
+        historyLoading = false,
+    )
+
+    private fun onEntry(state: ConversationState, item: EntryItem): ConversationState {
+        val entry = ConversationEntry(
+            id = item.id,
+            kind = item.kind,
+            text = item.text,
+            original = item.original,
+            language = item.language,
+            noticeKind = item.noticeKind,
+            agent = item.agent,
+            time = item.time,
+            history = item.history,
+        )
+        if (item.history) {
+            // The first entry of the history replaces the entries of the view.
+            val before: List<ConversationEntry> = if (state.historyLoading) state.entries else emptyList()
+            return state.copy(entries = trim(entries = before + entry), historyLoading = true)
+        }
+        val local: Int = if (item.kind == EntryKind.Typed) {
+            state.entries.indexOfFirst { it.local && it.text == item.text }
+        } else {
+            -1
+        }
+        if (local < 0) {
+            return state.copy(entries = trim(entries = state.entries + entry))
+        }
+        // The service sent the typed command of the app: its entry takes the place of the entry of the app.
+        val sent: ConversationEntry = state.entries[local]
+        val merged: ConversationEntry = entry.copy(request = sent.request, delivery = sent.delivery)
+        return state.copy(entries = state.entries.toMutableList().also { it[local] = merged })
+    }
+
+    private fun trim(entries: List<ConversationEntry>): List<ConversationEntry> = entries.takeLast(entriesMax)
+
+    private fun stage(result: DeliveryResult): DeliveryStage = when (result) {
+        DeliveryResult.Waiting -> DeliveryStage.Waiting
+        DeliveryResult.Accepted -> DeliveryStage.Accepted
+        DeliveryResult.Failed -> DeliveryStage.Failed
+    }
+}

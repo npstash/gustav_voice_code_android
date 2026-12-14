@@ -1,0 +1,408 @@
+package io.github.npstash.gustaw.voicecode.core
+
+import io.github.npstash.gustaw.voicecode.core.config.ConfigKey
+import io.github.npstash.gustaw.voicecode.core.config.ValueSource
+import io.github.npstash.gustaw.voicecode.core.model.AgentState
+import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
+import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
+import io.github.npstash.gustaw.voicecode.core.model.EntryKind
+import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
+import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
+import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
+import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
+import io.github.npstash.gustaw.voicecode.core.ports.RpcOutcome
+import io.github.npstash.gustaw.voicecode.core.view.AppView
+import io.github.npstash.gustaw.voicecode.core.view.ChoiceView
+import io.github.npstash.gustaw.voicecode.core.view.CommandView
+import io.github.npstash.gustaw.voicecode.core.view.CommandsAction
+import io.github.npstash.gustaw.voicecode.core.view.CommandsState
+import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
+import io.github.npstash.gustaw.voicecode.core.view.ConversationState
+import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
+import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
+import io.github.npstash.gustaw.voicecode.core.view.DevicesState
+import io.github.npstash.gustaw.voicecode.core.view.NavigationAction
+import io.github.npstash.gustaw.voicecode.core.view.SettingError
+import io.github.npstash.gustaw.voicecode.core.view.SettingValue
+import io.github.npstash.gustaw.voicecode.core.view.SettingsAction
+import io.github.npstash.gustaw.voicecode.core.view.SettingsState
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+
+class ViewLogicTest {
+    private fun TestScope.connected(local: String = LOCAL_JSON, administrator: Boolean = true): TestApp {
+        val app = TestApp(scope = this)
+        app.configStore.local = local
+        app.link.administrator = administrator
+        app.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
+        return app
+    }
+
+    private fun texts(state: ConversationState): List<String> = state.entries.map { it.text }
+
+    @Test
+    fun conversationShowsTheHistoryThenEachNewEntry() = runTest {
+        val app: TestApp = connected(
+            local = """{"service_url": "https://voice-code.example.org", "user": "tester",
+                "password": "example-password", "chat_entries_max": 50}""",
+        )
+        val conversation = app.core.conversation
+        app.link.content(json = Examples.catalog(seq = 1))
+        app.link.content(json = Examples.state(seq = 2, state = "Working", status = "Reads the files"))
+        app.link.content(json = Examples.entry(seq = 3, kind = "spoken", text = "Old command", history = true))
+        app.link.content(json = Examples.entry(seq = 4, text = "Old reply", history = true))
+        runCurrent()
+        assertTrue(actual = conversation.state.value.historyLoading)
+        app.link.content(json = Examples.historyEnd(seq = 5, count = 2))
+        app.link.content(json = Examples.entry(seq = 6, kind = "not_sent", text = "Mumble"))
+        app.link.content(json = Examples.entry(seq = 7, kind = "notice", text = "The agent started"))
+        runCurrent()
+
+        val state: ConversationState = conversation.state.value
+        assertEquals(expected = listOf("Old command", "Old reply", "Mumble", "The agent started"), actual = texts(state = state))
+        assertEquals(expected = listOf(true, true, false, false), actual = state.entries.map { it.history })
+        assertEquals(expected = EntryKind.NotSent, actual = state.entries[2].kind)
+        assertFalse(actual = state.historyLoading)
+        assertEquals(expected = ConversationPhase.Working, actual = state.conversationState)
+        assertEquals(expected = "claude", actual = state.agent)
+        assertEquals(expected = AgentState.Idle, actual = state.agentState)
+        assertEquals(expected = "First chat", actual = state.agentChat?.title)
+        assertEquals(expected = "Reads the files", actual = state.status)
+        assertTrue(actual = state.canSend)
+
+        // The view keeps the last CHAT_ENTRIES_MAX entries: 50 in this configuration.
+        for (seq in 8..80) {
+            app.link.content(json = Examples.entry(seq = seq, text = "Entry $seq"))
+        }
+        runCurrent()
+        assertEquals(expected = 50, actual = conversation.state.value.entries.size)
+        assertEquals(expected = "Entry 80", actual = conversation.state.value.entries.last().text)
+        assertEquals(expected = "Entry 31", actual = conversation.state.value.entries.first().text)
+    }
+
+    @Test
+    fun conversationReplacesItsContentAfterANewHello() = runTest {
+        val app: TestApp = connected()
+        val conversation = app.core.conversation
+        app.link.content(json = Examples.state(seq = 1))
+        app.link.content(json = Examples.entry(seq = 2, text = "Before the break"))
+        runCurrent()
+
+        // A resume of the SDK keeps the content.
+        app.link.emit(event = LinkEvent.Reconnecting)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Reconnecting, actual = conversation.state.value.connection)
+        assertFalse(actual = conversation.state.value.canSend)
+        assertEquals(expected = listOf("Before the break"), actual = texts(state = conversation.state.value))
+        app.link.emit(event = LinkEvent.Reconnected)
+        runCurrent()
+        assertEquals(expected = listOf("Before the break"), actual = texts(state = conversation.state.value))
+
+        // A rejoin sends Hello again. The start items replace the content.
+        app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = conversation.state.value.connection)
+        assertEquals(expected = listOf("Before the break"), actual = texts(state = conversation.state.value))
+        app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        assertEquals(expected = emptyList(), actual = texts(state = conversation.state.value))
+        assertNull(actual = conversation.state.value.conversationState)
+        app.link.content(json = Examples.entry(seq = 2, text = "From the history", history = true))
+        app.link.content(json = Examples.historyEnd(seq = 3, count = 1))
+        runCurrent()
+        assertEquals(expected = listOf("From the history"), actual = texts(state = conversation.state.value))
+    }
+
+    @Test
+    fun conversationShowsTheDeliveryResultAtItsEntry() = runTest {
+        val app: TestApp = connected()
+        val conversation = app.core.conversation
+        app.link.content(json = Examples.state(seq = 1))
+        runCurrent()
+        conversation.onAction(ConversationAction.SendTyped(text = "  first command "))
+        conversation.onAction(ConversationAction.SendTyped(text = "second command"))
+        conversation.onAction(ConversationAction.SendTyped(text = "   "))
+        runCurrent()
+        val requests: List<String> = conversation.state.value.entries.mapNotNull { it.request }
+        assertEquals(expected = 2, actual = requests.distinct().size)
+        assertEquals(expected = listOf("first command", "second command"), actual = texts(state = conversation.state.value))
+        assertTrue(actual = conversation.state.value.entries.all { it.delivery?.stage == DeliveryStage.Sending && it.local })
+
+        // The delivery of the second command comes before its entry.
+        app.link.content(json = Examples.delivery(seq = 2, request = requests[1], result = "failed", reason = "busy"))
+        app.link.content(json = Examples.entry(seq = 3, kind = "typed", text = "first command", id = 41))
+        app.link.content(json = Examples.delivery(seq = 4, request = requests[0], result = "waiting"))
+        app.link.content(json = Examples.entry(seq = 5, kind = "typed", text = "from another place", id = 42))
+        app.link.content(json = Examples.delivery(seq = 6, request = "other-1", result = "accepted"))
+        runCurrent()
+        var state: ConversationState = conversation.state.value
+        assertEquals(
+            expected = listOf("first command", "second command", "from another place"),
+            actual = texts(state = state),
+        )
+        assertEquals(expected = 41L, actual = state.entries[0].id)
+        assertFalse(actual = state.entries[0].local)
+        assertEquals(expected = DeliveryStage.Waiting, actual = state.entries[0].delivery?.stage)
+        assertEquals(expected = DeliveryStage.Failed, actual = state.entries[1].delivery?.stage)
+        assertEquals(expected = "busy", actual = state.entries[1].delivery?.reason)
+        assertNull(actual = state.entries[2].delivery)
+
+        app.link.content(json = Examples.delivery(seq = 7, request = requests[0], result = "accepted"))
+        runCurrent()
+        state = conversation.state.value
+        assertEquals(expected = DeliveryStage.Accepted, actual = state.entries[0].delivery?.stage)
+    }
+
+    @Test
+    fun conversationSendsNothingWithoutAConnection() = runTest {
+        val app = TestApp(scope = this)
+        val conversation = app.core.conversation
+        conversation.onAction(ConversationAction.SendTyped(text = "a command"))
+        runCurrent()
+        assertEquals(expected = emptyList(), actual = app.link.calls)
+        assertEquals(expected = emptyList(), actual = conversation.state.value.entries)
+        assertFalse(actual = conversation.state.value.canSend)
+
+        // A call that the service refuses gives its message at the entry.
+        conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        app.link.rpcAnswer = { RpcOutcome.Error(code = 2001, message = "The text is empty") }
+        conversation.onAction(ConversationAction.SendTyped(text = "a command"))
+        runCurrent()
+        val entry = conversation.state.value.entries.single()
+        assertEquals(expected = DeliveryStage.Failed, actual = entry.delivery?.stage)
+        assertEquals(expected = "The text is empty", actual = entry.delivery?.reason)
+    }
+
+    @Test
+    fun conversationOpensSettingsWhenAValueForTheConnectIsMissing() = runTest {
+        val app = TestApp(scope = this)
+        app.configStore.local = """{"user": "tester"}"""
+        app.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertEquals(expected = AppView.Settings, actual = app.core.navigation.state.value.view)
+        assertEquals(
+            expected = listOf(
+                SettingError(key = ConfigKey.ServiceUrl, reason = "A connect needs this value"),
+                SettingError(key = ConfigKey.Password, reason = "A connect needs this value"),
+            ),
+            actual = app.core.settings.state.value.errors,
+        )
+        assertEquals(expected = ConnectionState.Disconnected, actual = app.core.conversation.state.value.connection)
+        assertEquals(expected = emptyList(), actual = app.link.calls)
+
+        app.core.navigation.onAction(NavigationAction.Back)
+        app.core.conversation.onAction(ConversationAction.OpenDevices)
+        assertEquals(expected = AppView.Devices, actual = app.core.navigation.state.value.view)
+    }
+
+    @Test
+    fun commandsRunACommandAndAChoiceWithAValue() = runTest {
+        val app: TestApp = connected()
+        val commands = app.core.commands
+        assertEquals(expected = CommandsState(available = true, administrator = true), actual = commands.state.value)
+        app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        assertEquals(
+            expected = listOf(
+                CommandView(id = "status", number = 1, title = "Status"),
+                CommandView(id = "restart_bot", number = 5, title = "Restart bot"),
+                CommandView(id = "agent", number = 6, title = "Agent"),
+            ),
+            actual = commands.state.value.commands,
+        )
+
+        commands.onAction(CommandsAction.Run(commandId = "agent"))
+        runCurrent()
+        val first: String = assertNotNull(actual = commands.state.value.running)
+        app.link.content(json = Examples.commandOutput(seq = 2, request = first))
+        runCurrent()
+        val output = assertNotNull(actual = commands.state.value.output)
+        assertNull(actual = commands.state.value.running)
+        assertEquals(expected = listOf("Current agent: claude"), actual = output.lines)
+        assertEquals(
+            expected = ChoiceView(number = 2, label = "Model", current = "default", needsValue = true),
+            actual = output.choices[2],
+        )
+        assertFalse(actual = output.choices[1].needsValue)
+
+        commands.onAction(CommandsAction.Choose(number = 2, value = "fast"))
+        commands.onAction(CommandsAction.Back)
+        runCurrent()
+        val runs = app.link.rpc(method = RpcMethod.Run).map { Json.parseToJsonElement(it).jsonObject }
+        assertEquals(expected = 3, actual = runs.size)
+        assertEquals(
+            expected = Json.parseToJsonElement("""{"request": "$first", "command": "agent", "choice": null, "value": null}"""),
+            actual = runs[0],
+        )
+        assertEquals(expected = "agent", actual = runs[1].getValue("command").toString().trim('"'))
+        assertEquals(expected = "2", actual = runs[1].getValue("choice").toString())
+        assertEquals(expected = "\"fast\"", actual = runs[1].getValue("value").toString())
+        assertEquals(expected = "0", actual = runs[2].getValue("choice").toString())
+        assertEquals(expected = "null", actual = runs[2].getValue("value").toString())
+        assertEquals(expected = 3, actual = runs.map { it.getValue("request") }.distinct().size)
+    }
+
+    @Test
+    fun commandsShowTheMessageOfARefusedCall() = runTest {
+        val app: TestApp = connected()
+        val commands = app.core.commands
+        app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        app.link.rpcAnswer = { RpcOutcome.Error(code = 2005, message = "The command is not in the list") }
+        commands.onAction(CommandsAction.Run(commandId = "gone"))
+        runCurrent()
+        assertNull(actual = commands.state.value.running)
+        assertEquals(expected = "The command is not in the list", actual = commands.state.value.error)
+        // A choice without an output does nothing.
+        commands.onAction(CommandsAction.Choose(number = 1, value = null))
+        runCurrent()
+        assertEquals(expected = 1, actual = app.link.rpc(method = RpcMethod.Run).size)
+    }
+
+    @Test
+    fun commandsHideTheGlobalCommandsAndStartEmptyAtEachConnect() = runTest {
+        val app: TestApp = connected(administrator = false)
+        val commands = app.core.commands
+        app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        assertEquals(expected = listOf("status", "agent"), actual = commands.state.value.commands.map { it.id })
+        commands.onAction(CommandsAction.Run(commandId = "status"))
+        runCurrent()
+        app.link.content(
+            json = Examples.commandOutput(seq = 2, request = commands.state.value.running.orEmpty(), command = "status"),
+        )
+        runCurrent()
+        assertNotNull(actual = commands.state.value.output)
+
+        // A rejoin: the first item after the new Hello starts the view again.
+        app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
+        runCurrent()
+        app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        assertNull(actual = commands.state.value.output)
+        assertEquals(expected = 2, actual = commands.state.value.commands.size)
+
+        app.core.conversation.onAction(ConversationAction.Disconnect)
+        runCurrent()
+        assertEquals(expected = CommandsState(), actual = commands.state.value)
+        commands.onAction(CommandsAction.Run(commandId = "status"))
+        runCurrent()
+        assertEquals(expected = 1, actual = app.link.rpc(method = RpcMethod.Run).size)
+    }
+
+    @Test
+    fun devicesMarkTheSelectedDeviceAndGoBackToTheAutomaticOrder() = runTest {
+        val app = TestApp(scope = this)
+        val devices = app.core.devices
+        runCurrent()
+        assertEquals(expected = DevicesState(), actual = devices.state.value)
+        assertTrue(actual = devices.state.value.automatic)
+
+        app.audioDevices.set(
+            devices = listOf(FakeAudioDevices.speaker, FakeAudioDevices.earpiece, FakeAudioDevices.headset),
+            selectedId = "bt",
+        )
+        runCurrent()
+        assertTrue(actual = devices.state.value.available)
+        assertEquals(expected = listOf(false, false, true), actual = devices.state.value.devices.map { it.selected })
+        assertEquals(expected = AudioDeviceKind.Bluetooth, actual = devices.state.value.devices[2].kind)
+        assertEquals(expected = "Car", actual = app.core.conversation.state.value.device)
+
+        devices.onAction(DevicesAction.Select(deviceId = "speaker"))
+        devices.onAction(DevicesAction.Select(deviceId = "not-in-the-list"))
+        runCurrent()
+        assertEquals(expected = listOf("speaker"), actual = app.audioDevices.selections)
+        assertFalse(actual = devices.state.value.automatic)
+        assertEquals(expected = listOf(true, false, false), actual = devices.state.value.devices.map { it.selected })
+        assertEquals(expected = "Speaker", actual = app.core.conversation.state.value.device)
+
+        devices.onAction(DevicesAction.Select(deviceId = "bt"))
+        runCurrent()
+        // The selected device disconnects: the automatic order applies.
+        app.audioDevices.set(devices = listOf(FakeAudioDevices.speaker, FakeAudioDevices.earpiece), selectedId = "speaker")
+        runCurrent()
+        assertTrue(actual = devices.state.value.automatic)
+        assertEquals(expected = listOf("speaker", "bt", "automatic"), actual = app.audioDevices.selections)
+        assertEquals(expected = listOf("speaker", "earpiece"), actual = devices.state.value.devices.map { it.id })
+
+        devices.onAction(DevicesAction.Select(deviceId = "earpiece"))
+        devices.onAction(DevicesAction.Automatic)
+        runCurrent()
+        assertTrue(actual = devices.state.value.automatic)
+        assertEquals(expected = "automatic", actual = app.audioDevices.selections.last())
+    }
+
+    @Test
+    fun settingsWriteAValidValueAndKeepTheOldValueOtherwise() = runTest {
+        val app = TestApp(scope = this)
+        app.configStore.local = """{"user": "tester", "password": "example-password", "rejoin_interval_s": 0,
+            "later_key": 1}"""
+        val settings = app.core.settings
+        fun value(key: ConfigKey): SettingValue = settings.state.value.values.single { it.key == key }
+
+        var state: SettingsState = settings.state.value
+        assertEquals(expected = ConfigKey.entries, actual = state.values.map { it.key })
+        assertEquals(expected = ValueSource.Local, actual = value(key = ConfigKey.User).source)
+        assertEquals(expected = ValueSource.Default, actual = value(key = ConfigKey.SpeechSide).source)
+        assertEquals(expected = listOf(ConfigKey.RejoinIntervalS), actual = state.errors.map { it.key })
+        assertEquals(expected = "5", actual = value(key = ConfigKey.RejoinIntervalS).value)
+        assertEquals(expected = listOf("later_key"), actual = state.unknownKeys)
+        assertFalse(actual = state.pendingConnect)
+        // The password shows only as set.
+        assertEquals(
+            expected = SettingValue(key = ConfigKey.Password, value = "", source = ValueSource.Local, isSet = true),
+            actual = value(key = ConfigKey.Password),
+        )
+        assertTrue(actual = "example-password" !in state.toString())
+
+        settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "app"))
+        settings.onAction(SettingsAction.Set(key = ConfigKey.RejoinIntervalS, value = "5"))
+        state = settings.state.value
+        assertEquals(expected = "app", actual = value(key = ConfigKey.SpeechSide).value)
+        assertEquals(expected = ValueSource.Local, actual = value(key = ConfigKey.SpeechSide).source)
+        assertEquals(expected = emptyList(), actual = state.errors)
+        assertTrue(actual = state.pendingConnect)
+        assertEquals(
+            expected = setOf("user", "password", "speech_side", "later_key"),
+            actual = Json.parseToJsonElement(app.configStore.local.orEmpty()).jsonObject.keys,
+        )
+
+        val writes: Int = app.configStore.writes
+        settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "phone"))
+        state = settings.state.value
+        assertEquals(expected = "app", actual = value(key = ConfigKey.SpeechSide).value)
+        assertEquals(expected = listOf(ConfigKey.SpeechSide), actual = state.errors.map { it.key })
+        assertEquals(expected = writes, actual = app.configStore.writes)
+
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.SpeechSide))
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.Password))
+        assertEquals(expected = ValueSource.Default, actual = value(key = ConfigKey.SpeechSide).source)
+        assertEquals(expected = "service", actual = value(key = ConfigKey.SpeechSide).value)
+        assertFalse(actual = value(key = ConfigKey.Password).isSet)
+        assertEquals(
+            expected = setOf("user", "later_key"),
+            actual = Json.parseToJsonElement(app.configStore.local.orEmpty()).jsonObject.keys,
+        )
+
+        // The next connect uses each change.
+        settings.onAction(SettingsAction.Set(key = ConfigKey.Password, value = "example-password"))
+        settings.onAction(SettingsAction.Set(key = ConfigKey.ServiceUrl, value = "https://voice-code.example.org"))
+        assertTrue(actual = settings.state.value.pendingConnect)
+        app.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertFalse(actual = settings.state.value.pendingConnect)
+        assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
+    }
+}

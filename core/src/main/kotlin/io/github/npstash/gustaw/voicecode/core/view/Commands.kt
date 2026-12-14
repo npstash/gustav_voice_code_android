@@ -1,0 +1,145 @@
+package io.github.npstash.gustaw.voicecode.core.view
+
+import io.github.npstash.gustaw.voicecode.core.channel.FIRST_SEQ
+import io.github.npstash.gustaw.voicecode.core.model.CatalogItem
+import io.github.npstash.gustaw.voicecode.core.model.ChoiceInput
+import io.github.npstash.gustaw.voicecode.core.model.CommandOutputItem
+import io.github.npstash.gustaw.voicecode.core.model.ConnectionItem
+import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
+import io.github.npstash.gustaw.voicecode.core.model.ContentItem
+import io.github.npstash.gustaw.voicecode.core.session.CallResult
+import io.github.npstash.gustaw.voicecode.core.session.Session
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class CommandView(
+    val id: String,
+    val number: Int,
+    val title: String,
+)
+
+data class ChoiceView(
+    val number: Int,
+    val label: String,
+    val current: String?,
+    /** The choice needs a value from a field. */
+    val needsValue: Boolean,
+)
+
+data class CommandOutputView(
+    val command: String,
+    val lines: List<String>,
+    val choices: List<ChoiceView>,
+)
+
+data class CommandsState(
+    val available: Boolean = false,
+    /** The user gets the global commands. */
+    val administrator: Boolean = false,
+    val commands: List<CommandView> = emptyList(),
+    val output: CommandOutputView? = null,
+    val running: String? = null,
+    /** The message of the service for a call that it refused. */
+    val error: String? = null,
+)
+
+sealed interface CommandsAction {
+    data class Run(val commandId: String) : CommandsAction
+
+    data class Choose(val number: Int, val value: String?) : CommandsAction
+
+    data object Back : CommandsAction
+}
+
+/** The logic of the view Commands: turns the actions and the content items into states. */
+class CommandsLogic(
+    private val session: Session,
+    private val scope: CoroutineScope,
+) {
+    private val mutableState: MutableStateFlow<CommandsState> = MutableStateFlow(CommandsState())
+
+    val state: StateFlow<CommandsState> = mutableState.asStateFlow()
+
+    fun onAction(action: CommandsAction) {
+        when (action) {
+            is CommandsAction.Run -> run(command = action.commandId, choice = null, value = null)
+            is CommandsAction.Choose -> choose(number = action.number, value = action.value)
+            is CommandsAction.Back -> choose(number = BACK_CHOICE, value = null)
+        }
+    }
+
+    /** Gets one item of the content channel. */
+    fun receive(item: ContentItem) {
+        mutableState.update { reduce(state = it, item = item) }
+    }
+
+    private fun choose(number: Int, value: String?) {
+        val output: CommandOutputView = mutableState.value.output ?: return
+        run(command = output.command, choice = number, value = value)
+    }
+
+    private fun run(command: String, choice: Int?, value: String?) {
+        if (!mutableState.value.available) {
+            return
+        }
+        val request: String = session.newRequest()
+        mutableState.update { it.copy(running = request, error = null) }
+        scope.launch {
+            val result: CallResult =
+                session.runCommand(request = request, command = command, choice = choice, value = value)
+            if (result is CallResult.Failed) {
+                mutableState.update { state ->
+                    if (state.running == request) state.copy(running = null, error = result.message) else state
+                }
+            }
+        }
+    }
+
+    private fun reduce(state: CommandsState, item: ContentItem): CommandsState {
+        if (item is ConnectionItem) {
+            return when (item.connection) {
+                ConnectionState.Connected ->
+                    state.copy(available = true, administrator = item.administrator ?: false)
+                ConnectionState.Reconnecting -> state.copy(available = false)
+                else -> CommandsState()
+            }
+        }
+        val start: CommandsState = if (item.seq == FIRST_SEQ) {
+            CommandsState(available = state.available, administrator = state.administrator)
+        } else {
+            state
+        }
+        return when (item) {
+            is CatalogItem -> start.copy(
+                commands = item.commands
+                    .filter { start.administrator || !it.global }
+                    .map { CommandView(id = it.id, number = it.number, title = it.title) },
+            )
+            is CommandOutputItem -> start.copy(
+                output = CommandOutputView(
+                    command = item.command,
+                    lines = item.lines,
+                    choices = item.choices.map {
+                        ChoiceView(
+                            number = it.number,
+                            label = it.label,
+                            current = it.current,
+                            needsValue = it.input == ChoiceInput.Text,
+                        )
+                    },
+                ),
+                running = if (start.running == item.request) null else start.running,
+                error = null,
+            )
+            else -> start
+        }
+    }
+
+    private companion object {
+        const val BACK_CHOICE: Int = 0
+    }
+}

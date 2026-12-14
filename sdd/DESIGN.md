@@ -82,9 +82,11 @@ flowchart TD
 
     U -->|touches, speaks, listens| APP
     APP -->|POST /v1/login, HTTPS| CA
-    CA --> VC
-    APP <-->|room protocol: text streams, RPC, audio, UDP media| LK
-    LK <--> VC
+    CA -->|POST /v1/login, HTTP| VC
+    APP -->|signalling, WSS| CA
+    CA -->|signalling, WebSocket| LK
+    APP <-->|room protocol: audio, text streams, RPC, UDP| LK
+    LK <-->|room protocol| VC
     APP -->|speak, Android TextToSpeech| TTS
     APP -->|reads, writes| CF
     APP -->|reads| DF
@@ -114,6 +116,7 @@ flowchart TD
         NOT["notification"]
     end
     subgraph UIM["module ui"]
+        ENT["entry<br/><i>AppUi</i>"]
         SCR["screens<br/><i>one for each view</i>"]
         NAV["navigation"]
     end
@@ -141,8 +144,12 @@ flowchart TD
         CFS["config files"]
     end
 
-    ACT --> NAV --> SCR
-    SCR -->|states in, actions out| VL
+    ACT -->|states and action functions| ENT
+    ACT -->|collects the states| VL
+    ENT --> NAV --> SCR
+    SCR -->|actions, through the action functions| VL
+    VL -->|Connect, Disconnect, typed command, command run| SES
+    VL -->|check and write a value| CFG
     SCR --> MTH --> TOK
     WIR --> FGS
     FGS --> SES
@@ -151,7 +158,8 @@ flowchart TD
     SES --> MOD
     SES -->|content items| CCH
     CCH -->|receiver of the screen| VL
-    SES --> SPP
+    SES -->|speech items, sounds| SPP
+    SPP -->|playback reports| SES
     SPP --> PORTS
     VL --> PORTS
     CFG --> PORTS
@@ -162,6 +170,7 @@ flowchart TD
     SND -.->|implements| PORTS
     AOG -.->|implements| GATE
     CFS -.->|implements| PORTS
+    FGS -.->|implements ForegroundControl| PORTS
 ```
 
 Module dependencies:
@@ -378,6 +387,8 @@ Each view has one state type and one action type in `core`. The state is immutab
 
 ### 7.1 Connect and first load
 
+Login and join:
+
 ```mermaid
 sequenceDiagram
     actor U as App user
@@ -386,43 +397,66 @@ sequenceDiagram
     participant SES as session
     participant FGS as foreground service
     participant TR as transport
-    participant VC as Voice Code
-    participant CCH as content channel
+    participant CA as Caddy
+    participant LK as LiveKit server
     U->>UI: Connect
     UI->>VL: action Connect
     VL->>SES: connect
-    SES->>FGS: start, type microphone
-    SES->>TR: login at SERVICE_URL
-    TR->>VC: POST /v1/login through Caddy
-    VC-->>TR: 200 LoginResult
+    SES->>FGS: start, type microphone, through ForegroundControl
+    SES->>TR: login at SERVICE_URL, through ServiceLink
+    TR->>CA: POST /v1/login, HTTPS
+    CA-->>TR: 200 LoginResult from livekit_bot
+    TR-->>SES: LoginResult
     SES->>TR: join the room with the token, call mode, publish microphone
+    TR->>CA: signalling, WSS
+    CA->>LK: signalling
+    TR->>LK: audio of the track microphone, UDP
+    LK-->>TR: joined
     TR-->>SES: connected
-    SES->>TR: RPC voice_code.hello (protocol 1, SPEECH_SIDE)
-    TR->>VC: Hello
-    VC-->>TR: Welcome
+```
+
+Hello and first load:
+
+```mermaid
+sequenceDiagram
+    participant VL as view logic
+    participant CCH as content channel
+    participant SES as session
+    participant TR as transport
+    participant LK as LiveKit server
+    participant VC as Voice Code, livekit_bot
+    SES->>TR: RPC voice_code.hello (protocol 1, SPEECH_SIDE), through ServiceLink
+    TR->>LK: RPC voice_code.hello
+    LK->>VC: Hello
+    VC-->>LK: Welcome
+    LK-->>TR: Welcome
+    TR-->>SES: Welcome
     SES->>CCH: app.connection Connected
-    VC->>TR: text streams: catalog, state, entries, history_end
-    TR->>SES: items of the topic voice_code.content
+    VC->>LK: text streams: catalog, state, entries, history_end
+    LK->>TR: text streams of the topic voice_code.content
+    TR->>SES: items, through the events of ServiceLink
     SES->>SES: parse, check seq
     SES->>CCH: each item, in order
     CCH->>VL: each item, receiver of the screen
-    VL-->>UI: new states
 ```
 
 - With the speech side `app`, the item `sounds` of the topic `voice_code.speech` goes to the speech player.
 - A gap in `seq` gives a WARNING in the logcat. The app continues.
+- The new states of the view logics go to the activity. It gives them to `AppUi`.
 
 ### 7.2 Spoken command with the speech on the app
 
 ```mermaid
 sequenceDiagram
     actor U as App user
+    participant DEV as audio device
     participant TR as transport
-    participant VC as Voice Code
+    participant VC as Voice Code, through the LiveKit server
     participant SES as session
     participant SPP as speech player
     participant TTS as speech engine
-    U->>TR: speaks, the microphone track goes out
+    U->>DEV: speaks
+    DEV->>TR: microphone audio, call mode
     TR->>VC: audio, UDP
     VC->>TR: speech item sound 2
     TR->>SES: item of the topic voice_code.speech
@@ -439,6 +473,7 @@ sequenceDiagram
     SES->>TR: playback report, through ServiceLink
     TR->>VC: RPC voice_code.playback (item 0, started)
     SPP->>TTS: speak each part of item 0 in its language
+    TTS->>DEV: speech in call mode
     TTS-->>SPP: done
     SPP->>SES: item 0 ended
     SES->>TR: playback report, through ServiceLink
@@ -460,7 +495,8 @@ sequenceDiagram
     participant NET as Network
     participant TR as transport, LiveKit SDK
     participant SES as session
-    participant VC as Voice Code
+    participant CA as Caddy
+    participant LK as LiveKit server
     NET->>TR: Wi-Fi to mobile network
     TR->>SES: reconnecting
     SES->>SES: state Reconnecting, app.connection to the channel
@@ -470,11 +506,14 @@ sequenceDiagram
     else the connection ends for good
         TR->>SES: disconnected, reason not duplicate identity
         loop every REJOIN_INTERVAL until connected or Disconnect
-            SES->>TR: login and join
-            TR->>VC: POST /v1/login, then join
+            SES->>TR: login and join, through ServiceLink
+            TR->>CA: POST /v1/login, then the signalling of the join
+            TR->>LK: join, UDP
         end
-        SES->>VC: Hello
-        VC->>SES: start items, the views replace their content
+        SES->>TR: Hello, through ServiceLink
+        TR->>LK: RPC voice_code.hello
+        LK->>TR: Welcome and the start items of livekit_bot
+        TR->>SES: start items, the views replace their content
     end
 ```
 

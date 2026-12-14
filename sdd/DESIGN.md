@@ -183,7 +183,7 @@ Module `core` (a Kotlin JVM module):
 | model | The content items and the speech items as Kotlin types. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
 | content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
 | view logic | One logic for each view: Conversation, Commands, Devices, Settings. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
-| speech player | With the speech side `app`: plays the speech items of each output in order with the speech engine, and the sounds with the sound player. Sends the playback reports (REQ-013 to REQ-015). |
+| speech player | With the speech side `app`: plays the speech items of each output in order with the speech engine, and the sounds with the sound player. Gives the start and the end of each item to the session. The session sends each playback report through `ServiceLink` (REQ-013 to REQ-015). |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The only implementation is "always open" (REQ-009). |
 
@@ -427,22 +427,31 @@ sequenceDiagram
     VC->>TR: speech item sound 2
     TR->>SES: item of the topic voice_code.speech
     SES->>SPP: sound 2
-    SPP->>VC: playback started, then ended
+    SPP->>SES: sound 2 started, then ended
+    SES->>TR: playback reports, through ServiceLink
+    TR->>VC: RPC voice_code.playback (started), then (ended)
     VC->>TR: content items entry spoken, state Working
     VC->>TR: content item entry reply
     VC->>TR: speech items 0 and 1 of the output, 1 is last
     TR->>SES: speech items
     SES->>SPP: queue the items
-    SPP->>VC: RPC voice_code.playback (item 0, started)
+    SPP->>SES: item 0 started
+    SES->>TR: playback report, through ServiceLink
+    TR->>VC: RPC voice_code.playback (item 0, started)
     SPP->>TTS: speak each part of item 0 in its language
     TTS-->>SPP: done
-    SPP->>VC: RPC voice_code.playback (item 0, ended)
-    SPP->>VC: playback of item 1, started
+    SPP->>SES: item 0 ended
+    SES->>TR: playback report, through ServiceLink
+    TR->>VC: RPC voice_code.playback (item 0, ended)
     SPP->>TTS: speak the parts of item 1
-    SPP->>VC: playback of item 1, ended
+    SPP->>SES: item 1 started, then ended
+    SES->>TR: playback reports, through ServiceLink
+    TR->>VC: RPC voice_code.playback (item 1, started), then (item 1, ended)
 ```
 
 - The items come over text streams. They keep their order, also with packet loss (QAS-002). The speech engine speaks them without a gap.
+- The app does not wait for an answer of the service between two items. A playback report tells the service only the progress.
+- The speech player has no link to the service. Only `transport` talks to the service: it implements `ServiceLink`.
 
 ### 7.3 Network change and rejoin
 

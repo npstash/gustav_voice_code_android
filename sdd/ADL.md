@@ -21,3 +21,8 @@
 - 20261214-17 Nestor f234473eef92 A foreground service of the type microphone holds the connection and the audio while the app is connected
 - 20261214-18 Nestor f234473eef92 The default values are in a file inside the app; the local file config.json in the folder of the app holds the values that differ and comes onto the phone with adb; the view Settings shows and changes it
 - 20261214-19 Nestor f234473eef92 The application ID is io.github.npstash.gustaw.voicecode; the app is a debug build installed with adb; a signing key for releases is a later security choice
+- 20261214-20 Nestor 9388557910da The app has no view of the log of the service; it has four views: conversation, commands, device selection and settings
+- 20261214-21 Nestor 9388557910da The view Commands shows the structured command catalog of the service as buttons, with the choices and a field for a value
+- 20261214-22 Nestor 9388557910da With the speech side app, the app keeps the sounds that the service sends at the connect and plays a sound when a speech item names it
+- 20261214-23 Nestor 9388557910da After a connect the microphone is on; a failed or blocked login gives no automatic retry; an unavailable service or a timeout gives a rejoin every REJOIN_INTERVAL with no limit
+- 20261214-24 Nestor 9388557910da The view Devices selects one device for the input and the output, because call mode routes both to one device; without a selection the order is Bluetooth, wired headset, speaker; the app does not store the selection

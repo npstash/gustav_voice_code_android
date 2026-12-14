@@ -8,7 +8,7 @@ The app uses one service of another project, only through its API: Voice Code (t
 
 ## 1. Overview
 
-The app is the Android front end of Voice Code. The user speaks to a coding agent through a LiveKit room and hears the reply. The app shows the conversation, the log and the commands of Voice Code, and selects the audio device. The app holds no logic of the conversation: the service has it. The logic of the views is in a module with no Android UI. Thus a new UI or a new receiver of the content can be added.
+The app is the Android front end of Voice Code. The user speaks to a coding agent through a LiveKit room and hears the reply. The app shows the conversation and the commands of Voice Code, and selects the audio device. The app holds no logic of the conversation: the service has it. The logic of the views is in a module with no Android UI. Thus a new UI or a new receiver of the content can be added.
 
 ## 2. Architectural drivers
 
@@ -92,7 +92,7 @@ flowchart TD
 
 | Container | Technology | Responsibility |
 | --- | --- | --- |
-| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustaw.voicecode`. The five views, the connection, the audio, the speech of the app and the content channel. |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustaw.voicecode`. The four views, the connection, the audio, the speech of the app and the content channel. |
 | `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
 | Default values | JSON file in the APK | The default value of each key (section 8.1). |
 
@@ -182,7 +182,7 @@ Module `core` (a Kotlin JVM module):
 | session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello with SPEECH_SIDE (`service`), start items (flow 7.1, REQ-003, REQ-012). The rejoin every REJOIN_INTERVAL (5 s) (REQ-004). The calls of the room protocol: Hello, typed command, command run, playback report. Checks `seq` of the content items. |
 | model | The content items and the speech items as Kotlin types. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
 | content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
-| view logic | One logic for each view: Conversation, Log, Commands, Devices, Settings. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation, Log and Commands get the content only as a receiver of the content channel. |
+| view logic | One logic for each view: Conversation, Commands, Devices, Settings. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
 | speech player | With the speech side `app`: plays the speech items of each output in order with the speech engine, and the sounds with the sound player. Sends the playback reports (REQ-013 to REQ-015). |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The only implementation is "always open" (REQ-009). |
@@ -211,7 +211,7 @@ Module `ui`:
 | Part | Responsibility |
 | --- | --- |
 | screens | One composable function for each view. It takes the state of the view and a function for its actions, and draws the state. It holds no logic of the app: no network, no audio, no configuration file. |
-| navigation | The bar with the views Conversation, Log, Commands and Settings. The view Devices opens from Conversation. |
+| navigation | The bar with the views Conversation, Commands and Settings. The view Devices opens from Conversation. |
 | entry | One composable function `AppUi`: the root of the UI. It takes the states of all views and the action functions. The module `app` calls only this function. |
 
 Module `app` (the Android application module):
@@ -235,7 +235,7 @@ Module `app` (the Android application module):
 
 - The session gives each content item of the service to the content channel, after the check of its schema and of `seq`. It also gives an item `app.connection` for each change of the connection state (section 8.3).
 - The channel has one dispatcher coroutine. It puts each item into the queue of each receiver, in order. Each receiver has its own unlimited queue and its own coroutine. Thus a slow receiver does not stop the others.
-- The logics of the views Conversation, Log and Commands are one receiver: the receiver of the screen. They get the content only from the channel.
+- The logics of the views Conversation and Commands are one receiver: the receiver of the screen. They get the content only from the channel.
 - A receiver that registers during a connection gets first the items since the last Hello, up to CHANNEL_REPLAY_MAX (2000) items. Then it gets each new item (REQ-023).
 - A receiver that throws an error gets a WARNING in the logcat. The channel removes it. The other receivers continue.
 - A later sender to a wireless display is a new module with a receiver. It writes each item as the JSON of the service, e.g. over Bluetooth or Wi-Fi. `core` and the views do not change (QAS-007).
@@ -332,19 +332,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `SendTyped(text)` | REQ-018 |
 | `OpenDevices` | Opens the view Devices |
 
-**Log (UI-02):**
-
-| State field | Content |
-| --- | --- |
-| `available` | The user is an administrator and the app is connected |
-| `lines` | The log lines: time, level, component, text; at most LOG_LINES_MAX (1000) |
-| `levelFilter` | The lowest level that the view shows |
-
-| Action | Effect |
-| --- | --- |
-| `SetLevelFilter(level)` | REQ-020 |
-
-**Commands (UI-03):**
+**Commands (UI-02):**
 
 | State field | Content |
 | --- | --- |
@@ -359,7 +347,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Choose(number, value)` | REQ-021; `value` is null for a choice without input |
 | `Back` | The choice `0` |
 
-**Devices (UI-04):**
+**Devices (UI-03):**
 
 | State field | Content |
 | --- | --- |
@@ -372,7 +360,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Select(deviceId)` | REQ-010 |
 | `Automatic` | REQ-010 |
 
-**Settings (UI-05):**
+**Settings (UI-04):**
 
 | State field | Content |
 | --- | --- |
@@ -413,7 +401,7 @@ sequenceDiagram
     TR->>VC: Hello
     VC-->>TR: Welcome
     SES->>CCH: app.connection Connected
-    VC->>TR: text streams: catalog, state, entries, history_end, log
+    VC->>TR: text streams: catalog, state, entries, history_end
     TR->>SES: items of the topic voice_code.content
     SES->>SES: parse, check seq
     SES->>CCH: each item, in order
@@ -558,7 +546,6 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | `login_timeout_s` | number | 10: LOGIN_TIMEOUT | 1 to 60 |
 | `rejoin_interval_s` | number | 5: REJOIN_INTERVAL | 1 to 300 |
 | `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
-| `log_lines_max` | integer | 1000: LOG_LINES_MAX | 100 to 10000 |
 
 - The view Settings shows only if a password is set. No log gets the password or the token (REQ-027).
 - The password is plain text in `config.json`. The follow-up is [#1](https://github.com/npstash/gustaw_voice_code_android/issues/1).
@@ -571,7 +558,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 ### 8.3 Content items as received
 
 - The content items and the speech items are JSON objects in the schemas of the design of the project gustaw_voice_code, section 8.9. Each text stream holds one item.
-- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog`, `command_output`, `log`, `speech` and `sounds`. An unknown field is ignored. An item of an unknown type is dropped with a WARNING in the logcat.
+- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog`, `command_output`, `speech` and `sounds`. An unknown field is ignored. An item of an unknown type is dropped with a WARNING in the logcat.
 - The content channel also carries the item `app.connection` of the app. It has the envelope fields of the service (`type`, `seq`, `time`) and these fields:
 
 | Field | Type | Content |
@@ -582,7 +569,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `connection` | string | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
 | `message` | string? | The reason of `Failed` or `Replaced` |
 | `user` | string? | The user ID |
-| `administrator` | boolean? | From `Welcome` |
+| `administrator` | boolean? | From `Welcome`: the user gets the global commands |
 | `speech_side` | string? | From `Welcome` |
 
 ## 9. Deployment

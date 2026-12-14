@@ -4,15 +4,15 @@ Change the stable core of this document only through a pull request. User storie
 
 ## 1. Goal and context
 
-- **Problem:** The owner speaks to the coding agent of Voice Code through the Discord app. Discord gives no own views for the conversation, the log and the commands. The owner has no control of the audio path, the echo and the audio devices.
+- **Problem:** The owner speaks to the coding agent of Voice Code through the Discord app. Discord gives no own views for the conversation and the commands. The owner has no control of the audio path, the echo and the audio devices.
 - **Why now:** **MISSING:** the reason to do this now.
-- **Vision:** An own phone app speaks with Voice Code over WebRTC, hands-free in the car. It has views for the conversation, the log and the commands.
+- **Vision:** An own phone app speaks with Voice Code over WebRTC, hands-free in the car. It has views for the conversation and the commands.
 
 ## 2. Target group
 
 - **Main users:** The owner, and the other users of the user store of Voice Code.
 - **Personas / segments:** The developer in a car, with the phone in a holder and the car audio over Bluetooth. The same developer at a desk, for maintenance.
-- **Key needs:** Speak commands and hear replies without hands and without a screen. See the conversation, the log and the commands when a screen is safe to use. A connection that stays up in the background and over network changes.
+- **Key needs:** Speak commands and hear replies without hands and without a screen. See the conversation and the commands when a screen is safe to use. A connection that stays up in the background and over network changes.
 
 ## 3. Success criteria (metrics)
 
@@ -25,7 +25,7 @@ Change the stable core of this document only through a pull request. User storie
 
 ### In scope
 
-- An Android app for one phone of each user, with five views: conversation, log, commands, devices and settings.
+- An Android app for one phone of each user, with four views: conversation, commands, devices and settings. It has no view of the log of the service.
 - Login with a user ID and a password at the front end livekit_bot of Voice Code. Audio and content go through a LiveKit room.
 - The speech of the replies on the service or on the phone, as the user selects.
 - Operation in the background with the screen off, and a reconnect after a network change.

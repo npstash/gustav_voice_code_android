@@ -7,7 +7,7 @@ Terms:
 - **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
 - **Connection:** only the network link: the app in the LiveKit room of its user.
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
-- **Content item:** one message of the service with content for the views: a state, a conversation entry, a command output or log lines.
+- **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
 - **Speech item:** one sentence that the app speaks, with the speech side `app`.
 - **Speech side:** the place where the speech of the replies is made: `service` or `app`.
 - **Agent session, agent chat, user:** as in the SRS of the project gustaw_voice_code.
@@ -29,8 +29,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   1. The app shall send a login with the user ID and the password of the configuration to SERVICE_URL (empty) (service REQ-169).
   2. The app shall join the LiveKit room of the answer with its token, and publish the audio of the microphone.
   3. The app shall send Hello with the speech side of the configuration (REQ-012).
-  4. The app shall show the state "connected" and the content of the start (REQ-017, REQ-019 to REQ-021).
-- **Alternative Flow:** The configuration has no SERVICE_URL, user or password → the app does not connect. It shows the view Settings with the missing value (UI-05).
+  4. The app shall show the state "connected" and the content of the start (REQ-017, REQ-019, REQ-021).
+- **Alternative Flow:** The configuration has no SERVICE_URL, user or password → the app does not connect. It shows the view Settings with the missing value (UI-04).
 - **Exception Flow:**
   - The login failed → the app shows "login failed" and does not try again.
   - The user is blocked → the app shows "blocked" and the time until the end of the block. It does not try again.
@@ -87,7 +87,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-010 — Audio device
 
-- **Trigger:** The user selects an audio device in the view Devices (UI-04).
+- **Trigger:** The user selects an audio device in the view Devices (UI-03).
 - **Basic Flow:** The app shall use the selected device for the audio input and the audio output. The devices are the speaker of the phone, the earpiece, a wired headset and each connected Bluetooth device.
 - **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then a wired headset, then the speaker.
 - **Exception Flow:** The selected device disconnects → the app uses the automatic order and shows the new device.
@@ -143,17 +143,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The app shall show the state of the connection and the state of the conversation: Listening, Working or Speaking. It shall show the current agent, its state, the current agent chat, the latest status and the mute.
 
-#### REQ-020 — Log
-
-- **Pre-condition:** The user is an administrator at the service (service REQ-167).
-- **Basic Flow:** The app shall show the log lines of the service in the view Log (service REQ-186). A line has the time, the level, the component and the text. It shall keep the last LOG_LINES_MAX (1000) lines. A level filter selects the lines that the view shows.
-- **Alternative Flow:** The user is not an administrator → the view Log tells that the log is not available.
-
 #### REQ-021 — Commands
 
 - **Basic Flow:** The app shall show the commands of the conversation in the view Commands, as the service gives them (service REQ-178). The user runs a command with a touch. The app shows the output lines and the choices of the next step. A choice that needs a value gets a field.
 - The commands include the agent commands and the agent chat commands: Agent, New chat and Chats (service REQ-141, REQ-160, REQ-188, REQ-189).
 - The view starts empty at each connect.
+- Only an administrator at the service gets the global commands (service REQ-167).
 
 ## 5. Content channel
 
@@ -177,7 +172,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-025 — Settings
 
-- **Trigger:** The user changes a value in the view Settings (UI-05).
+- **Trigger:** The user changes a value in the view Settings (UI-04).
 - **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next connect. The view shows for each value if it is a default value or a local value.
 - **Exception Flow:** A value is not valid → the app shows the reason and keeps the old value.
 
@@ -194,7 +189,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 ## User interface
 
-The views follow the principles of the user interface of the SRS of the project gustaw_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. A bar at the bottom gives the views Conversation, Log, Commands and Settings. The view Devices opens from the view Conversation.
+The views follow the principles of the user interface of the SRS of the project gustaw_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has four views. A bar at the bottom gives the views Conversation, Commands and Settings. The app has no view of the log of the service. The view Devices opens from the view Conversation.
 
 ### UI-01 — Conversation
 
@@ -205,19 +200,11 @@ The views follow the principles of the user interface of the SRS of the project 
   - Disconnect → the connection ends (REQ-002).
   - Microphone switch → mute or unmute (REQ-007; service REQ-175).
   - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
-  - Audio device → opens the view Devices (UI-04).
+  - Audio device → opens the view Devices (UI-03).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of each typed command. An error tells its reason in one short sentence.
 - **Realization:** The first screen of the app.
 
-### UI-02 — Log
-
-- **Purpose:** Follow what the service does, for troubleshooting.
-- **Shows:** The log lines of the service and of the agents (REQ-020; service REQ-186).
-- **Actions:** Select the level filter → the view shows the lines at or above the level (REQ-020).
-- **Feedback:** "Log not available" for a user that is not an administrator.
-- **Realization:** A screen of the app.
-
-### UI-03 — Commands
+### UI-02 — Commands
 
 - **Purpose:** Control the conversation and maintain the service.
 - **Shows:** The commands of the conversation, the output of the last command and its choices (REQ-021; service REQ-178).
@@ -228,7 +215,7 @@ The views follow the principles of the user interface of the SRS of the project 
 - **Feedback:** The output lines of the service. An error line of the service.
 - **Realization:** A screen of the app, with a button for each command and each choice.
 
-### UI-04 — Devices
+### UI-03 — Devices
 
 - **Purpose:** Select the audio device for the input and the output.
 - **Shows:** The available audio devices with their kinds, also Bluetooth devices, and the selected device (REQ-010).
@@ -236,7 +223,7 @@ The views follow the principles of the user interface of the SRS of the project 
 - **Feedback:** The selected device is marked. A device that disconnects is removed from the list.
 - **Realization:** A screen of the app, opened from the view Conversation.
 
-### UI-05 — Settings
+### UI-04 — Settings
 
 - **Purpose:** Show and change the local configuration.
 - **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid (REQ-026).
@@ -255,5 +242,4 @@ The views follow the principles of the user interface of the SRS of the project 
 | LOGIN_TIMEOUT | 10 | s | `login_timeout_s` | Maximum wait for the answer to a login |
 | REJOIN_INTERVAL | 5 | s | `rejoin_interval_s` | Interval of the tries to log in and join again |
 | CHAT_ENTRIES_MAX | 500 | entries | `chat_entries_max` | Conversation entries that the view Conversation keeps |
-| LOG_LINES_MAX | 1000 | lines | `log_lines_max` | Log lines that the view Log keeps |
 | CHANNEL_REPLAY_MAX | 2000 | items | — | Items of the current connection that a new receiver of the content channel gets first |

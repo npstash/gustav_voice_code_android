@@ -83,7 +83,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Quality attribute:** Modifiability
 - **Source of stimulus:** A developer
 - **Stimulus:** Registers a second receiver at the content channel, e.g. a sender to a wireless display.
-- **Environment:** A connection with entries, states, command outputs and log lines.
+- **Environment:** A connection with entries, states and command outputs.
 - **Artifact:** The content channel in `core`
 - **Response:** The second receiver gets each content item that the views get.
 - **Response measure:** Items of the views that the second receiver gets = 100 %, in the same order.

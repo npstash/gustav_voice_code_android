@@ -63,4 +63,4 @@ Add them progressively. Each entry links to its issue.
 
 | # | Story | Requirements | Link |
 | :-: | :-: | :-: | :-: |
-| 1 | As a user, I talk hands-free with a coding agent through my own Android app, so that I can work while I drive. | REQ-001 to REQ-027 | — |
+| 1 | As a user, I talk hands-free with a coding agent through my own Android app, also while I drive. | REQ-001 to REQ-027 | — |

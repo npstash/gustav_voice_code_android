@@ -26,3 +26,8 @@
 - 20261214-22 Nestor 9388557910da With the speech side app, the app keeps the sounds that the service sends at the connect and plays a sound when a speech item names it
 - 20261214-23 Nestor 9388557910da After a connect the microphone is on; a failed or blocked login gives no automatic retry; an unavailable service or a timeout gives a rejoin every REJOIN_INTERVAL with no limit
 - 20261214-24 Nestor 9388557910da The view Devices selects one device for the input and the output, because call mode routes both to one device; without a selection the order is Bluetooth, wired headset, speaker; the app does not store the selection
+- 20261214-25 Nestor 0bec779b66e7 The content channel also carries the item app.connection; a receiver that registers during a connection first gets the items since the last Hello, up to CHANNEL_REPLAY_MAX; each receiver has its own queue, so that a slow receiver does not stop the others
+- 20261214-26 Nestor 0bec779b66e7 core defines the ports ServiceLink, AudioDevices, SpeechEngine, SoundPlayer, VoiceGate, ConfigStore, ForegroundControl and Clock; transport and app implement them; the speech engine, the sound player and the always open gate are in transport
+- 20261214-27 Nestor 0bec779b66e7 The UI module has one entry AppUi with the states and the action functions of all views; the module app selects the UI module with one Gradle dependency
+- 20261214-28 Nestor 0bec779b66e7 The design tokens are one file tokens.json in the format of the Design Tokens Community Group; the build makes the Kotlin constants of the theme from it
+- 20261214-29 Nestor 0bec779b66e7 The app sends Hello with the protocol version and the speech side after each join, and sends no other call before the answer Welcome

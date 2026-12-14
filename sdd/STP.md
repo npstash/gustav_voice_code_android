@@ -6,7 +6,7 @@ The tests of the Android app. `run.sh test` runs the tests of the module `core` 
 
 | Test | Description | API |
 | --- | --- | --- |
-| **MISSING:** a unit test of the content items | Parses a valid and an invalid example of each item type of the service, and writes each valid item back as JSON. Expected: each valid item gives its Kotlin type and the same JSON; an unknown field is ignored; an item of an unknown type is dropped. | model of `core` |
+| **MISSING:** a unit test of the content items | Parses a valid and an invalid example of each item type of the service. Writes each valid item back as JSON. Expected: each valid item gives its Kotlin type and the same JSON; an unknown field is ignored; an item of an unknown type is dropped. | model of `core` |
 | **MISSING:** a unit test of the content channel with two receivers | Registers the receiver of the screen and a second receiver, then publishes 1000 items of all types. Expected: both receivers get 100 % of the items in the same order (QAS-007). | content channel |
 | **MISSING:** a unit test of a slow and a failed receiver | Registers a receiver that waits, one that throws an error and one normal receiver, then publishes items. Expected: the normal receiver gets each item at once; the slow one gets each item later in order; the failed one is removed. | content channel |
 | **MISSING:** a unit test of the replay of the content channel | Publishes the start items and more items of a connection, then registers a receiver. Expected: the receiver gets the items since the last Hello, at most CHANNEL_REPLAY_MAX, then each new item. | content channel |
@@ -43,7 +43,7 @@ The tests of the Android app. `run.sh test` runs the tests of the module `core` 
 
 | Test | Description | Requirement or QAS |
 | --- | --- | --- |
-| **MISSING:** an integration test with the service | Runs the module `transport` on the target device against livekit_bot of Voice Code and a LiveKit server, with a test user. Expected: the login, the join, Hello, the start items, a typed command with its reply, and a command run with its output. | REQ-001, REQ-017, REQ-018, REQ-021 |
+| **MISSING:** an integration test with the service | Runs the module `transport` on the target device with a test user. It uses livekit_bot of Voice Code and a LiveKit server. Expected: the login, the join, Hello and the start items. Then a typed command with its reply, and a command run with its output. | REQ-001, REQ-017, REQ-018, REQ-021 |
 
 ## 5. QAS tests
 

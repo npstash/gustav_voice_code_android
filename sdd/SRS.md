@@ -55,7 +55,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:**
   1. The app shall show the state "reconnecting". The LiveKit SDK tries to resume the connection.
   2. The connection ends for good → the app shall log in and join again every REJOIN_INTERVAL (5 s), with no limit. The tries end at a connect or at Disconnect.
-  3. After each join, the app shall send Hello and replace the content of the views with the content of the start.
+  3. After each join, the app shall send Hello. It shall replace the content of the views with the content of the start.
 - **Alternative Flow:** A login fails or the user is blocked → the app stops the tries and shows the reason (REQ-001).
 
 #### REQ-005 — Replaced by a second device

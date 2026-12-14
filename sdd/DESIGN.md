@@ -233,7 +233,7 @@ Module `app` (the Android application module):
 
 #### 5.1.2 The content channel
 
-- The session gives each content item of the service to the content channel, after the check of its schema and of `seq`. It also gives an item `app.connection` for each change of the connection state (section 8.3).
+- The session checks the schema and `seq` of each content item of the service. Then it gives the item to the content channel. It also gives an item `app.connection` for each change of the connection state (section 8.3).
 - The channel has one dispatcher coroutine. It puts each item into the queue of each receiver, in order. Each receiver has its own unlimited queue and its own coroutine. Thus a slow receiver does not stop the others.
 - The logics of the views Conversation and Commands are one receiver: the receiver of the screen. They get the content only from the channel.
 - A receiver that registers during a connection gets first the items since the last Hello, up to CHANNEL_REPLAY_MAX (2000) items. Then it gets each new item (REQ-023).
@@ -470,7 +470,7 @@ sequenceDiagram
 ```
 
 - The conversation and its agent session stay in the service (QAS-003).
-- Not verified: the events of the SDK on a network change. In the spike, a silent stall of 42 s gave no event, and a hard cut of 5 s gave no Reconnecting event.
+- Not verified: the events of the SDK on a network change. In the spike, a silent stall of 42 s gave no event. A hard cut of 5 s gave no Reconnecting event.
 
 ### 7.4 Replaced by a second device
 
@@ -557,7 +557,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 
 ### 8.3 Content items as received
 
-- The content items and the speech items are JSON objects in the schemas of the design of the project gustaw_voice_code, section 8.9. Each text stream holds one item.
+- The content items and the speech items are JSON objects. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Each text stream holds one item.
 - The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog`, `command_output`, `speech` and `sounds`. An unknown field is ignored. An item of an unknown type is dropped with a WARNING in the logcat.
 - The content channel also carries the item `app.connection` of the app. It has the envelope fields of the service (`type`, `seq`, `time`) and these fields:
 
@@ -632,10 +632,11 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
 
 Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
 
-- UDP media, Wi-Fi, a mobile network, a cell change, Bluetooth devices, a car, echo by ear, long runs and the battery.
+- UDP media, Wi-Fi, a mobile network and a cell change.
+- Bluetooth devices, a car, echo by ear, long runs and the battery.
 - That adb can write into the folder of the app for external files on Android 16 for this build (section 6.1).
 - The events of the SDK on a network change (flow 7.3).
-- That the speech engine of Android sends its audio to the device of the call with the usage for voice communication (section 5.1.3).
+- That the speech engine of Android sends its audio to the device of the call (section 5.1.3).
 - That the speech engine of the phone has voices for English and Polish.
 - The release APK on the phone.
 

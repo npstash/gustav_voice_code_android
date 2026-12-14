@@ -1,0 +1,259 @@
+# Software Requirements Specification (SRS) — Voice Code Android app
+
+The required behaviour of the Android app of Voice Code. The system is the app. The service is Voice Code: its front end livekit_bot and its voice client. The SRS of the project gustaw_voice_code gives the behaviour of the service. Its requirements have the prefix "service", e.g. service REQ-169.
+
+Terms:
+
+- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
+- **Connection:** only the network link: the app in the LiveKit room of its user.
+- **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
+- **Content item:** one message of the service with content for the views: a state, a conversation entry, a command output or log lines.
+- **Speech item:** one sentence that the app speaks, with the speech side `app`.
+- **Speech side:** the place where the speech of the replies is made: `service` or `app`.
+- **Agent session, agent chat, user:** as in the SRS of the project gustaw_voice_code.
+
+**Requirement format:** Structured
+
+Values are uppercase names. Their defaults are in [Default values](#default-values), in [QAS.md](QAS.md#default-values), in [DESIGN.md](DESIGN.md#12-default-values), or in the document that the table names.
+
+---
+
+## 1. Connection
+
+### 1.1 Connect and disconnect
+
+#### REQ-001 — Connect
+
+- **Trigger:** The user selects Connect (UI-01).
+- **Basic Flow:**
+  1. The app shall send a login with the user ID and the password of the configuration to SERVICE_URL (empty) (service REQ-169).
+  2. The app shall join the LiveKit room of the answer with its token, and publish the audio of the microphone.
+  3. The app shall send Hello with the speech side of the configuration (REQ-012).
+  4. The app shall show the state "connected" and the content of the start (REQ-017, REQ-019 to REQ-021).
+- **Alternative Flow:** The configuration has no SERVICE_URL, user or password → the app does not connect. It shows the view Settings with the missing value (UI-05).
+- **Exception Flow:**
+  - The login failed → the app shows "login failed" and does not try again.
+  - The user is blocked → the app shows "blocked" and the time until the end of the block. It does not try again.
+  - The service is not available, or no answer comes in LOGIN_TIMEOUT (10 s) → the app shows the reason. It tries again as REQ-004 says.
+
+#### REQ-002 — Disconnect
+
+- **Trigger:** The user selects Disconnect (UI-01), or Disconnect in the notification (REQ-006).
+- **Basic Flow:** The app shall leave the room, stop the microphone and end the foreground service. It shall clear the content of the views and show the state "disconnected".
+
+#### REQ-003 — Permissions
+
+- **Trigger:** The user selects Connect, and the app does not have a permission that it needs.
+- **Basic Flow:** The app shall ask for these permissions: record audio, show notifications, and connect to Bluetooth devices. It connects after the answer.
+- **Exception Flow:** The user refuses the permission to record audio → the app does not connect and shows the reason. A refusal of another permission → the app connects without that function and shows it.
+
+### 1.2 Loss of the connection
+
+#### REQ-004 — Reconnect
+
+- **Trigger:** The connection ends without a request of the user, e.g. after a change of the network.
+- **Basic Flow:**
+  1. The app shall show the state "reconnecting". The LiveKit SDK tries to resume the connection.
+  2. The connection ends for good → the app shall log in and join again every REJOIN_INTERVAL (5 s), with no limit. The tries end at a connect or at Disconnect.
+  3. After each join, the app shall send Hello and replace the content of the views with the content of the start.
+- **Alternative Flow:** A login fails or the user is blocked → the app stops the tries and shows the reason (REQ-001).
+
+#### REQ-005 — Replaced by a second device
+
+- **Trigger:** The service ends the connection because a second device of the same user joined (service REQ-172).
+- **Basic Flow:** The app shall show "replaced by another device" and end the connection as REQ-002 says. It shall not try to connect again.
+
+### 1.3 Background
+
+#### REQ-006 — Background operation
+
+- **Pre-condition:** The app is connected or reconnecting.
+- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the action Disconnect.
+
+## 2. Audio
+
+#### REQ-007 — Microphone switch
+
+- **Trigger:** The user switches the microphone off or on (UI-01).
+- **Basic Flow:** The app shall mute or unmute its audio track. The connection and the speech of the replies continue. After a connect, the microphone is on.
+
+#### REQ-008 — Call mode
+
+- **Basic Flow:** The app shall use the audio mode for calls: the echo cancellation and the noise suppression of the device. A car with Bluetooth then uses the hands-free profile.
+
+#### REQ-009 — Continuous stream
+
+- **Basic Flow:** The app shall send the audio of the microphone as one continuous stream while the microphone is on. It shall not detect speech itself: the service finds the utterances. Silence goes out as DTX of the codec.
+
+#### REQ-010 — Audio device
+
+- **Trigger:** The user selects an audio device in the view Devices (UI-04).
+- **Basic Flow:** The app shall use the selected device for the audio input and the audio output. The devices are the speaker of the phone, the earpiece, a wired headset and each connected Bluetooth device.
+- **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then a wired headset, then the speaker.
+- **Exception Flow:** The selected device disconnects → the app uses the automatic order and shows the new device.
+
+#### REQ-011 — Speech of the service
+
+- **Pre-condition:** The speech side is `service`.
+- **Basic Flow:** The app shall play the audio track of the service on the audio device.
+
+## 3. Speech on the app
+
+#### REQ-012 — Speech side
+
+- **Basic Flow:** The app shall select the speech side with SPEECH_SIDE (`service`) of the configuration at each connect (service REQ-179). A change applies at the next connect.
+
+#### REQ-013 — Speech items
+
+- **Pre-condition:** The speech side is `app`.
+- **Trigger:** A speech item comes.
+- **Basic Flow:** The app shall speak the speech items in their order, with the speech engine of the phone. Each part of a sentence has its own language. It shall start an item only after the end of the item before.
+- **Exception Flow:** The speech engine has no voice for the language of a part → the app speaks the part with the voice of the language of the sentence.
+
+#### REQ-014 — Playback reports
+
+- **Pre-condition:** The speech side is `app`.
+- **Basic Flow:** The app shall report to the service the start and the end of the playback of each speech item (service REQ-181).
+- **Exception Flow:** The speech engine fails on an item → the app reports `failed` and continues with the next item.
+
+#### REQ-015 — Sounds
+
+- **Pre-condition:** The speech side is `app`.
+- **Basic Flow:** The app shall keep the sounds 1, 2 and 3 that the service sends at the connect (service REQ-182). It shall play a sound when a speech item names it, and report it as REQ-014 says.
+
+## 4. Content
+
+#### REQ-016 — Live content only
+
+- **Basic Flow:** The app shall show only content of the current connection. It shall store no content of the conversation on the phone. The service gives the history at each connect (service REQ-184).
+- **Alternative Flow:** No connection → the views show no live content. The view Settings and the view Devices stay available.
+
+#### REQ-017 — Conversation entries
+
+- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall show a spoken command that the service did not send with the mark "not sent". It shall keep the last CHAT_ENTRIES_MAX (500) entries.
+- **Alternative Flow:** The entries of the history come after a connect → the app replaces the entries of the view with them, then adds each new entry.
+
+#### REQ-018 — Typed command
+
+- **Trigger:** The user sends a text in the view Conversation (UI-01).
+- **Basic Flow:** The app shall send the text as a typed command (service REQ-177). It shall show the result of the delivery at the entry: waits, accepted or failed.
+- **Alternative Flow:** No connection → the app does not send the text and keeps it in the field.
+
+#### REQ-019 — State
+
+- **Basic Flow:** The app shall show the state of the connection and the state of the conversation: Listening, Working or Speaking. It shall show the current agent, its state, the current agent chat, the latest status and the mute.
+
+#### REQ-020 — Log
+
+- **Pre-condition:** The user is an administrator at the service (service REQ-167).
+- **Basic Flow:** The app shall show the log lines of the service in the view Log (service REQ-186). A line has the time, the level, the component and the text. It shall keep the last LOG_LINES_MAX (1000) lines. A level filter selects the lines that the view shows.
+- **Alternative Flow:** The user is not an administrator → the view Log tells that the log is not available.
+
+#### REQ-021 — Commands
+
+- **Basic Flow:** The app shall show the commands of the conversation in the view Commands, as the service gives them (service REQ-178). The user runs a command with a touch. The app shows the output lines and the choices of the next step. A choice that needs a value gets a field.
+- The commands include the agent commands and the agent chat commands: Agent, New chat and Chats (service REQ-141, REQ-160, REQ-188, REQ-189).
+- The view starts empty at each connect.
+
+## 5. Content channel
+
+#### REQ-022 — Content channel
+
+- **Basic Flow:** The app shall give each content item of the service to a content channel, in its order. The items keep the schemas of the service. The views of the phone are one receiver of the channel.
+- The app shall give also each change of the connection state to the channel.
+
+#### REQ-023 — More receivers
+
+- **Trigger:** A receiver registers at the content channel, e.g. the sender to a wireless display.
+- **Basic Flow:** The app shall give the receiver each content item that the views get, in the same order. It shall give it first the items of the current connection, up to CHANNEL_REPLAY_MAX (2000) items. A slow or failed receiver shall not stop the other receivers.
+
+## 6. Configuration
+
+#### REQ-024 — Default and local values
+
+- **Basic Flow:** The app shall have two configuration files: the default values inside the app, and the local file `config.json` in the folder of the app on the phone. A local value replaces the default value of the same key. The local file holds the values that differ, e.g. the address of the service, the user, the password and the speech side.
+- The owner puts the local file onto the phone with adb.
+- The password is plain text in the local file.
+
+#### REQ-025 — Settings
+
+- **Trigger:** The user changes a value in the view Settings (UI-05).
+- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next connect. The view shows for each value if it is a default value or a local value.
+- **Exception Flow:** A value is not valid → the app shows the reason and keeps the old value.
+
+#### REQ-026 — Configuration not valid
+
+- **Trigger:** The app starts, and the local file is not valid JSON or has a value that is not valid.
+- **Basic Flow:** The app shall use the default value for each value that is not valid. It shall show the reason in the view Settings. A local key that the defaults do not have is shown and not used.
+
+#### REQ-027 — Secrets of the app
+
+- **Basic Flow:** The app shall not show the password and the token, and shall not write them to a log. The view Settings shows only if a password is set.
+
+---
+
+## User interface
+
+The views follow the principles of the user interface of the SRS of the project gustaw_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. A bar at the bottom gives the views Conversation, Log, Commands and Settings. The view Devices opens from the view Conversation.
+
+### UI-01 — Conversation
+
+- **Purpose:** Connect, speak and type commands, and follow the conversation.
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The selected audio device.
+- **Actions:**
+  - Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184).
+  - Disconnect → the connection ends (REQ-002).
+  - Microphone switch → mute or unmute (REQ-007; service REQ-175).
+  - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
+  - Audio device → opens the view Devices (UI-04).
+- **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of each typed command. An error tells its reason in one short sentence.
+- **Realization:** The first screen of the app.
+
+### UI-02 — Log
+
+- **Purpose:** Follow what the service does, for troubleshooting.
+- **Shows:** The log lines of the service and of the agents (REQ-020; service REQ-186).
+- **Actions:** Select the level filter → the view shows the lines at or above the level (REQ-020).
+- **Feedback:** "Log not available" for a user that is not an administrator.
+- **Realization:** A screen of the app.
+
+### UI-03 — Commands
+
+- **Purpose:** Control the conversation and maintain the service.
+- **Shows:** The commands of the conversation, the output of the last command and its choices (REQ-021; service REQ-178).
+- **Actions:**
+  - Select a command → the output and the choices (service REQ-057, REQ-141, REQ-153, REQ-160, REQ-188).
+  - Select a choice, with a value if it needs one → the next output (service REQ-064 to REQ-066, REQ-189).
+  - Back (`0`) → the step before.
+- **Feedback:** The output lines of the service. An error line of the service.
+- **Realization:** A screen of the app, with a button for each command and each choice.
+
+### UI-04 — Devices
+
+- **Purpose:** Select the audio device for the input and the output.
+- **Shows:** The available audio devices with their kinds, also Bluetooth devices, and the selected device (REQ-010).
+- **Actions:** Select a device → the audio uses it at once (REQ-010). Select Automatic → the automatic order.
+- **Feedback:** The selected device is marked. A device that disconnects is removed from the list.
+- **Realization:** A screen of the app, opened from the view Conversation.
+
+### UI-05 — Settings
+
+- **Purpose:** Show and change the local configuration.
+- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid (REQ-026).
+- **Actions:** Change a value → the app writes it into the local file (REQ-025).
+- **Feedback:** "Applies at the next connect" after a change. The reason of a value that is not valid.
+- **Realization:** A screen of the app.
+
+---
+
+## Default values
+
+| Name | Default | Unit | Configuration key | Meaning |
+| --- | --- | --- | --- | --- |
+| SERVICE_URL | empty | — | `service_url` | The HTTPS address of the login endpoint of the service, without the path |
+| SPEECH_SIDE | `service` | — | `speech_side` | The speech side at a connect: `service` or `app` |
+| LOGIN_TIMEOUT | 10 | s | `login_timeout_s` | Maximum wait for the answer to a login |
+| REJOIN_INTERVAL | 5 | s | `rejoin_interval_s` | Interval of the tries to log in and join again |
+| CHAT_ENTRIES_MAX | 500 | entries | `chat_entries_max` | Conversation entries that the view Conversation keeps |
+| LOG_LINES_MAX | 1000 | lines | `log_lines_max` | Log lines that the view Log keeps |
+| CHANNEL_REPLAY_MAX | 2000 | items | — | Items of the current connection that a new receiver of the content channel gets first |

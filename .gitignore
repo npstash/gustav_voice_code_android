@@ -1,0 +1,13 @@
+# Generated and intermediate files, the build tools of the repository
+.local_assets/
+
+# Gradle and Android build output
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+
+# IDE files
+.idea/
+*.iml

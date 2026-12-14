@@ -1,0 +1,657 @@
+# Design — Voice Code Android app
+
+The full view of the architecture. This is the source of truth for the intended architecture. For the reasons, see the [ADL](ADL.md). The structure follows the C4 model, levels 1 to 3.
+
+Diagrams are Mermaid `flowchart` with C4 conventions. Values are uppercase names. Their defaults are in [Default values](#12-default-values), in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md#default-values), or in the design of the project that defines them.
+
+The app uses one service of another project, only through its API: Voice Code (the design of the project gustaw_voice_code). The app uses its login endpoint and its room protocol. Caddy and a LiveKit server of the target host of Voice Code carry them.
+
+## 1. Overview
+
+The app is the Android front end of Voice Code. The user speaks to a coding agent through a LiveKit room and hears the reply. The app shows the conversation, the log and the commands of Voice Code, and selects the audio device. The app holds no logic of the conversation: the service has it. The logic of the views is in a module with no Android UI. Thus a new UI or a new receiver of the content can be added.
+
+## 2. Architectural drivers
+
+- Functional requirements: [SRS.md](SRS.md). Main features: connection (1), audio (2), speech on the app (3), content (4), content channel (5), configuration (6).
+- Quality attributes: [QAS.md](QAS.md). Main drivers:
+  - audio round trip (QAS-001), speech with packet loss (QAS-002), echo (QAS-005);
+  - network change and screen off (QAS-003, QAS-004);
+  - a new UI and a new receiver (QAS-006, QAS-007), tests without a device (QAS-008).
+- Constraints:
+  - Kotlin. Minimum Android 14 (API 34), target API 36.
+  - The LiveKit Android SDK `io.livekit:livekit-android` 2.32.0. ICE over TCP fails with it: the media path is UDP only.
+  - The owner's requirements: the UI is separate, so that a new UI with new, more or changed logic ships easily; a design tool is used later. The content of the views can also go over an abstract channel, e.g. to a wireless display.
+  - A debug build, installed with adb. No store and no signing key for releases.
+  - The build tools are inside the repository, in the gitignored `.local_assets/`. Nothing is installed globally.
+
+## 3. System context (C4 level 1)
+
+System boundary: the app is inside the system. Voice Code, Caddy, the LiveKit server, the STUN servers, the Android system and the audio devices are outside.
+
+```mermaid
+flowchart TD
+    U["App user<br/><i>person</i>"]
+    O["Owner at the PC<br/><i>person, adb</i>"]
+    S["Voice Code Android app<br/><i>this system</i>"]
+    CA["Caddy<br/><i>external system, reverse proxy of the target host</i>"]
+    VC["Voice Code<br/><i>external system, front end livekit_bot</i>"]
+    LK["LiveKit server<br/><i>external system</i>"]
+    ST["STUN servers<br/><i>external system, public</i>"]
+    TTS["Speech engine of Android<br/><i>external system</i>"]
+    DEV["Audio devices<br/><i>speaker, earpiece, wired headset, Bluetooth, car</i>"]
+    RX["Other receiver<br/><i>external system, e.g. a wireless display, later</i>"]
+
+    U -->|speaks, listens, touches| S
+    O -->|installs the APK, puts config.json, adb| S
+    S -->|login, HTTPS| CA
+    CA -->|login, HTTP| VC
+    S -->|signalling, WSS| CA
+    CA -->|signalling, WebSocket| LK
+    S <-->|audio, UDP| LK
+    VC <-->|participant in the room| LK
+    S -->|own address, STUN| ST
+    S -->|speech items, Android API| TTS
+    S <-->|audio in call mode| DEV
+    S -->|content items, content channel| RX
+```
+
+- **App user:** A user of the user store of Voice Code. Speaks, listens and uses the views.
+- **Owner at the PC:** Installs the debug build and puts the local configuration file onto the phone with adb.
+- **Caddy:** Gives the public HTTPS of the login endpoint and of the signalling of the LiveKit server.
+- **Voice Code:** The service. Its front end livekit_bot checks the login, gives the token and is the other participant of the room. It has the conversation, the history and the commands.
+- **LiveKit server:** Carries the audio and the data of the room.
+- **STUN servers:** The LiveKit SDK finds the public address of the phone with them.
+- **Speech engine of Android:** Speaks the speech items with the speech side `app`.
+- **Audio devices:** The input and the output of the audio, selected in call mode.
+- **Other receiver:** A later receiver of the content channel. Not part of this design: the app gives its interface (section 6.1).
+
+## 4. Containers (C4 level 2)
+
+```mermaid
+flowchart TD
+    U["App user"]
+    CA["Caddy<br/><i>external system</i>"]
+    VC["Voice Code, livekit_bot<br/><i>external system</i>"]
+    LK["LiveKit server<br/><i>external system</i>"]
+    TTS["Speech engine of Android<br/><i>external system</i>"]
+    subgraph S["Voice Code Android app"]
+        APP["App<br/><i>Kotlin, Jetpack Compose, LiveKit Android SDK</i><br/>modules core, theme, ui, transport, app"]
+        CF[("config.json<br/><i>local configuration file</i>")]
+        DF[("Default values<br/><i>file inside the APK</i>")]
+    end
+
+    U -->|touches, speaks, listens| APP
+    APP -->|POST /v1/login, HTTPS| CA
+    CA --> VC
+    APP <-->|room protocol: text streams, RPC, audio, UDP media| LK
+    LK <--> VC
+    APP -->|speak, Android TextToSpeech| TTS
+    APP -->|reads, writes| CF
+    APP -->|reads| DF
+```
+
+| Container | Technology | Responsibility |
+| --- | --- | --- |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustaw.voicecode`. The five views, the connection, the audio, the speech of the app and the content channel. |
+| `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
+| Default values | JSON file in the APK | The default value of each key (section 8.1). |
+
+- Voice Code and the LiveKit server are the direct dependencies. The design of the project gustaw_voice_code, section 6.1, gives their interfaces.
+- The app stores no content of the conversation (REQ-016).
+
+## 5. Components (C4 level 3)
+
+### 5.1 App
+
+The app has five Gradle modules. The data goes in one direction: `transport` gives events to `core`; `core` makes the states; `ui` draws the states and gives the actions of the user back to `core`.
+
+```mermaid
+flowchart TD
+    subgraph APPM["module app"]
+        WIR["wiring<br/><i>AppGraph</i>"]
+        FGS["foreground service<br/><i>VoiceService, type microphone</i>"]
+        ACT["activity<br/><i>MainActivity</i>"]
+        NOT["notification"]
+    end
+    subgraph UIM["module ui"]
+        SCR["screens<br/><i>one for each view</i>"]
+        NAV["navigation"]
+    end
+    subgraph THM["module theme"]
+        TOK["design tokens<br/><i>tokens.json</i>"]
+        MTH["Compose theme"]
+    end
+    subgraph CORE["module core, no Android"]
+        PORTS["ports<br/><i>interfaces to transport and app</i>"]
+        SES["session<br/><i>connection state, protocol</i>"]
+        MOD["model<br/><i>content items, speech items</i>"]
+        CCH["content channel"]
+        VL["view logic<br/><i>one for each view: state and actions</i>"]
+        SPP["speech player"]
+        CFG["configuration"]
+        GATE["voice gate interface"]
+    end
+    subgraph TRM["module transport"]
+        LOGIN["login client"]
+        ROOM["room link<br/><i>LiveKit Room</i>"]
+        AUD["audio devices<br/><i>call mode, AudioSwitchHandler</i>"]
+        SPE["speech engine<br/><i>Android TextToSpeech</i>"]
+        SND["sound player"]
+        AOG["always open gate"]
+        CFS["config files"]
+    end
+
+    ACT --> NAV --> SCR
+    SCR -->|states in, actions out| VL
+    SCR --> MTH --> TOK
+    WIR --> FGS
+    FGS --> SES
+    FGS --> NOT
+    SES --> PORTS
+    SES --> MOD
+    SES -->|content items| CCH
+    CCH -->|receiver of the screen| VL
+    SES --> SPP
+    SPP --> PORTS
+    VL --> PORTS
+    CFG --> PORTS
+    LOGIN -.->|implements| PORTS
+    ROOM -.->|implements| PORTS
+    AUD -.->|implements| PORTS
+    SPE -.->|implements| PORTS
+    SND -.->|implements| PORTS
+    AOG -.->|implements| GATE
+    CFS -.->|implements| PORTS
+```
+
+Module dependencies:
+
+| Module | Depends on | Does not depend on |
+| --- | --- | --- |
+| `core` | Kotlin, kotlinx.coroutines, kotlinx.serialization | Android, Compose, LiveKit, each other module |
+| `theme` | Compose | `core`, `transport`, `app` |
+| `ui` | `core`, `theme`, Compose | `transport`, `app`, LiveKit |
+| `transport` | `core`, Android, LiveKit Android SDK | `ui`, `theme`, `app` |
+| `app` | all modules | — |
+
+Module `core` (a Kotlin JVM module):
+
+| Part | Responsibility |
+| --- | --- |
+| ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `SpeechEngine`, `SoundPlayer`, `VoiceGate`, `ConfigStore`, `Clock` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
+| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello with SPEECH_SIDE (`service`), start items (flow 7.1, REQ-003, REQ-012). The rejoin every REJOIN_INTERVAL (5 s) (REQ-004). The calls of the room protocol: Hello, typed command, command run, playback report. Checks `seq` of the content items. |
+| model | The content items and the speech items as Kotlin types. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
+| content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
+| view logic | One logic for each view: Conversation, Log, Commands, Devices, Settings. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation, Log and Commands get the content only as a receiver of the content channel. |
+| speech player | With the speech side `app`: plays the speech items of each output in order with the speech engine, and the sounds with the sound player. Sends the playback reports (REQ-013 to REQ-015). |
+| configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
+| voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The only implementation is "always open" (REQ-009). |
+
+Module `transport` (an Android library module):
+
+| Part | Responsibility |
+| --- | --- |
+| login client | `POST /v1/login` at SERVICE_URL (empty) with HTTPS, with LOGIN_TIMEOUT (10 s). Part of `ServiceLink`. |
+| room link | The `Room` of the LiveKit SDK. Joins with the token, publishes the track `microphone`, subscribes the track `speech`. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handlers of the topics `voice_code.content` and `voice_code.speech`. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
+| audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with `AudioSwitchHandler`. Implements `AudioDevices` (REQ-008, REQ-010). |
+| speech engine | The speech engine of Android (`TextToSpeech`). Speaks one part in its language, with the audio usage for voice communication. Implements `SpeechEngine` (REQ-013). |
+| sound player | Plays the WAV of a sound with `AudioTrack`, with the audio usage for voice communication. Implements `SoundPlayer` (REQ-015). |
+| always open gate | The implementation of `VoiceGate`: the gate is always open. It installs no processing of the microphone audio. |
+| config files | Reads the default values from the APK and the local file `config.json`. Writes the local file. Implements `ConfigStore`. |
+
+Module `theme`:
+
+| Part | Responsibility |
+| --- | --- |
+| design tokens | The colours, the type, the spacing and the shapes as named tokens in one file `tokens.json`. The format is that of the Design Tokens Community Group. A later design in a design tool exports to this file. |
+| Compose theme | A Gradle task makes Kotlin constants from `tokens.json`. The theme maps them to the Material theme of Compose. |
+
+Module `ui`:
+
+| Part | Responsibility |
+| --- | --- |
+| screens | One composable function for each view. It takes the state of the view and a function for its actions, and draws the state. It holds no logic of the app: no network, no audio, no configuration file. |
+| navigation | The bar with the views Conversation, Log, Commands and Settings. The view Devices opens from Conversation. |
+| entry | One composable function `AppUi`: the root of the UI. It takes the states of all views and the action functions. The module `app` calls only this function. |
+
+Module `app` (the Android application module):
+
+| Part | Responsibility |
+| --- | --- |
+| wiring | `AppGraph`: makes one object of each part for the process and connects the ports to their implementations. Selects the UI module with one Gradle dependency. |
+| foreground service | `VoiceService`: a foreground service of the type `microphone`. It holds the session, the room link and the audio while the app is connected or reconnecting (REQ-006, QAS-004). It starts at Connect and ends at Disconnect or Replaced. |
+| notification | The notification of the foreground service: the state of the connection and the action Disconnect. |
+| activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. |
+
+#### 5.1.1 The separate UI
+
+- A view is a pair in `core`: a state type and an action type. The logic of the view is a function of the state, the action and the content item. The section 6.2 gives each pair.
+- The module `ui` only draws states and sends actions. A second UI module, e.g. `ui_figma`, implements `AppUi` with the same parameters. It can draw new screens, show more or fewer fields, and group the views in another way.
+- New logic for a new UI is a new view logic in `core` with its own state and actions. The old UI module does not use it. The module `transport` does not change (QAS-006).
+- The module `app` selects the UI module with one Gradle dependency.
+- The design tokens are the only place of the colours, the type and the spacing. A design tool writes `tokens.json`; the code does not change.
+
+#### 5.1.2 The content channel
+
+- The session gives each content item of the service to the content channel, after the check of its schema and of `seq`. It also gives an item `app.connection` for each change of the connection state (section 8.3).
+- The channel has one dispatcher coroutine. It puts each item into the queue of each receiver, in order. Each receiver has its own unlimited queue and its own coroutine. Thus a slow receiver does not stop the others.
+- The logics of the views Conversation, Log and Commands are one receiver: the receiver of the screen. They get the content only from the channel.
+- A receiver that registers during a connection gets first the items since the last Hello, up to CHANNEL_REPLAY_MAX (2000) items. Then it gets each new item (REQ-023).
+- A receiver that throws an error gets a WARNING in the logcat. The channel removes it. The other receivers continue.
+- A later sender to a wireless display is a new module with a receiver. It writes each item as the JSON of the service, e.g. over Bluetooth or Wi-Fi. `core` and the views do not change (QAS-007).
+
+#### 5.1.3 Speech and audio
+
+- The audio mode for calls is on while the app is connected. It gives the echo cancellation, the noise suppression and the gain control of the device. On the S23, the echo cancellation and the noise suppression are hardware; the gain control is software (LiveKit spike, 2026-12-14).
+- The device selection of the SDK works only in the audio mode for calls. In this mode, Android routes the input and the output to one device. Thus the view Devices selects one device for both.
+- DTX and redundant audio (RED) are on, as the defaults of the SDK.
+- The speech engine and the sound player use the audio usage for voice communication. Thus their audio goes to the device of the call, e.g. the hands-free profile of a car. Not verified.
+- The speech player plays one speech item at a time. It reports `started` before the first part and `ended` after the last part of each item (REQ-014).
+- Piper on the phone is a later implementation of `SpeechEngine`. The speech player does not change.
+
+## 6. Interfaces
+
+### 6.1 Container interfaces
+
+**App: Voice Code.** The app uses two interfaces of Voice Code. The design of the project gustaw_voice_code, section 6.1, defines them:
+
+| Interface | Use by the app |
+| --- | --- |
+| Login endpoint (`POST /v1/login`) | The module `transport` sends `LoginRequest` with the user ID and the password. It gets `LoginResult`: the address of the LiveKit server, the room, the identity and the token. `401` gives "login failed", `429` gives "blocked" with the time of `retry_after_s`, `503` gives "not available" and a rejoin (REQ-001, REQ-004). |
+| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.playback` of LIVEKIT_IDENTITY (`voice_code.bot`). It reads the text streams of the topics `voice_code.content` and `voice_code.speech`. It plays the track `speech` of the service. |
+
+- The schemas of the messages are in the design of the project gustaw_voice_code, section 8.9. The module `core` has their Kotlin types.
+- The app sends Hello after each join (flow 7.1). It sends no other call before the answer `Welcome`.
+- An RPC error of the service gives its message in the view of the call.
+- The app makes the `request` IDs of the typed commands and of the command runs: a counter of the connection with a random prefix.
+- The app uses public STUN servers, as the default of the SDK.
+- A disconnect with the reason "duplicate identity" of the SDK is a replaced connection (REQ-005).
+
+**App: LiveKit server.** Signalling over WSS to the `url` of `LoginResult`, through Caddy. Media over UDP to the media port of the server.
+
+**App: configuration files.** The app reads two files (REQ-024). Section 8.1 gives the keys.
+
+| File | Place | Access |
+| --- | --- | --- |
+| Default values | `defaults.json` in the assets of the APK | Read |
+| Local values | `config.json` in the folder of the app for external files: `/sdcard/Android/data/io.github.npstash.gustaw.voicecode/files/` | Read at the start of the app and at each connect. The view Settings writes it. The owner puts it there with adb. |
+
+- The app writes the local file as a temporary file, then replaces it. It writes only the keys that differ from the defaults.
+- Not verified: that adb can write into that folder on Android 16. Else the owner uses `run-as` of the debug build to put it into the internal folder `files/` of the app (section 9).
+
+**App: content channel.** The interface for a receiver of the content of the views (REQ-022, REQ-023). It is in the module `core`.
+
+| Operation | Description |
+| --- | --- |
+| Register a receiver | Takes a receiver. Gives a registration. The receiver gets the items of the current connection, up to CHANNEL_REPLAY_MAX (2000), then each new item. |
+| Unregister | Ends a registration. The receiver gets no more items. |
+| Receive an item | The receiver gets one item at a time, in the order of the channel. An item is a content item of the service, or the item `app.connection` (section 8.3). |
+| Item as JSON | Each item gives its JSON in the schema of the service. A receiver can send this JSON to another device. |
+
+**App: Android.** The app gives the launcher activity, the foreground service with its notification, and the permissions in section 9.
+
+### 6.2 Component interfaces
+
+#### 6.2.1 Ports of core
+
+| Port | Interface | Implemented by |
+| --- | --- | --- |
+| `ServiceLink` | Log in; join the room with a token; leave; mute the microphone; call an RPC method with a JSON payload; events: connected, reconnecting, reconnected, disconnected with a reason, a text stream item with its topic, a track of the service | login client and room link of `transport` |
+| `AudioDevices` | The list of the audio devices and its changes; the selected device; select a device; select the automatic order | audio devices of `transport` |
+| `SpeechEngine` | The languages that it can speak; speak one text in one language until the end; stop | speech engine of `transport` |
+| `SoundPlayer` | Load the sounds of the connect; play one sound until the end | sound player of `transport` |
+| `VoiceGate` | Open or closed for the next audio of the microphone | always open gate of `transport` |
+| `ConfigStore` | Read the default values and the local values; write the local values | config files of `transport` |
+| `ForegroundControl` | Start and end the foreground service; update the notification | foreground service of `app` |
+| `Clock` | The time now, and a wait | `app`; tests give a fake |
+
+#### 6.2.2 Views: state and actions
+
+Each view has one state type and one action type in `core`. The state is immutable. A new state replaces the old one. The action is a sealed type.
+
+**Conversation (UI-01, REQ-017, REQ-019):**
+
+| State field | Content |
+| --- | --- |
+| `connection` | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
+| `connectionMessage` | The reason of `Failed` or `Replaced`, or the time until the end of a block; else null |
+| `micOn` | The microphone is on |
+| `conversationState` | `Listening`, `Working`, `Speaking`, or null without a connection |
+| `agent`, `agentState` | The current agent and its state |
+| `agentChat` | The title and the workspace of the current agent chat, or null |
+| `status` | The latest status of the agent, or null |
+| `entries` | The conversation entries: ID, kind, text, original text, language, time, a mark for the history, the delivery result of a typed command |
+| `device` | The name of the selected audio device |
+| `canSend` | A typed command can go out now |
+
+| Action | Effect |
+| --- | --- |
+| `Connect` | REQ-001 |
+| `Disconnect` | REQ-002 |
+| `SetMic(on)` | REQ-007 |
+| `SendTyped(text)` | REQ-018 |
+| `OpenDevices` | Opens the view Devices |
+
+**Log (UI-02):**
+
+| State field | Content |
+| --- | --- |
+| `available` | The user is an administrator and the app is connected |
+| `lines` | The log lines: time, level, component, text; at most LOG_LINES_MAX (1000) |
+| `levelFilter` | The lowest level that the view shows |
+
+| Action | Effect |
+| --- | --- |
+| `SetLevelFilter(level)` | REQ-020 |
+
+**Commands (UI-03):**
+
+| State field | Content |
+| --- | --- |
+| `available` | The app is connected |
+| `commands` | The commands of the catalog: ID, number, title |
+| `output` | The output of the last command: the command, its lines, its choices with their labels, current values and inputs; or null |
+| `running` | The `request` of a command that waits for its output, or null |
+
+| Action | Effect |
+| --- | --- |
+| `Run(commandId)` | REQ-021 |
+| `Choose(number, value)` | REQ-021; `value` is null for a choice without input |
+| `Back` | The choice `0` |
+
+**Devices (UI-04):**
+
+| State field | Content |
+| --- | --- |
+| `available` | The audio mode for calls is on, i.e. the app is connected |
+| `devices` | The audio devices: ID, name, kind (`speaker`, `earpiece`, `wired`, `bluetooth`), selected |
+| `automatic` | The automatic order is on |
+
+| Action | Effect |
+| --- | --- |
+| `Select(deviceId)` | REQ-010 |
+| `Automatic` | REQ-010 |
+
+**Settings (UI-05):**
+
+| State field | Content |
+| --- | --- |
+| `values` | Each key of section 8.1: its effective value, and `default` or `local`. The password only as set or not set |
+| `errors` | The reason of each value that is not valid, and of a local file that is not valid |
+| `unknownKeys` | The local keys that the defaults do not have |
+| `pendingConnect` | A change waits for the next connect |
+
+| Action | Effect |
+| --- | --- |
+| `Set(key, value)` | REQ-025 |
+| `Reset(key)` | Removes the key from the local file: the default applies |
+
+## 7. Key flows
+
+### 7.1 Connect and first load
+
+```mermaid
+sequenceDiagram
+    actor U as App user
+    participant UI as ui
+    participant VL as view logic
+    participant SES as session
+    participant FGS as foreground service
+    participant TR as transport
+    participant VC as Voice Code
+    participant CCH as content channel
+    U->>UI: Connect
+    UI->>VL: action Connect
+    VL->>SES: connect
+    SES->>FGS: start, type microphone
+    SES->>TR: login at SERVICE_URL
+    TR->>VC: POST /v1/login through Caddy
+    VC-->>TR: 200 LoginResult
+    SES->>TR: join the room with the token, call mode, publish microphone
+    TR-->>SES: connected
+    SES->>TR: RPC voice_code.hello (protocol 1, SPEECH_SIDE)
+    TR->>VC: Hello
+    VC-->>TR: Welcome
+    SES->>CCH: app.connection Connected
+    VC->>TR: text streams: catalog, state, entries, history_end, log
+    TR->>SES: items of the topic voice_code.content
+    SES->>SES: parse, check seq
+    SES->>CCH: each item, in order
+    CCH->>VL: each item, receiver of the screen
+    VL-->>UI: new states
+```
+
+- With the speech side `app`, the item `sounds` of the topic `voice_code.speech` goes to the speech player.
+- A gap in `seq` gives a WARNING in the logcat. The app continues.
+
+### 7.2 Spoken command with the speech on the app
+
+```mermaid
+sequenceDiagram
+    actor U as App user
+    participant TR as transport
+    participant VC as Voice Code
+    participant SES as session
+    participant SPP as speech player
+    participant TTS as speech engine
+    U->>TR: speaks, the microphone track goes out
+    TR->>VC: audio, UDP
+    VC->>TR: speech item sound 2
+    TR->>SES: item of the topic voice_code.speech
+    SES->>SPP: sound 2
+    SPP->>VC: playback started, then ended
+    VC->>TR: content items entry spoken, state Working
+    VC->>TR: content item entry reply
+    VC->>TR: speech items 0 and 1 of the output, 1 is last
+    TR->>SES: speech items
+    SES->>SPP: queue the items
+    SPP->>VC: RPC voice_code.playback (item 0, started)
+    SPP->>TTS: speak each part of item 0 in its language
+    TTS-->>SPP: done
+    SPP->>VC: RPC voice_code.playback (item 0, ended)
+    SPP->>VC: playback of item 1, started
+    SPP->>TTS: speak the parts of item 1
+    SPP->>VC: playback of item 1, ended
+```
+
+- The items come over text streams. They keep their order, also with packet loss (QAS-002). The speech engine speaks them without a gap.
+
+### 7.3 Network change and rejoin
+
+```mermaid
+sequenceDiagram
+    participant NET as Network
+    participant TR as transport, LiveKit SDK
+    participant SES as session
+    participant VC as Voice Code
+    NET->>TR: Wi-Fi to mobile network
+    TR->>SES: reconnecting
+    SES->>SES: state Reconnecting, app.connection to the channel
+    alt the SDK resumes
+        TR->>SES: reconnected
+        SES->>SES: state Connected
+    else the connection ends for good
+        TR->>SES: disconnected, reason not duplicate identity
+        loop every REJOIN_INTERVAL until connected or Disconnect
+            SES->>TR: login and join
+            TR->>VC: POST /v1/login, then join
+        end
+        SES->>VC: Hello
+        VC->>SES: start items, the views replace their content
+    end
+```
+
+- The conversation and its agent session stay in the service (QAS-003).
+- Not verified: the events of the SDK on a network change. In the spike, a silent stall of 42 s gave no event, and a hard cut of 5 s gave no Reconnecting event.
+
+### 7.4 Replaced by a second device
+
+```mermaid
+sequenceDiagram
+    participant A1 as App on device 1
+    participant LK as LiveKit server
+    participant A2 as App on device 2
+    A2->>LK: join with the same identity
+    LK-->>A1: disconnected, reason duplicate identity
+    A1->>A1: state Replaced, message replaced by another device
+    A1->>A1: end the foreground service, no rejoin
+```
+
+### 7.5 Change of a setting
+
+```mermaid
+sequenceDiagram
+    actor U as App user
+    participant UI as ui
+    participant VL as logic of Settings
+    participant CFG as configuration
+    participant CS as config files
+    U->>UI: new value of a key
+    UI->>VL: action Set(key, value)
+    VL->>CFG: check the value
+    alt valid
+        CFG->>CS: write config.json with the local values
+        VL-->>UI: state with the value, local, pendingConnect
+    else not valid
+        VL-->>UI: state with the reason, old value
+    end
+```
+
+- The session reads the effective configuration at each connect (REQ-025).
+
+### 7.6 A second receiver
+
+```mermaid
+sequenceDiagram
+    participant RX as second receiver
+    participant CCH as content channel
+    participant SCR as receiver of the screen
+    participant SES as session
+    RX->>CCH: register
+    CCH-->>RX: the items since the last Hello, up to CHANNEL_REPLAY_MAX
+    SES->>CCH: new item
+    CCH->>SCR: the item, in its queue
+    CCH->>RX: the item, in its queue
+```
+
+## 8. Data model
+
+### 8.1 Configuration files
+
+The default file `defaults.json` holds each key. The local file `config.json` holds only the keys that differ. Both are JSON objects with the same keys.
+
+```json
+{
+  "service_url": "https://<host name of the login endpoint>",
+  "user": "<user ID>",
+  "password": "<password>",
+  "speech_side": "app"
+}
+```
+
+| Key | Type | Default | Check |
+| --- | --- | --- | --- |
+| `service_url` | string | empty: SERVICE_URL | An `https://` address with a host and no path |
+| `user` | string | empty | A user ID: 1 to 32 characters of `a-z`, `0-9`, `_` and `-` |
+| `password` | string | empty | Not empty for a connect |
+| `speech_side` | string | `service`: SPEECH_SIDE | `service` or `app` |
+| `login_timeout_s` | number | 10: LOGIN_TIMEOUT | 1 to 60 |
+| `rejoin_interval_s` | number | 5: REJOIN_INTERVAL | 1 to 300 |
+| `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
+| `log_lines_max` | integer | 1000: LOG_LINES_MAX | 100 to 10000 |
+
+- The view Settings shows only if a password is set. No log gets the password or the token (REQ-027).
+- The password is plain text in `config.json`. The follow-up is [#1](https://github.com/npstash/gustaw_voice_code_android/issues/1).
+- The defaults file names no host and no user.
+
+### 8.2 View states
+
+The states and the actions of the views are in section 6.2.2. The view logics keep no state outside them. A new connection starts each state again, except Settings and Devices.
+
+### 8.3 Content items as received
+
+- The content items and the speech items are JSON objects in the schemas of the design of the project gustaw_voice_code, section 8.9. Each text stream holds one item.
+- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog`, `command_output`, `log`, `speech` and `sounds`. An unknown field is ignored. An item of an unknown type is dropped with a WARNING in the logcat.
+- The content channel also carries the item `app.connection` of the app. It has the envelope fields of the service (`type`, `seq`, `time`) and these fields:
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `type` | string | `app.connection` |
+| `seq` | integer | `0`: the item is not from the service |
+| `time` | string | UTC, ISO 8601 with milliseconds |
+| `connection` | string | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
+| `message` | string? | The reason of `Failed` or `Replaced` |
+| `user` | string? | The user ID |
+| `administrator` | boolean? | From `Welcome` |
+| `speech_side` | string? | From `Welcome` |
+
+## 9. Deployment
+
+- The app runs on the target device: a phone of the user. The owner builds the debug build on a PC and installs it with adb.
+- The build tools are inside the repository, in `.local_assets/` (gitignored). `run.sh` of the repository installs them there and uses them. Nothing is installed globally.
+- The phone is attached to a Windows PC. adb is `adb.exe` of Windows, also from WSL.
+
+| Command | Use |
+| --- | --- |
+| `run.sh setup` | Downloads the JDK and the Android command-line tools into `.local_assets/`, with a SHA-256 check. Installs the platform and the build tools with `sdkmanager`. |
+| `run.sh build` | The debug build with the Gradle wrapper: `app-debug.apk`. |
+| `run.sh test` | The tests of `core` on the JVM. CI runs it. |
+| `run.sh install` | `adb.exe install -r` of the debug build. |
+| `run.sh config FILE` | Puts FILE as `config.json` into the folder of the app with `adb.exe push`. With `--internal`, it uses `run-as` into the internal folder `files/`. |
+
+| Tool | Version |
+| --- | --- |
+| JDK | Temurin 17 |
+| Gradle (wrapper) | 8.14.3 |
+| Android Gradle Plugin | 8.13.2 |
+| Kotlin | 2.2.21 |
+| Android build tools | 36.1.0 |
+| Android platform | API 36 |
+
+### 9.1 Target device
+
+| Item | Value |
+| --- | --- |
+| Model | Samsung Galaxy S23 (SM-S911B) |
+| SoC | Qualcomm Snapdragon 8 Gen 2 for Galaxy |
+| Memory | 8 GB |
+| OS | Android 16 |
+| Audio | Hardware echo cancellation and noise suppression in call mode (LiveKit spike, 2026-12-14) |
+
+### 9.2 Dependencies
+
+| Dependency | Container | Use |
+| --- | --- | --- |
+| `io.livekit:livekit-android` 2.32.0 | App | Room, tracks, text streams, RPC, audio devices. It brings WebRTC `io.github.webrtc-sdk:android-prefixed` 150.7871.10 and audioswitch from JitPack |
+| Jetpack Compose (BOM) | App, `ui`, `theme` | The UI. The implementation pins the version |
+| kotlinx.coroutines | App, `core` | Flows and coroutines |
+| kotlinx.serialization | App, `core` | JSON of the items and of the configuration |
+| JUnit | `core` | Tests on the JVM |
+
+- The manifest has the permissions `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` and `POST_NOTIFICATIONS`.
+- The manifest removes the permission `CAMERA` and the screen capture service that the LiveKit SDK merges in.
+- The app allows only HTTPS and WSS. It has no cleartext traffic.
+- A signing key for releases is a later, separate security choice.
+
+## 10. Architecture decisions
+
+The decisions are in the [ADL](ADL.md). The project has no ADR yet.
+
+## 11. Open issues
+
+The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voice_code_android/issues) of the repository.
+
+- The password is plain text in `config.json` ([#1](https://github.com/npstash/gustaw_voice_code_android/issues/1)).
+
+Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
+
+- UDP media, Wi-Fi, a mobile network, a cell change, Bluetooth devices, a car, echo by ear, long runs and the battery.
+- That adb can write into the folder of the app for external files on Android 16 for this build (section 6.1).
+- The events of the SDK on a network change (flow 7.3).
+- That the speech engine of Android sends its audio to the device of the call with the usage for voice communication (section 5.1.3).
+- That the speech engine of the phone has voices for English and Polish.
+- The release APK on the phone.
+
+## 12. Default values
+
+The values of the app are in [SRS.md](SRS.md#default-values) and [QAS.md](QAS.md#default-values). The values of the service, e.g. LIVEKIT_IDENTITY (`voice_code.bot`) and TOKEN_TTL (60 s), are in the documents of the project gustaw_voice_code.

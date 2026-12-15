@@ -140,3 +140,4 @@
 - 20261215-107 Fable-5.2 948466dd6341 A Bluetooth device that connects during a call, or that the user asks for during a call, is used after the call
 - 20261215-108 Fable-5.2 948466dd6341 The action Use does not change the choice of the user
 - 20261215-109 Fable-5.2 948466dd6341 The list of the audio devices gives a Bluetooth device as waiting only while its link is down, not while the link opens
+- 20261215-110 Opus-5.5 2dbbc7512969 The room link repeats a request that did not leave the phone because the data channel of the room is not open, for up to 10 s

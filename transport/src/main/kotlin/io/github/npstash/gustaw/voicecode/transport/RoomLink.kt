@@ -193,7 +193,10 @@ internal class RoomLink(
         joined?.microphone?.setMuted(muted = muted)
     }
 
-    override suspend fun call(method: RpcMethod, payload: String): RpcOutcome {
+    override suspend fun call(method: RpcMethod, payload: String): RpcOutcome =
+        sendWhenOpen { callOnce(method = method, payload = payload) }
+
+    private suspend fun callOnce(method: RpcMethod, payload: String): RpcOutcome {
         val room: Room = joined?.room ?: return RpcOutcome.Error(code = 0, message = "Not in the room")
         return try {
             RpcOutcome.Answer(

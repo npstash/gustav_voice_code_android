@@ -286,6 +286,7 @@ Module `app` (the Android application module):
 - The app does not publish the track itself: the SDK removes such a publication when it starts to publish the tracks again.
 - The link gives the event reconnected to the session only when the room has the publication again. The link then mutes the new publication. The session unmutes it after `Welcome`.
 - If a connected room has no publication `microphone` for MICROPHONE_RETURN_WAIT (5 s), the link gives the event disconnected, and the app joins again. This also applies if the server removes the track.
+- After a join, the SDK gives the room as connected before its data channel is open. A request then fails at once with the RPC error 1505, and the service does not get it. The room link sends such a request again each SEND_RETRY_WAIT (200 ms), for up to SEND_WAIT_MAX (10 s).
 - The SDK can end a full reconnect with its event connected in place of the event reconnected. During a full reconnect, the link handles the event connected as the event reconnected.
 - After a full reconnect, the track stays off until the session switches the microphone again, also if an unmute from before the reconnect comes late.
 
@@ -853,6 +854,8 @@ The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md
 | LOAD_TRIES | 3 | loads | — | Loads in sequence without a first content item, before the app joins again |
 | SERVICE_RETURN_WAIT | 5 | s | — | Maximum wait in the room for a service that left it |
 | MICROPHONE_RETURN_WAIT | 5 | s | — | Maximum wait in a connected room for the publication of the microphone |
+| SEND_RETRY_WAIT | 200 | ms | — | Wait between two tries to send a request while the data channel is not open |
+| SEND_WAIT_MAX | 10 | s | — | Maximum time in which the app tries to send a request |
 | SDK_RECONNECT_MAX | 90 | s | — | Maximum time of a full reconnect of the SDK with no event after it, before the app joins again |
 | LINK_OPEN_WAIT | 4 | s | — | Maximum wait for the voice link of a Bluetooth device after its selection |
 | CALL_WINDOW | 3 | s | — | Maximum time between the end of a voice link and the start of a call, and between the end of a call and the end of a voice link, in which the call is the cause |

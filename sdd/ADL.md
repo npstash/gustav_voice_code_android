@@ -31,3 +31,78 @@
 - 20261214-27 Nestor 0bec779b66e7 The UI module has one entry AppUi with the states and the action functions of all views; the module app selects the UI module with one Gradle dependency
 - 20261214-28 Nestor 0bec779b66e7 The design tokens are one file tokens.json in the format of the Design Tokens Community Group; the build makes the Kotlin constants of the theme from it
 - 20261214-29 Nestor 0bec779b66e7 The app sends Hello with the protocol version and the speech side after each join, and sends no other call before the answer Welcome
+- 20261215-01 Fable-5.2 8e999e099526 core defines also the ports Permissions and AppLog; the session asks for the permissions before it starts the foreground service; the module app implements both
+- 20261215-02 Fable-5.2 8e999e099526 core holds the navigation as a state with actions; a Connect with a missing value of the configuration opens the view Settings
+- 20261215-03 Fable-5.2 8e999e099526 A content item with seq 1 starts the content of a connection: each receiver replaces its content at this item, and the replay of the content channel starts at the item Connected before it; a resume of the SDK keeps the content
+- 20261215-04 Fable-5.2 8e999e099526 The view Conversation shows a typed command at once as an entry of the app with its request; the typed entry of the service with the same text takes its place; a delivery result goes to the entry of its request
+- 20261215-05 Fable-5.2 8e999e099526 A login answer 400 gives the state Failed with no new try; each other answer that is not 200, 401 or 429, an answer that is not valid and a network error give not available with a rejoin
+- 20261215-06 Fable-5.2 8e999e099526 A Hello that the service refuses with one of its error codes gives the state Failed with no new try; another error of Hello gives a rejoin
+- 20261215-07 Fable-5.2 8e999e099526 After a lost connection the first login comes at once, then every REJOIN_INTERVAL; after each join the microphone is on
+- 20261215-08 Fable-5.2 8e999e099526 The write of the local file removes each key whose value is the default, and keeps the keys that the defaults do not have and the values that are not valid
+- 20261215-09 Fable-5.2 8e999e099526 The app accepts a text stream only from the identity of the service, and joins only a wss address
+- 20261215-10 Fable-5.2 8e999e099526 The session mutes the microphone track while the voice gate is closed
+- 20261215-11 Fable-5.2 8e999e099526 Android does not back up the data of the app, because the local file holds the password
+- 20261215-12 Fable-5.2 5536adba4dc4 core defines the port Permissions; the module app implements it
+- 20261215-13 Fable-5.2 5536adba4dc4 core defines the port AppLog; the module app implements it
+- 20261215-14 Fable-5.2 5536adba4dc4 The session asks for the permissions before it starts the foreground service
+- 20261215-15 Fable-5.2 5536adba4dc4 A login answer 400 gives the state Failed with no new try
+- 20261215-16 Fable-5.2 5536adba4dc4 Each login answer that is not 200, 400, 401 or 429, an answer that is not valid and a network error give not available with a rejoin
+- 20261215-17 Fable-5.2 5536adba4dc4 The app accepts a text stream only from the identity of the service
+- 20261215-18 Fable-5.2 5536adba4dc4 The app joins a room only at a wss address
+- 20261215-19 Fable-5.2 5536adba4dc4 The Connect of the user switches the microphone on; a rejoin and a reconnect of the SDK keep the last choice of the user
+- 20261215-20 Fable-5.2 5536adba4dc4 At least REJOIN_INTERVAL is between the starts of two logins; after a connection that was longer the first login comes at once
+- 20261215-21 Fable-5.2 5536adba4dc4 The session puts the content items in the order of seq: an item waits up to ITEM_ORDER_WAIT for the items before it, then the app accepts the gap; an item that comes later with a lower seq is dropped
+- 20261215-22 Fable-5.2 5536adba4dc4 The speech player puts the speech items in order: the outputs in the order of their first item, the items of an output by index; it waits up to ITEM_ORDER_WAIT for a missing item
+- 20261215-23 Fable-5.2 5536adba4dc4 The app sends Hello again after each reconnect of the SDK; the content stays until the start items of the new Hello come
+- 20261215-24 Fable-5.2 5536adba4dc4 A call that the service refuses with the error no_hello gives a new Hello and one repeat of the call
+- 20261215-25 Fable-5.2 5536adba4dc4 When the service leaves the room, the link mutes the microphone and the connection ends with a rejoin
+- 20261215-26 Fable-5.2 5536adba4dc4 The link publishes the microphone track muted; the session switches it on after Welcome
+- 20261215-27 Fable-5.2 5536adba4dc4 A Hello with the error bad_request gets HELLO_TRIES tries, then a rejoin; only the error unsupported_protocol gives the state Failed
+- 20261215-28 Fable-5.2 5536adba4dc4 A value of the service that the app does not know gives the value unknown in a valid item
+- 20261215-29 Fable-5.2 5536adba4dc4 A speech item that is not valid gets the playback report failed at its place in the order
+- 20261215-30 Fable-5.2 5536adba4dc4 Each queue of the app has the maximum QUEUE_MAX; the content channel removes a receiver whose queue is full
+- 20261215-31 Fable-5.2 5536adba4dc4 An address of the service that is not https and a room address that is not wss give the state Failed with no new try
+- 20261215-32 Fable-5.2 5536adba4dc4 The foreground service holds a partial wake lock while it runs
+- 20261215-33 Fable-5.2 5536adba4dc4 The data extraction rules of the app exclude each domain from the cloud backup and the device transfer of Android
+- 20261215-34 Fable-5.2 5536adba4dc4 The entry of the app for a typed command goes away when its delivery ended and a typed entry of the service came after it
+- 20261215-35 Fable-5.2 5536adba4dc4 A start of the foreground service that the system refuses gives the state Failed
+- 20261215-36 Fable-5.2 5536adba4dc4 The speech engine ends with the connection
+- 20261215-37 Fable-5.2 d238ffd0462e The Connect of the user switches the microphone on
+- 20261215-38 Fable-5.2 d238ffd0462e A rejoin and a reconnect of the SDK keep the last microphone choice of the user
+- 20261215-39 Fable-5.2 d238ffd0462e The session puts the content items in the order of seq
+- 20261215-40 Fable-5.2 d238ffd0462e A content item waits up to ITEM_ORDER_WAIT for the items before it, then the app accepts the gap
+- 20261215-41 Fable-5.2 d238ffd0462e The app drops a content item that comes after its gap was accepted
+- 20261215-42 Fable-5.2 d238ffd0462e When the service leaves the room, the link mutes the microphone at once
+- 20261215-43 Fable-5.2 d238ffd0462e The app waits SERVICE_RETURN_WAIT in the room for a service that left it, then logs in again
+- 20261215-44 Fable-5.2 d238ffd0462e The link switches the microphone track off before it publishes it
+- 20261215-45 Fable-5.2 d238ffd0462e The session switches the microphone track on only after Welcome
+- 20261215-46 Fable-5.2 d238ffd0462e A Hello with the error bad_request gets HELLO_TRIES tries, then a rejoin
+- 20261215-47 Fable-5.2 d238ffd0462e Only the error unsupported_protocol of a Hello gives the state Failed
+- 20261215-48 Fable-5.2 d238ffd0462e Each queue of the app has the maximum QUEUE_MAX
+- 20261215-49 Fable-5.2 d238ffd0462e The content channel removes a receiver whose queue is full, but not an essential receiver
+- 20261215-50 Fable-5.2 d238ffd0462e The receiver of the screen is an essential receiver of the content channel
+- 20261215-51 Fable-5.2 d238ffd0462e The Welcome and each content item and speech item carry a load number; the app drops an item whose load is not the load of the last Welcome
+- 20261215-52 Fable-5.2 d238ffd0462e The answer Welcome starts the content of a load, not the item with seq 1
+- 20261215-53 Fable-5.2 d238ffd0462e The session keeps the items of an unknown load only while a Hello has no answer
+- 20261215-54 Fable-5.2 d238ffd0462e A load without its item with seq 1 in LOAD_START_WAIT gives a new Hello
+- 20261215-55 Fable-5.2 d238ffd0462e After LOAD_TRIES loads in sequence without the item with seq 1, the app joins again
+- 20261215-56 Fable-5.2 d238ffd0462e The app sends Hello when the service joins the room of the app
+- 20261215-57 Fable-5.2 d238ffd0462e A leave of the service less than SERVICE_RETURN_WAIT after its join gives a Hello at once, and a new login only if the Hello fails
+- 20261215-58 Fable-5.2 d238ffd0462e A mute of the user applies at once in each state with a room
+- 20261215-59 Fable-5.2 d238ffd0462e The microphone track is muted in the state Reconnecting
+- 20261215-60 Fable-5.2 d238ffd0462e A sound item waits up to ITEM_ORDER_WAIT for the item sounds
+- 20261215-61 Fable-5.2 d238ffd0462e A receiver of the content channel gets the original JSON text of the service
+- 20261215-62 Fable-5.2 d238ffd0462e The time between two logins is elapsed time, not the date of the device
+- 20261215-63 Fable-5.2 d238ffd0462e The foreground service holds the wake lock also during the tries to join again
+- 20261215-64 Fable-5.2 d238ffd0462e The event disconnected is never dropped from the queue of the room events
+- 20261215-65 Opus-5.5 8d62de878007 The microphone track of the join is switched off whenever the app wants silence, with or without a publication
+- 20261215-66 Opus-5.5 8d62de878007 The mute of the publication is only a sign for the service
+- 20261215-67 Opus-5.5 8d62de878007 The app removes the mute from a publication that a full reconnect of the SDK removed, so that the SDK publishes the track again
+- 20261215-68 Opus-5.5 8d62de878007 The link gives the event reconnected only when the room has the microphone track again
+- 20261215-69 Opus-5.5 8d62de878007 A connected room without the microphone track for MICROPHONE_RETURN_WAIT gives a rejoin
+- 20261215-70 Opus-5.5 8d62de878007 The app drops the answer of a Hello whose connection ended or whose SDK started a full reconnect before the answer
+- 20261215-71 Opus-5.5 8d62de878007 A typed command and a running command whose call has no result stay in the view when a new load clears its content
+- 20261215-72 Opus-5.5 8d62de878007 A content item that the app cannot use counts as received in the order of seq
+- 20261215-73 Opus-5.5 8d62de878007 A Hello with the RPC error 1400 gets the same tries as one with the error bad_request
+- 20261215-74 Opus-5.5 8d62de878007 The view Conversation takes the microphone choice only from the session, not from the item state of the service
+- 20261215-75 Opus-5.5 8d62de878007 The wait for the return of the service does not end a reconnect of the SDK

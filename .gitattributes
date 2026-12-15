@@ -1,0 +1,5 @@
+# Keep LF in the repository and in the work tree: a shell script must not get CRLF from core.autocrlf.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary

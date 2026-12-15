@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# Launcher of the build tools. It makes the toolchain in .local_assets/ and uses it. It installs nothing globally.
+#   run.sh setup              make the toolchain: JDK, Android command-line tools, platform, build tools
+#   run.sh test [gradle args] the static analysis, the JVM tests and the module checks; CI runs it
+#   run.sh lint               the static analysis only
+#   run.sh build              the debug build; prints the path of the APK
+#   run.sh install            install the debug build on the attached device
+#   run.sh grant              grant the runtime permissions of the app on the device
+#   run.sh start | stop       start the launcher activity | force the stop of the app
+#   run.sh config FILE [--internal]   put FILE as config.json into the folder of the app
+#   run.sh config-show        print the keys of config.json on the device, without the password
+#   run.sh logcat [seconds]   print the logcat lines of the app
+#   run.sh screenshot NAME    save a screenshot as .local_assets/device/NAME.png
+#   run.sh gradle ARGS        run the Gradle wrapper with the toolchain
+# Variables, also from the optional file .local_assets/local.env:
+#   ADB                       the adb program (default: adb.exe, then adb)
+#   ANDROID_SERIAL            the serial number of the device
+#   ANDROID_LICENSES_DIR      a folder with the accepted licence files of the Android SDK
+# On a GitHub runner, the JDK 17 and the Android SDK of the runner are used.
+set -euo pipefail
+dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+assets="$dir/.local_assets"
+tools="$assets/toolchain"
+home="$assets/home"
+app_id="io.github.npstash.gustaw.voicecode"
+apk="$assets/build/app/outputs/apk/debug/app-debug.apk"
+
+jdk_version="17.0.21.1+2"
+jdk_url="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz"
+jdk_sha256="0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
+cmdline_url="https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip"
+cmdline_sha256="7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee"
+# The checksum that Gradle publishes for the wrapper file of the version 8.14.3.
+wrapper_sha256="7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172"
+sdk_packages=("platforms;android-36" "build-tools;36.1.0" "platform-tools")
+
+if [[ -f "$assets/local.env" ]]; then
+    # shellcheck disable=SC1091
+    . "$assets/local.env"
+fi
+
+fetch() { # fetch URL FILE SHA256
+    if [[ ! -f "$2" ]]; then
+        mkdir -p "$(dirname "$2")"
+        curl --fail --location --silent --show-error --output "$2.part" "$1"
+        mv "$2.part" "$2"
+    fi
+    echo "$3  $2" | sha256sum --check --quiet
+}
+
+setup_jdk() {
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${JAVA_HOME_17_X64:-}" ]]; then
+        export JAVA_HOME="$JAVA_HOME_17_X64"
+    else
+        export JAVA_HOME="$tools/jdk/jdk-$jdk_version"
+        if [[ ! -x "$JAVA_HOME/bin/java" ]]; then
+            fetch "$jdk_url" "$tools/dl/jdk.tar.gz" "$jdk_sha256"
+            mkdir -p "$tools/jdk"
+            tar -xzf "$tools/dl/jdk.tar.gz" -C "$tools/jdk"
+        fi
+    fi
+    export PATH="$JAVA_HOME/bin:$PATH"
+}
+
+setup_sdk() {
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${ANDROID_HOME:-}" ]]; then
+        return
+    fi
+    export ANDROID_HOME="$tools/android-sdk"
+    local sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+    if [[ ! -x "$sdkmanager" ]]; then
+        fetch "$cmdline_url" "$tools/dl/cmdline-tools.zip" "$cmdline_sha256"
+        rm -rf "$tools/dl/cmdline-tools"
+        unzip -q "$tools/dl/cmdline-tools.zip" -d "$tools/dl"
+        mkdir -p "$ANDROID_HOME/cmdline-tools"
+        mv "$tools/dl/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+    fi
+    local package missing=()
+    for package in "${sdk_packages[@]}"; do
+        [[ -d "$ANDROID_HOME/${package//;//}" ]] || missing+=("$package")
+    done
+    if (( ${#missing[@]} > 0 )); then
+        if [[ ! -d "$ANDROID_HOME/licenses" ]]; then
+            if [[ -z "${ANDROID_LICENSES_DIR:-}" || ! -d "$ANDROID_LICENSES_DIR" ]]; then
+                echo "Set ANDROID_LICENSES_DIR to a folder with the accepted licence files of the Android SDK." >&2
+                exit 1
+            fi
+            mkdir -p "$ANDROID_HOME/licenses"
+            cp "$ANDROID_LICENSES_DIR"/* "$ANDROID_HOME/licenses/"
+        fi
+        "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}" </dev/null >/dev/null
+    fi
+}
+
+setup() {
+    mkdir -p "$home" "$assets/tmp"
+    export GRADLE_USER_HOME="$home/.gradle"
+    export ANDROID_USER_HOME="$home/.android"
+    export XDG_CACHE_HOME="$home/.cache" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share"
+    setup_jdk
+    setup_sdk
+    export ANDROID_SDK_ROOT="$ANDROID_HOME"
+}
+
+gradle() {
+    # The wrapper file runs before each check of Gradle itself: it must be the file that Gradle published.
+    echo "$wrapper_sha256  $dir/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --quiet
+    local jvm="-Duser.home=$home -Djava.io.tmpdir=$assets/tmp"
+    GRADLE_OPTS="$jvm" "$dir/gradlew" --project-dir "$dir" --project-cache-dir "$assets/gradle-project" \
+        "-Dorg.gradle.jvmargs=-Xmx3g $jvm" "-Pkotlin.project.persistent.dir=$assets/kotlin" "$@"
+}
+
+adb() {
+    local program="${ADB:-}"
+    if [[ -z "$program" ]]; then
+        program="$(command -v adb.exe || command -v adb || true)"
+    fi
+    if [[ -z "$program" ]]; then
+        echo "Set ADB to the adb program." >&2
+        exit 1
+    fi
+    if [[ -n "${ANDROID_SERIAL:-}" ]]; then
+        "$program" -s "$ANDROID_SERIAL" "$@"
+    else
+        "$program" "$@"
+    fi
+}
+
+host_path() { # adb.exe of Windows needs a Windows path
+    if [[ "${ADB:-$(command -v adb.exe || true)}" == *.exe ]]; then wslpath -w "$1"; else echo "$1"; fi
+}
+
+command="${1:-}"
+[[ $# -gt 0 ]] && shift
+case "$command" in
+    setup)
+        setup
+        echo "JAVA_HOME=$JAVA_HOME"
+        echo "ANDROID_HOME=$ANDROID_HOME" ;;
+    test)
+        setup
+        status=0
+        gradle --continue staticAnalysis unitTests moduleChecks "$@" || status=$?
+        gradle --continue secondUiCheck -PuiModule=:ui_minimal "$@" || status=$?
+        exit "$status" ;;
+    lint)
+        setup
+        gradle --continue staticAnalysis "$@" ;;
+    build)
+        setup
+        gradle :app:assembleDebug "$@"
+        echo "$apk" ;;
+    gradle)
+        setup
+        gradle "$@" ;;
+    install)
+        adb install -r "$(host_path "$apk")" ;;
+    grant)
+        for permission in RECORD_AUDIO POST_NOTIFICATIONS BLUETOOTH_CONNECT; do
+            adb shell pm grant "$app_id" "android.permission.$permission"
+        done ;;
+    start)
+        adb shell am start -n "$app_id/.MainActivity" ;;
+    stop)
+        adb shell am force-stop "$app_id" ;;
+    config)
+        file="${1:?Usage: run.sh config FILE [--internal]}"
+        if [[ "${2:-}" == "--internal" ]]; then
+            # The file goes through the input of the command: no copy of it stays in a shared folder of the device.
+            adb shell "run-as $app_id sh -c 'mkdir -p files && cat > files/config.json'" <"$file"
+        else
+            adb shell mkdir -p "/sdcard/Android/data/$app_id/files"
+            adb push "$(host_path "$file")" "/sdcard/Android/data/$app_id/files/config.json"
+        fi ;;
+    config-show)
+        # Prints the keys and the values that are not secret. It prints no part of the password.
+        adb shell "cat /sdcard/Android/data/$app_id/files/config.json" | python3 -c '
+import json, sys
+try:
+    values = json.load(sys.stdin)
+except ValueError:
+    sys.exit("config.json is not valid JSON")
+if not isinstance(values, dict):
+    sys.exit("config.json is not a JSON object")
+for key, value in values.items():
+    if key == "password":
+        print(key + ": " + ("<set>" if value else "<not set>"))
+    else:
+        print(key + ": " + json.dumps(value))
+' ;;
+    logcat)
+        seconds="${1:-0}"
+        pid="$(adb shell pidof "$app_id" | tr -d '\r')"
+        if [[ -z "$pid" ]]; then echo "The app does not run." >&2; exit 1; fi
+        if [[ "$seconds" == "0" ]]; then
+            adb logcat -d -v threadtime --pid="$pid"
+        else
+            timeout "$seconds" "${ADB:-adb.exe}" ${ANDROID_SERIAL:+-s "$ANDROID_SERIAL"} logcat -v threadtime --pid="$pid" || true
+        fi ;;
+    screenshot)
+        name="${1:?Usage: run.sh screenshot NAME}"
+        mkdir -p "$assets/device"
+        adb exec-out screencap -p >"$assets/device/$name.png"
+        echo "$assets/device/$name.png" ;;
+    *)
+        sed -n '2,19p' "${BASH_SOURCE[0]}" ;;
+esac

@@ -1,0 +1,25 @@
+package io.github.npstash.gustaw.voicecode.core
+
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** The maximum wait for an item that is missing in the order of the items, before the app accepts the gap. */
+val ITEM_ORDER_WAIT: Duration = 2.seconds
+
+/** The maximum number of items that wait in one queue of the app. */
+const val QUEUE_MAX: Int = 5000
+
+/** The maximum wait for the first content item of a load. After it, the app sends Hello again. */
+val LOAD_START_WAIT: Duration = 5.seconds
+
+/** The number of loads without a first content item, before the app joins again. */
+const val LOAD_TRIES: Int = 3
+
+/** The maximum wait in the room for a service that left it, before the app logs in again. */
+val SERVICE_RETURN_WAIT: Duration = 5.seconds
+
+/** The number of tries of a Hello that the service does not accept yet. */
+const val HELLO_TRIES: Int = 3
+
+/** The wait between two tries of Hello. */
+val HELLO_RETRY_WAIT: Duration = 1.seconds

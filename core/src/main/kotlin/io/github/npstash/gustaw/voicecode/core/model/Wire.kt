@@ -19,7 +19,7 @@ sealed interface Parsed<out T> {
 }
 
 /** What the app knows of a speech item that it cannot play. */
-data class BrokenSpeech(val output: String, val index: Int, val last: Boolean)
+data class BrokenSpeech(val load: Int, val output: String, val index: Int, val last: Boolean)
 
 /** Reads and writes the messages of the service as JSON. */
 object Wire {
@@ -34,8 +34,27 @@ object Wire {
         classDiscriminator = "type"
     }
 
-    fun parseContent(text: String): Parsed<ContentItem> =
-        parseTyped(text = text, types = contentTypes, strategy = ContentItem.serializer())
+    /** Parses a content item of the service. The item keeps the text, so that a receiver can get it unchanged. */
+    fun parseContent(text: String): Parsed<ContentItem> {
+        val parsed: Parsed<ContentItem> =
+            parseTyped(text = text, types = contentTypes, strategy = ContentItem.serializer())
+        if (parsed is Parsed.Item) {
+            keepSource(item = parsed.item, text = text)
+        }
+        return parsed
+    }
+
+    private fun keepSource(item: ContentItem, text: String) {
+        when (item) {
+            is StateItem -> item.source = text
+            is EntryItem -> item.source = text
+            is HistoryEndItem -> item.source = text
+            is DeliveryItem -> item.source = text
+            is CatalogItem -> item.source = text
+            is CommandOutputItem -> item.source = text
+            is ConnectionItem -> Unit
+        }
+    }
 
     fun parseSpeech(text: String): Parsed<SpeechTopicItem> =
         parseTyped(text = text, types = speechTypes, strategy = SpeechTopicItem.serializer())
@@ -53,17 +72,23 @@ object Wire {
         val type: JsonPrimitive? = element["type"] as? JsonPrimitive
         val output: JsonPrimitive? = element["output"] as? JsonPrimitive
         val index: Int? = (element["index"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
-        if (type?.content != "speech" || output == null || !output.isString || index == null) {
+        val load: Int? = (element["load"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
+        if (type?.content != "speech" || output == null || !output.isString || index == null || load == null) {
             return null
         }
         return BrokenSpeech(
+            load = load,
             output = output.content,
             index = index,
             last = (element["last"] as? JsonPrimitive)?.content == "true",
         )
     }
 
-    fun content(item: ContentItem): String = json.encodeToString(ContentItem.serializer(), item)
+    /** The JSON of the item: the text of the service if the item came from it, else the text that the app writes. */
+    fun content(item: ContentItem): String = item.source ?: encodeContent(item = item)
+
+    /** The JSON that the app writes for the item. A value that the app does not know is written as `unknown`. */
+    fun encodeContent(item: ContentItem): String = json.encodeToString(ContentItem.serializer(), item)
 
     fun speech(item: SpeechTopicItem): String = json.encodeToString(SpeechTopicItem.serializer(), item)
 

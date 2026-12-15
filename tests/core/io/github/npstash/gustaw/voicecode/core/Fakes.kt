@@ -66,6 +66,12 @@ class FakeServiceLink : ServiceLink {
     var administrator: Boolean = true
     var rpcAnswer: (RpcCall) -> RpcOutcome? = { null }
 
+    /** The load of the last answer Welcome. Each Welcome has the next number. */
+    var load: Int = 0
+
+    /** The time that the service needs for the answer to a Hello. */
+    var helloTime: Duration = Duration.ZERO
+
     val loginResult: LoginResult = LoginResult(
         url = "wss://livekit.example.org",
         room = "voice_code.tester",
@@ -127,9 +133,11 @@ class FakeServiceLink : ServiceLink {
                 SpeechSide.Service -> "service"
                 SpeechSide.App -> "app"
             }
+            delay(duration = helloTime)
+            load += 1
             return RpcOutcome.Answer(
                 payload = """{"protocol": 1, "conversation": "livekit/tester", "user": "tester",
-                    "administrator": $administrator, "speech_side": "$side", "later_field": 1}""",
+                    "administrator": $administrator, "speech_side": "$side", "load": $load, "later_field": 1}""",
             )
         }
         return RpcOutcome.Answer(payload = """{"request": null}""")
@@ -271,7 +279,12 @@ class FakePermissions : Permissions {
 
 /** The clock of the test scheduler. */
 class TestClock(private val scheduler: TestCoroutineScheduler) : Clock {
-    override fun now(): Instant = Instant.ofEpochMilli(scheduler.currentTime)
+    /** A change of the date of the device. */
+    var dateChange: Duration = Duration.ZERO
+
+    override fun now(): Instant = Instant.ofEpochMilli(scheduler.currentTime + dateChange.inWholeMilliseconds)
+
+    override fun elapsed(): Duration = scheduler.currentTime.milliseconds
 
     override suspend fun wait(duration: Duration) {
         delay(duration = duration)
@@ -281,6 +294,11 @@ class TestClock(private val scheduler: TestCoroutineScheduler) : Clock {
 class ListLog : AppLog {
     val warnings: MutableList<String> = mutableListOf()
     val infos: MutableList<String> = mutableListOf()
+    val debugs: MutableList<String> = mutableListOf()
+
+    override fun debug(message: String) {
+        debugs += message
+    }
 
     override fun info(message: String) {
         infos += message
@@ -311,6 +329,7 @@ class TestApp(scope: TestScope) {
     val foreground: FakeForeground = FakeForeground()
     val permissions: FakePermissions = FakePermissions()
     val log: ListLog = ListLog()
+    val clock: TestClock = TestClock(scheduler = scope.testScheduler)
     val core: AppCore by lazy {
         AppCore(
             ports = CorePorts(
@@ -322,7 +341,7 @@ class TestApp(scope: TestScope) {
                 configStore = configStore,
                 foregroundControl = foreground,
                 permissions = permissions,
-                clock = TestClock(scheduler = scope.testScheduler),
+                clock = clock,
                 log = log,
             ),
             scope = scope.backgroundScope,

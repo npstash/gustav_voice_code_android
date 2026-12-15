@@ -70,12 +70,15 @@ sealed interface LinkEvent {
     /** The full text of one text stream of the service. */
     data class TextItem(val topic: Topic, val text: String) : LinkEvent
 
+    /** The service left the room. The link mutes the microphone at once. */
+    data object ServiceLeft : LinkEvent
+
+    /** The service joined the room while the app was in it. It waits for a Hello. */
+    data object ServiceJoined : LinkEvent
+
     /** The audio track of the service started or ended. */
     data class ServiceTrack(val playing: Boolean) : LinkEvent
 }
-
-/** The reason of the disconnect that the link gives when the service left the room. */
-const val SERVICE_LEFT: String = "the service left the room"
 
 /** The link to the service: the login endpoint and the room. */
 interface ServiceLink {

@@ -32,8 +32,8 @@ class ContentChannelTest {
         return parsed.item
     }
 
-    private fun connection(state: ConnectionState): ConnectionItem =
-        ConnectionItem(time = Examples.TIME, connection = state)
+    private fun connection(state: ConnectionState, load: Int = 0): ConnectionItem =
+        ConnectionItem(time = Examples.TIME, load = load, connection = state)
 
     /** Items of each type of the service, with `seq` from `first`. */
     private fun items(first: Int, count: Int): List<ContentItem> = (first until first + count).map { seq ->
@@ -107,10 +107,11 @@ class ContentChannelTest {
     fun aNewReceiverGetsFirstTheItemsSinceTheLastHello() = runTest {
         val channel: ContentChannel = channel(scope = this, replayMax = 50)
         // The connection before: its items are not valid after the next Hello.
-        channel.publish(item = connection(state = ConnectionState.Connected))
+        channel.publish(item = connection(state = ConnectionState.Connected, load = 1))
         items(first = 1, count = 20).forEach { channel.publish(item = it) }
-        channel.publish(item = connection(state = ConnectionState.Reconnecting))
-        val connected: ConnectionItem = connection(state = ConnectionState.Connected)
+        channel.publish(item = connection(state = ConnectionState.Reconnecting, load = 1))
+        // The answer Welcome starts a load: the item Connected has a new load.
+        val connected: ConnectionItem = connection(state = ConnectionState.Connected, load = 2)
         channel.publish(item = connected)
         val current: List<ContentItem> = items(first = 1, count = 30)
         current.forEach { channel.publish(item = it) }
@@ -131,9 +132,9 @@ class ContentChannelTest {
         runCurrent()
         assertEquals(expected = more.takeLast(50) + next, actual = later.items)
 
-        // A resume of the same connection keeps the items. The end of the connection drops them.
-        channel.publish(item = connection(state = ConnectionState.Reconnecting))
-        channel.publish(item = connection(state = ConnectionState.Connected))
+        // The same load keeps the items. The end of the connection drops them.
+        channel.publish(item = connection(state = ConnectionState.Reconnecting, load = 2))
+        channel.publish(item = connection(state = ConnectionState.Connected, load = 2))
         val resumed = ListReceiver()
         channel.register(receiver = resumed)
         runCurrent()
@@ -147,5 +148,44 @@ class ContentChannelTest {
         assertEquals(expected = listOf<ContentItem>(disconnected), actual = last.items)
         // The receiver without a registration got the two connection items, and not the last item.
         assertEquals(expected = 53, actual = later.items.size)
+    }
+
+    @Test
+    fun theChannelNeverRemovesAnEssentialReceiver() = runTest {
+        val channel = ContentChannel(scope = backgroundScope, log = log, queueMax = 5)
+        val got: MutableList<Long> = mutableListOf()
+        channel.register(
+            receiver = ContentReceiver { item ->
+                got += item.seq
+                if (item.seq == 2L) {
+                    throw IllegalStateException("A view logic failed")
+                }
+                if (item.seq == 4L) {
+                    delay(duration = 10.seconds)
+                }
+            },
+            essential = true,
+        )
+        runCurrent()
+        // An error on an item: the receiver stays and gets the next items.
+        items(first = 1, count = 3).forEach { channel.publish(item = it) }
+        runCurrent()
+        assertEquals(expected = listOf(1L, 2L, 3L), actual = got)
+        assertTrue(actual = log.warnings.single().contains("A view logic failed"))
+
+        // A full queue: items are dropped with a WARNING, the receiver stays.
+        channel.publish(item = item(json = Examples.state(seq = 4)))
+        runCurrent()
+        items(first = 5, count = 5).forEach { channel.publish(item = it) }
+        runCurrent()
+        items(first = 10, count = 3).forEach { channel.publish(item = it) }
+        runCurrent()
+        advanceTimeBy(delayTime = 20.seconds)
+        runCurrent()
+        assertEquals(expected = (1L..9L).toList(), actual = got)
+        assertTrue(actual = log.warnings.any { "essential receiver" in it && "full" in it })
+        channel.publish(item = item(json = Examples.state(seq = 100)))
+        runCurrent()
+        assertEquals(expected = 100L, actual = got.last())
     }
 }

@@ -102,10 +102,15 @@ interface Permissions {
 interface Clock {
     fun now(): Instant
 
+    /** The time since a fixed start. It only goes forward: a change of the date of the device does not change it. */
+    fun elapsed(): Duration
+
     suspend fun wait(duration: Duration)
 }
 
 interface AppLog {
+    fun debug(message: String)
+
     fun info(message: String)
 
     fun warning(message: String)

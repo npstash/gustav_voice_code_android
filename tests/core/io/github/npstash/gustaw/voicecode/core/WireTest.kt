@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode.core
 
+import io.github.npstash.gustaw.voicecode.core.channel.toJson
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
 import io.github.npstash.gustaw.voicecode.core.model.BrokenSpeech
 import io.github.npstash.gustaw.voicecode.core.model.CatalogItem
@@ -71,7 +72,7 @@ class WireTest {
     @Test
     fun aContentItemWithoutARequiredFieldIsNotValid() {
         for (case in contentCases) {
-            for (field in listOf(case.required, "seq", "time")) {
+            for (field in listOf(case.required, "seq", "time", "load")) {
                 assertIs<Parsed.Invalid>(Wire.parseContent(text = without(json = case.json, field = field)), field)
             }
         }
@@ -98,7 +99,12 @@ class WireTest {
         val item: ContentItem = parsed.item
         assertIs<EntryItem>(item)
         assertEquals(expected = null, actual = item.original)
-        assertEquals(expected = parse(text = Examples.entry(seq = 7)), actual = parse(text = Wire.content(item = item)))
+        assertEquals(
+            expected = parse(text = Examples.entry(seq = 7)),
+            actual = parse(text = Wire.encodeContent(item = item)),
+        )
+        // A receiver of the content channel gets the text of the service, with the field that the app ignores.
+        assertEquals(expected = json, actual = item.toJson())
     }
 
     @Test
@@ -127,6 +133,12 @@ class WireTest {
         }
         assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = speech, field = "parts")))
         assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = Examples.SOUNDS, field = "sounds")))
+        assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = speech, field = "load")))
+        assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = Examples.SOUNDS, field = "load")))
+        val welcome = """{"protocol": 1, "conversation": "livekit/tester", "user": "tester", "administrator": true,
+            "speech_side": "app", "load": 7}"""
+        assertEquals(expected = 7, actual = Wire.parseWelcome(text = welcome)?.load)
+        assertEquals(expected = null, actual = Wire.parseWelcome(text = without(json = welcome, field = "load")))
     }
 
     @Test
@@ -159,10 +171,16 @@ class WireTest {
             text = Examples.speech(output = "o1", index = 0, last = true, text = "Hi.").replace("\"reply\"", "\"status\""),
         )
         assertTrue(actual = speech is Parsed.Item && (speech.item as SpeechItem).kind == SpeechKind.Unknown)
-        // The app writes a value that it does not know as "unknown".
+        // A receiver of the content channel gets the value of the service, not a value of the app.
+        assertEquals(expected = "\"Sleeping\"", actual = parse(text = stateItem.toJson()).getValue("state").toString())
+        assertEquals(
+            expected = "\"starting\"",
+            actual = parse(text = stateItem.toJson()).getValue("agent_state").toString(),
+        )
+        // An item that the app changed has no text of the service: the app writes the value as "unknown".
         assertEquals(
             expected = "\"unknown\"",
-            actual = parse(text = Wire.content(item = stateItem)).getValue("state").toString(),
+            actual = parse(text = stateItem.copy(muted = true).toJson()).getValue("state").toString(),
         )
     }
 
@@ -182,14 +200,15 @@ class WireTest {
     fun aSpeechItemThatIsNotValidStillGivesItsOutputAndIndex() {
         val speech: String = Examples.speech(output = "o1", index = 3, last = true, text = "Hi.")
         assertEquals(
-            expected = BrokenSpeech(output = "o1", index = 3, last = true),
+            expected = BrokenSpeech(load = 1, output = "o1", index = 3, last = true),
             actual = Wire.brokenSpeech(text = without(json = speech, field = "parts")),
         )
         assertEquals(
-            expected = BrokenSpeech(output = "o1", index = 3, last = false),
+            expected = BrokenSpeech(load = 1, output = "o1", index = 3, last = false),
             actual = Wire.brokenSpeech(text = without(json = speech, field = "last")),
         )
         assertEquals(expected = null, actual = Wire.brokenSpeech(text = without(json = speech, field = "output")))
+        assertEquals(expected = null, actual = Wire.brokenSpeech(text = without(json = speech, field = "load")))
         assertEquals(expected = null, actual = Wire.brokenSpeech(text = Examples.SOUNDS))
         assertEquals(expected = null, actual = Wire.brokenSpeech(text = "not JSON"))
     }
@@ -198,6 +217,7 @@ class WireTest {
     fun theConnectionItemHasTheEnvelopeOfTheService() {
         val item = ConnectionItem(
             time = Examples.TIME,
+            load = 4,
             connection = ConnectionState.Connected,
             user = "tester",
             administrator = true,
@@ -206,7 +226,8 @@ class WireTest {
         val json: JsonObject = parse(text = Wire.content(item = item))
         assertEquals(
             expected = parse(
-                text = """{"type": "app.connection", "seq": 0, "time": "${Examples.TIME}", "connection": "Connected",
+                text = """{"type": "app.connection", "seq": 0, "time": "${Examples.TIME}", "load": 4,
+                    "connection": "Connected",
                     "message": null, "user": "tester", "administrator": true, "speech_side": "app"}""",
             ),
             actual = json,

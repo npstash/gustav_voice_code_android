@@ -1,6 +1,5 @@
 package io.github.npstash.gustaw.voicecode.core.view
 
-import io.github.npstash.gustaw.voicecode.core.channel.FIRST_SEQ
 import io.github.npstash.gustaw.voicecode.core.model.CatalogItem
 import io.github.npstash.gustaw.voicecode.core.model.ChoiceInput
 import io.github.npstash.gustaw.voicecode.core.model.CommandOutputItem
@@ -47,6 +46,8 @@ data class CommandsState(
     val running: String? = null,
     /** The message of the service for a call that it refused. */
     val error: String? = null,
+    /** The load of the content: the load of the last item `Connected`. */
+    val load: Int = 0,
 )
 
 sealed interface CommandsAction {
@@ -104,17 +105,17 @@ class CommandsLogic(
     private fun reduce(state: CommandsState, item: ContentItem): CommandsState {
         if (item is ConnectionItem) {
             return when (item.connection) {
-                ConnectionState.Connected ->
+                // The answer Welcome starts a load: the view starts empty.
+                ConnectionState.Connected -> if (item.load != state.load) {
+                    CommandsState(available = true, administrator = item.administrator ?: false, load = item.load)
+                } else {
                     state.copy(available = true, administrator = item.administrator ?: false)
-                ConnectionState.Reconnecting -> state.copy(available = false)
+                }
+                ConnectionState.Reconnecting -> state.copy(available = false, load = item.load)
                 else -> CommandsState()
             }
         }
-        val start: CommandsState = if (item.seq == FIRST_SEQ) {
-            CommandsState(available = state.available, administrator = state.administrator)
-        } else {
-            state
-        }
+        val start: CommandsState = state
         return when (item) {
             is CatalogItem -> start.copy(
                 commands = item.commands

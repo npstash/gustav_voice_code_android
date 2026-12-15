@@ -3,7 +3,10 @@ package io.github.npstash.gustaw.voicecode.core.session
 import io.github.npstash.gustaw.voicecode.core.HELLO_RETRY_WAIT
 import io.github.npstash.gustaw.voicecode.core.HELLO_TRIES
 import io.github.npstash.gustaw.voicecode.core.ITEM_ORDER_WAIT
+import io.github.npstash.gustaw.voicecode.core.LOAD_START_WAIT
+import io.github.npstash.gustaw.voicecode.core.LOAD_TRIES
 import io.github.npstash.gustaw.voicecode.core.QUEUE_MAX
+import io.github.npstash.gustaw.voicecode.core.SERVICE_RETURN_WAIT
 import io.github.npstash.gustaw.voicecode.core.channel.ContentChannel
 import io.github.npstash.gustaw.voicecode.core.channel.FIRST_SEQ
 import io.github.npstash.gustaw.voicecode.core.config.AppConfig
@@ -42,13 +45,11 @@ import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustaw.voicecode.core.ports.Topic
 import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import io.github.npstash.gustaw.voicecode.core.speech.SpeechPlayer
-import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 import java.util.TreeMap
 import kotlin.random.Random
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -123,6 +125,15 @@ class Session(
         data class Lost(val reason: String) : End
     }
 
+    /** The end of a wait of the session. It goes through the same loop as the events of the room. */
+    private sealed interface Timeout {
+        /** No first item of the load came. */
+        data class LoadStart(val load: Int) : Timeout
+
+        /** The service left the room and did not come back. */
+        data object ServiceReturn : Timeout
+    }
+
     private sealed interface HelloResult {
         data class Welcomed(val welcome: Welcome) : HelloResult
 
@@ -130,6 +141,9 @@ class Session(
         data class Refused(val message: String) : HelloResult
 
         data class Failed(val message: String) : HelloResult
+
+        /** Another call sent the Hello already: the load is new. */
+        data object Done : HelloResult
     }
 
     private val linkEvents: Channel<LinkEvent> = Channel(capacity = QUEUE_MAX)
@@ -139,17 +153,38 @@ class Session(
     private var teardown: Job? = null
     private var helloPayload: String = ""
 
-    /** The number of the Hello calls with an answer Welcome. A call knows with it if a new Hello came. */
-    private var helloCount: Int = 0
+    /** The load of the last Welcome, or null without one. The app takes only the items of this load. */
+    private var currentLoad: Int? = null
+
+    /** The items of another load that came while a Hello had no answer yet: they can be of its load. */
+    private val pendingItems: ArrayDeque<LinkEvent.TextItem> = ArrayDeque()
+
+    /** Takes the playback reports while the session handles the events of the room. */
+    private var reportSink: ((PlaybackReport) -> Unit)? = null
     private var expectedSeq: Long = FIRST_SEQ
 
     /** The content items that came before an item with a lower `seq`. */
     private val heldContent: TreeMap<Long, ContentItem> = TreeMap()
     private var orderWait: Job? = null
     private var serving: CoroutineScope? = null
+    private val timeouts: Channel<Timeout> = Channel(capacity = QUEUE_MAX)
+    private var loadWait: Job? = null
+    private var returnWait: Job? = null
+
+    /** The number of loads in sequence whose first item did not come. */
+    private var emptyLoads: Int = 0
+
+    /** The load of the last item `Connected`. */
+    private var shownLoad: Int? = null
+
+    /** The SDK connects again: its event after that gives the next Hello. */
+    private var sdkReconnecting: Boolean = false
+
+    /** The time of the last join of the service into the room of the app. */
+    private var serviceJoined: Duration? = null
     private var requestPrefix: String = ""
     private var requestCount: Int = 0
-    private var lastLogin: Instant? = null
+    private var lastLogin: Duration? = null
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
@@ -158,6 +193,11 @@ class Session(
             link.events.collect { event ->
                 if (linkEvents.trySend(event).isFailure) {
                     log.warning(message = "The queue of the room events is full: an event is dropped")
+                    if (event is LinkEvent.Disconnected) {
+                        // The end of the connection must reach the session: the oldest event makes room for it.
+                        linkEvents.tryReceive()
+                        linkEvents.trySend(event)
+                    }
                 }
             }
         }
@@ -188,7 +228,8 @@ class Session(
 
     fun setMic(on: Boolean) {
         mutableState.value = mutableState.value.copy(micOn = on)
-        if (mutableState.value.connection == ConnectionState.Connected) {
+        // A mute applies at once in each state with a room. An unmute waits for the state Connected.
+        if (isJoined()) {
             scope.launch { applyMic() }
         }
     }
@@ -231,20 +272,29 @@ class Session(
 
     /** Makes the call. If the service has no Hello of this connection, sends Hello and repeats the call one time. */
     private suspend fun callAfterHello(method: RpcMethod, payload: String): RpcOutcome {
-        val hellos: Int = helloCount
+        val load: Int? = currentLoad
         val first: RpcOutcome = link.call(method = method, payload = payload)
         if (first !is RpcOutcome.Error || first.code != ServiceErrorCode.NO_HELLO) {
             return first
         }
         log.warning(message = "The service has no Hello of this connection: Hello again")
-        if (helloCount == hellos && hello() !is HelloResult.Welcomed) {
-            return first
+        when (val hello: HelloResult = hello(onlyIfLoadIs = load)) {
+            is HelloResult.Welcomed -> enterLoad(welcome = hello.welcome, message = mutableState.value.message)
+            is HelloResult.Done -> Unit
+            is HelloResult.Refused, is HelloResult.Failed -> return first
         }
         return link.call(method = method, payload = payload)
     }
 
+    private fun isJoined(): Boolean =
+        mutableState.value.connection == ConnectionState.Connected ||
+            mutableState.value.connection == ConnectionState.Reconnecting
+
+    /** The track is live only in the state Connected, with the microphone switch on and the gate open. */
     private suspend fun applyMic() {
-        link.setMicrophoneMuted(muted = !(mutableState.value.micOn && gate.open.value))
+        val live: Boolean = mutableState.value.connection == ConnectionState.Connected &&
+            mutableState.value.micOn && gate.open.value
+        link.setMicrophoneMuted(muted = !live)
     }
 
     private suspend fun run() {
@@ -277,6 +327,7 @@ class Session(
                         log.warning(message = "The connection ended: ${end.reason}")
                         speech.stop()
                         link.leave()
+                        currentLoad = null
                         publish(
                             state = mutableState.value.copy(
                                 connection = ConnectionState.Reconnecting,
@@ -305,8 +356,8 @@ class Session(
 
     /** Keeps the interval between the starts of two logins, also when each connection ends at once. */
     private suspend fun waitForLogin(interval: Duration) {
-        val before: Instant = lastLogin ?: return
-        val since: Duration = java.time.Duration.between(before, clock.now()).toMillis().milliseconds
+        val before: Duration = lastLogin ?: return
+        val since: Duration = clock.elapsed() - before
         if (since < interval) {
             clock.wait(duration = interval - since)
         }
@@ -318,6 +369,8 @@ class Session(
     }
 
     private suspend fun release() {
+        currentLoad = null
+        pendingItems.clear()
         speech.shutdown()
         link.leave()
         foreground.stop()
@@ -331,7 +384,10 @@ class Session(
         while (linkEvents.tryReceive().isSuccess) {
             // An event of the connection before is not valid for the new one.
         }
-        lastLogin = clock.now()
+        emptyLoads = 0
+        sdkReconnecting = false
+        serviceJoined = null
+        lastLogin = clock.elapsed()
         val login: LoginOutcome = withTimeoutOrNull(timeout = config.loginTimeout) {
             link.login(
                 serviceUrl = config.serviceUrl,
@@ -355,8 +411,10 @@ class Session(
         helloPayload =
             Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, speechSide = config.speechSide, appVersion = appVersion))
         return when (val hello: HelloResult = hello()) {
-            is HelloResult.Welcomed -> {
-                publishConnected(welcome = hello.welcome, message = permissionNote(answer = answer))
+            is HelloResult.Welcomed, is HelloResult.Done -> {
+                if (hello is HelloResult.Welcomed) {
+                    enterLoad(welcome = hello.welcome, message = permissionNote(answer = answer))
+                }
                 Attempt.Connected
             }
             is HelloResult.Refused -> {
@@ -374,7 +432,14 @@ class Session(
      * Sends Hello. The service answers "bad request" while it does not see the app in the room:
      * this error gets a limited number of new tries.
      */
-    private suspend fun hello(): HelloResult = helloLock.withLock {
+    private suspend fun hello(): HelloResult = helloLock.withLock { helloLocked() }
+
+    /** Sends Hello only if no other call got a new load in the time between. */
+    private suspend fun hello(onlyIfLoadIs: Int?): HelloResult = helloLock.withLock {
+        if (currentLoad != onlyIfLoadIs) HelloResult.Done else helloLocked()
+    }
+
+    private suspend fun helloLocked(): HelloResult {
         var message = ""
         repeat(times = HELLO_TRIES) { number ->
             if (number > 0) {
@@ -383,33 +448,89 @@ class Session(
             when (val outcome: RpcOutcome = link.call(method = RpcMethod.Hello, payload = helloPayload)) {
                 is RpcOutcome.Answer -> {
                     val welcome: Welcome = Wire.parseWelcome(text = outcome.payload)
-                        ?: return@withLock HelloResult.Failed(message = "The answer to Hello is not valid")
-                    startContent()
-                    return@withLock HelloResult.Welcomed(welcome = welcome)
+                        ?: return HelloResult.Failed(message = "The answer to Hello is not valid")
+                    startLoad(load = welcome.load)
+                    return HelloResult.Welcomed(welcome = welcome)
                 }
                 is RpcOutcome.Error -> {
                     message = outcome.message
                     if (outcome.code == ServiceErrorCode.UNSUPPORTED_PROTOCOL) {
-                        return@withLock HelloResult.Refused(message = outcome.message)
+                        return HelloResult.Refused(message = outcome.message)
                     }
                     if (outcome.code != ServiceErrorCode.BAD_REQUEST) {
-                        return@withLock HelloResult.Failed(message = "The service did not answer Hello: ${outcome.message}")
+                        return HelloResult.Failed(message = "The service did not answer Hello: ${outcome.message}")
                     }
                 }
             }
         }
-        HelloResult.Failed(message = "The service did not accept Hello: $message")
+        return HelloResult.Failed(message = "The service did not accept Hello: $message")
     }
 
-    /** A Hello with the answer Welcome: the service sends the start items again, with `seq` from 1. */
-    private fun startContent() {
-        helloCount += 1
+    /** The answer Welcome starts a load: the service sends the start items with this load, with `seq` from 1. */
+    private fun startLoad(load: Int) {
+        currentLoad = load
         expectedSeq = FIRST_SEQ
         heldContent.clear()
         orderWait?.cancel()
         orderWait = null
         requestPrefix = List(size = REQUEST_PREFIX_LENGTH) { REQUEST_CHARACTERS.random(random = random) }.joinToString("")
         requestCount = 0
+    }
+
+    /**
+     * Shows the new load to the receivers, then takes the items of this load that came before the answer Welcome.
+     */
+    private suspend fun enterLoad(welcome: Welcome, message: String?) {
+        returnWait?.cancel()
+        returnWait = null
+        if (welcome.load == shownLoad && currentLoad != null) {
+            // A service that started again can give the number of the load before. The receivers must see a new load.
+            currentLoad = null
+            publish(state = mutableState.value.copy(connection = ConnectionState.Reconnecting, message = null))
+            currentLoad = welcome.load
+        }
+        shownLoad = welcome.load
+        publishConnected(welcome = welcome, message = message)
+        waitForLoadStart()
+        val sink: ((PlaybackReport) -> Unit)? = reportSink
+        if (sink != null) {
+            if (welcome.speechSide == SpeechSide.App) speech.start(onReport = sink) else speech.stop()
+            applyMic()
+        }
+        val waiting: List<LinkEvent.TextItem> = pendingItems.toList()
+        pendingItems.clear()
+        // An item that is not of the new load is of no load that the app can get: it is dropped.
+        waiting.forEach { onText(event = it, hold = false) }
+    }
+
+    /** Starts the wait for the first item of the load. The service can lose the start items of an early Hello. */
+    private fun waitForLoadStart() {
+        loadWait?.cancel()
+        val load: Int = currentLoad ?: return
+        loadWait = serving?.launch {
+            clock.wait(duration = LOAD_START_WAIT)
+            timeouts.trySend(Timeout.LoadStart(load = load))
+        }
+    }
+
+    private fun onText(event: LinkEvent.TextItem, hold: Boolean = true) {
+        when (event.topic) {
+            Topic.Content -> onContent(event = event, hold = hold)
+            Topic.Speech -> onSpeech(event = event, hold = hold)
+        }
+    }
+
+    /** Tells if the item is of the current load. An item of another load is kept only while a Hello has no answer. */
+    private fun isCurrent(load: Int, event: LinkEvent.TextItem, hold: Boolean): Boolean {
+        if (load == currentLoad) {
+            return true
+        }
+        if (hold && helloLock.isLocked && pendingItems.size < QUEUE_MAX) {
+            pendingItems.addLast(event)
+        } else {
+            log.debug(message = "An item of the load $load is dropped: the load is $currentLoad")
+        }
+        return false
     }
 
     private fun publishConnected(welcome: Welcome, message: String?) {
@@ -447,62 +568,121 @@ class Session(
             speech.start(onReport = onReport)
         }
         serving = this
+        reportSink = onReport
+        while (timeouts.tryReceive().isSuccess) {
+            // The end of a wait of the connection before is not valid.
+        }
+        waitForLoadStart()
         try {
             var end: End? = null
             while (end == null) {
-                end = handle(event = linkEvents.receive(), onReport = onReport)
+                end = select {
+                    linkEvents.onReceive { event -> handle(event = event) }
+                    timeouts.onReceive { timeout -> onTimeout(timeout = timeout) }
+                }
             }
             end
         } finally {
             serving = null
+            reportSink = null
             orderWait?.cancel()
             orderWait = null
+            loadWait?.cancel()
+            loadWait = null
+            returnWait?.cancel()
+            returnWait = null
             reporter.cancel()
             gateWatch.cancel()
         }
     }
 
-    private suspend fun handle(event: LinkEvent, onReport: (PlaybackReport) -> Unit): End? {
+    private suspend fun handle(event: LinkEvent): End? {
         when (event) {
-            is LinkEvent.Reconnecting ->
+            is LinkEvent.Reconnecting -> {
+                sdkReconnecting = true
                 publish(state = mutableState.value.copy(connection = ConnectionState.Reconnecting, message = null))
-            is LinkEvent.Reconnected -> return afterReconnect(onReport = onReport)
+                // No audio goes out until the next Welcome.
+                applyMic()
+            }
+            is LinkEvent.Reconnected -> {
+                sdkReconnecting = false
+                return helloAgain()
+            }
+            is LinkEvent.ServiceLeft -> return onServiceLeft()
+            is LinkEvent.ServiceJoined -> {
+                serviceJoined = clock.elapsed()
+                // During a reconnect of the SDK, the event after it gives the Hello.
+                return if (sdkReconnecting) null else helloAgain()
+            }
             is LinkEvent.Disconnected -> return when (val reason: DisconnectReason = event.reason) {
                 is DisconnectReason.DuplicateIdentity -> End.Replaced
                 is DisconnectReason.Other -> End.Lost(reason = reason.text)
             }
-            is LinkEvent.TextItem -> when (event.topic) {
-                Topic.Content -> onContent(text = event.text)
-                Topic.Speech -> onSpeech(text = event.text)
-            }
+            is LinkEvent.TextItem -> onText(event = event)
             is LinkEvent.ServiceTrack -> log.info(message = "The audio track of the service: playing=${event.playing}")
         }
         return null
     }
 
     /**
-     * The SDK connected again. This can be a new join at the server: then the service waits for a Hello.
+     * Sends Hello in a room that the app did not leave.
+     * After a reconnect of the SDK: the SDK connected again. This can be a new join at the server: then the service waits for a Hello.
      * The app cannot tell the two cases apart, so it always sends Hello again.
      */
-    private suspend fun afterReconnect(onReport: (PlaybackReport) -> Unit): End? {
+    private suspend fun helloAgain(): End? {
         return when (val hello: HelloResult = hello()) {
             is HelloResult.Welcomed -> {
-                if (hello.welcome.speechSide == SpeechSide.App) {
-                    speech.start(onReport = onReport)
-                } else {
-                    speech.stop()
-                }
-                publishConnected(welcome = hello.welcome, message = mutableState.value.message)
-                applyMic()
+                enterLoad(welcome = hello.welcome, message = mutableState.value.message)
                 null
             }
+            is HelloResult.Done -> null
             is HelloResult.Refused -> End.Lost(reason = hello.message)
             is HelloResult.Failed -> End.Lost(reason = hello.message)
         }
     }
 
-    private fun onContent(text: String) {
-        when (val parsed: Parsed<ContentItem> = Wire.parseContent(text = text)) {
+    /**
+     * The service left the room. It can come back by itself: the app waits for it in the room for a limited time,
+     * then logs in again, which makes the service join. If the service joined a short time before, the two events
+     * came in the other order: a Hello tells at once if the service is there.
+     */
+    private suspend fun onServiceLeft(): End? {
+        currentLoad = null
+        loadWait?.cancel()
+        speech.stop()
+        publish(
+            state = mutableState.value.copy(connection = ConnectionState.Reconnecting, message = "The service left the room"),
+        )
+        applyMic()
+        val joined: Duration? = serviceJoined
+        serviceJoined = null
+        if (joined != null && clock.elapsed() - joined < SERVICE_RETURN_WAIT && !sdkReconnecting) {
+            return helloAgain()
+        }
+        returnWait?.cancel()
+        returnWait = serving?.launch {
+            clock.wait(duration = SERVICE_RETURN_WAIT)
+            timeouts.trySend(Timeout.ServiceReturn)
+        }
+        return null
+    }
+
+    private suspend fun onTimeout(timeout: Timeout): End? = when (timeout) {
+        is Timeout.ServiceReturn ->
+            if (currentLoad == null) End.Lost(reason = "the service left the room") else null
+        is Timeout.LoadStart -> when {
+            timeout.load != currentLoad || sdkReconnecting || loadWait == null -> null
+            emptyLoads + 1 >= LOAD_TRIES -> End.Lost(reason = "the service sent no start items")
+            else -> {
+                emptyLoads += 1
+                log.warning(message = "No first item of the load ${timeout.load} came: Hello again")
+                helloAgain()
+            }
+        }
+    }
+
+    private fun onContent(event: LinkEvent.TextItem, hold: Boolean) {
+        when (val parsed: Parsed<ContentItem> = Wire.parseContent(text = event.text)) {
             is Parsed.UnknownType -> log.warning(message = "A content item of the unknown type ${parsed.type} is dropped")
             is Parsed.Invalid -> log.warning(message = "A content item is not valid and is dropped: ${parsed.reason}")
             is Parsed.Item -> {
@@ -511,7 +691,9 @@ class Session(
                     log.warning(message = "A connection item of the service is dropped")
                     return
                 }
-                order(item = item)
+                if (isCurrent(load = item.load, event = event, hold = hold)) {
+                    order(item = item)
+                }
             }
         }
     }
@@ -524,6 +706,11 @@ class Session(
         if (item.seq < expectedSeq || item.seq in heldContent) {
             log.warning(message = "Content items: seq ${item.seq} came again or too late and is dropped")
             return
+        }
+        if (item.seq == FIRST_SEQ) {
+            loadWait?.cancel()
+            loadWait = null
+            emptyLoads = 0
         }
         heldContent[item.seq] = item
         releaseContent()
@@ -561,23 +748,28 @@ class Session(
         releaseContent()
     }
 
-    private fun onSpeech(text: String) {
+    private fun onSpeech(event: LinkEvent.TextItem, hold: Boolean) {
         if (mutableState.value.speechSide != SpeechSide.App) {
             return
         }
-        when (val parsed: Parsed<SpeechTopicItem> = Wire.parseSpeech(text = text)) {
+        when (val parsed: Parsed<SpeechTopicItem> = Wire.parseSpeech(text = event.text)) {
             is Parsed.UnknownType -> log.warning(message = "A speech item of the unknown type ${parsed.type} is dropped")
             is Parsed.Invalid -> {
                 // The service waits for the report of each speech item, also of one that the app cannot play.
-                val broken: BrokenSpeech? = Wire.brokenSpeech(text = text)
+                val broken: BrokenSpeech? = Wire.brokenSpeech(text = event.text)
                 log.warning(message = "A speech item is not valid: ${parsed.reason}")
-                if (broken != null) {
+                if (broken != null && isCurrent(load = broken.load, event = event, hold = hold)) {
                     speech.enqueueBroken(item = broken)
                 }
             }
-            is Parsed.Item -> when (val item: SpeechTopicItem = parsed.item) {
-                is SoundsItem -> speech.loadSounds(item = item)
-                is SpeechItem -> speech.enqueue(item = item)
+            is Parsed.Item -> {
+                val item: SpeechTopicItem = parsed.item
+                if (isCurrent(load = item.load, event = event, hold = hold)) {
+                    when (item) {
+                        is SoundsItem -> speech.loadSounds(item = item)
+                        is SpeechItem -> speech.enqueue(item = item)
+                    }
+                }
             }
         }
     }
@@ -591,6 +783,7 @@ class Session(
         channel.publish(
             item = ConnectionItem(
                 time = TIME_FORMAT.format(clock.now()),
+                load = currentLoad ?: 0,
                 connection = state.connection,
                 message = state.message,
                 user = state.user,

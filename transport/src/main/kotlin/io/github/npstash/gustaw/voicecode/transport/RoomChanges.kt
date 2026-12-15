@@ -2,7 +2,6 @@ package io.github.npstash.gustaw.voicecode.transport
 
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
-import io.github.npstash.gustaw.voicecode.core.ports.SERVICE_LEFT
 
 /** The identity of the service in each room. */
 internal const val SERVICE_IDENTITY: String = "voice_code.bot"
@@ -22,6 +21,8 @@ internal sealed interface RoomChange {
 
     data class ParticipantLeft(val identity: String?) : RoomChange
 
+    data class ParticipantJoined(val identity: String?) : RoomChange
+
     data class Track(val identity: String?, val name: String, val subscribed: Boolean) : RoomChange
 }
 
@@ -36,12 +37,8 @@ internal fun linkEvent(change: RoomChange): LinkEvent? = when (change) {
             DisconnectReason.Other(text = change.reason)
         },
     )
-    // Without the service the app is alone in the room: the connection has no use and ends.
-    is RoomChange.ParticipantLeft -> if (change.identity == SERVICE_IDENTITY) {
-        LinkEvent.Disconnected(reason = DisconnectReason.Other(text = SERVICE_LEFT))
-    } else {
-        null
-    }
+    is RoomChange.ParticipantLeft -> if (change.identity == SERVICE_IDENTITY) LinkEvent.ServiceLeft else null
+    is RoomChange.ParticipantJoined -> if (change.identity == SERVICE_IDENTITY) LinkEvent.ServiceJoined else null
     is RoomChange.Track -> if (change.identity == SERVICE_IDENTITY && change.name == SPEECH_TRACK) {
         LinkEvent.ServiceTrack(playing = change.subscribed)
     } else {

@@ -168,6 +168,7 @@ class FunctionalTest {
         val app = TestApp(scope = this)
         app.core.settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "app"))
         connect(app = app)
+        startItems(app = app)
         app.link.speech(json = Examples.SOUNDS)
         app.link.speech(json = Examples.sound(output = "s1", number = 1))
         val parts = """[{"text": "Plik ", "language": "pl"}, {"text": "README", "language": "en"}]"""
@@ -292,7 +293,7 @@ class FunctionalTest {
         app.core.conversation.onAction(ConversationAction.Disconnect)
         runCurrent()
         connect(app = app)
-        assertEquals(expected = CommandsState(available = true), actual = app.core.commands.state.value)
+        assertEquals(expected = CommandsState(available = true, load = 2), actual = app.core.commands.state.value)
     }
 
     @Test
@@ -301,7 +302,7 @@ class FunctionalTest {
         app.core.settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "app"))
         connect(app = app)
         // The item has no parts: the app cannot play it. The service still waits for its report.
-        app.link.speech(json = """{"type": "speech", "output": "o1", "index": 0, "last": true, "kind": "reply"}""")
+        app.link.speech(json = """{"type": "speech", "load": 1, "output": "o1", "index": 0, "last": true, "kind": "reply"}""")
         app.link.speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Next."))
         advanceTimeBy(delayTime = 1.seconds)
         runCurrent()

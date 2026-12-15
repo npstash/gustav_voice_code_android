@@ -19,7 +19,11 @@ import java.util.TreeMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 
 /**
  * Plays the speech items in their order: one item at a time, each part in its language, and the sounds.
@@ -61,6 +65,9 @@ class SpeechPlayer(
     private var worker: Job? = null
     private var orderWait: Job? = null
     private val outputs: ArrayDeque<Output> = ArrayDeque()
+
+    /** The numbers of the sounds that the app has. */
+    private val loadedSounds: MutableStateFlow<Set<Int>> = MutableStateFlow(emptySet())
 
     /** The last outputs that ended. A late item of one of them is dropped. */
     private val ended: ArrayDeque<String> = ArrayDeque()
@@ -114,6 +121,7 @@ class SpeechPlayer(
             }
         }
         sounds.load(sounds = data)
+        loadedSounds.value = loadedSounds.value + data.map { it.number }
     }
 
     fun enqueue(item: SpeechItem) {
@@ -209,7 +217,27 @@ class SpeechPlayer(
 
     private suspend fun playSound(item: SpeechItem): PlayResult {
         val number: Int = item.sound ?: return PlayResult.Failed
+        // The item `sounds` can come after the first sound item: the sound waits for it, for a limited time.
+        if (number !in loadedSounds.value) {
+            orderWaitFor(number = number)
+        }
         return sounds.play(number = number)
+    }
+
+    private suspend fun orderWaitFor(number: Int) {
+        coroutineScope {
+            val timeout: Job = launch {
+                clock.wait(duration = ITEM_ORDER_WAIT)
+                log.warning(message = "Sound $number did not come in ${ITEM_ORDER_WAIT.inWholeSeconds} s")
+            }
+            val arrival: Job = launch { loadedSounds.first { number in it } }
+            select<Unit> {
+                timeout.onJoin { }
+                arrival.onJoin { }
+            }
+            timeout.cancel()
+            arrival.cancel()
+        }
     }
 
     private suspend fun speak(item: SpeechItem): PlayResult {

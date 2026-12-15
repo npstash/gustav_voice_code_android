@@ -41,12 +41,16 @@ data class Sound(
 
 /** One item of the speech topic of the service. */
 @Serializable
-sealed interface SpeechTopicItem
+sealed interface SpeechTopicItem {
+    /** The load of the item: the number of the Hello whose answer started it. */
+    val load: Int
+}
 
 /** One sentence or one sound that the app plays. */
 @Serializable
 @SerialName("speech")
 data class SpeechItem(
+    override val load: Int,
     val output: String,
     val index: Int,
     val last: Boolean,
@@ -61,5 +65,6 @@ data class SpeechItem(
 @Serializable
 @SerialName("sounds")
 data class SoundsItem(
+    override val load: Int,
     val sounds: List<Sound>,
 ) : SpeechTopicItem

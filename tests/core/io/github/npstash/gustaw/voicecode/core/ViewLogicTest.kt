@@ -101,7 +101,7 @@ class ViewLogicTest {
         app.link.content(json = Examples.entry(seq = 2, text = "Before the break"))
         runCurrent()
 
-        // A reconnect of the SDK keeps the content until the start items of the new Hello come.
+        // A reconnect of the SDK keeps the content until the answer Welcome of the new Hello.
         app.link.emit(event = LinkEvent.Reconnecting)
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = conversation.state.value.connection)
@@ -109,20 +109,22 @@ class ViewLogicTest {
         assertEquals(expected = listOf("Before the break"), actual = texts(state = conversation.state.value))
         app.link.emit(event = LinkEvent.Reconnected)
         runCurrent()
-        assertEquals(expected = listOf("Before the break"), actual = texts(state = conversation.state.value))
+        // The Welcome starts a load: the content starts again, also when no start item came yet.
+        assertEquals(expected = emptyList(), actual = texts(state = conversation.state.value))
+        assertNull(actual = conversation.state.value.conversationState)
+        app.link.content(json = Examples.entry(seq = 1, text = "After the reconnect", load = 2))
+        runCurrent()
+        assertEquals(expected = listOf("After the reconnect"), actual = texts(state = conversation.state.value))
 
         // A rejoin sends Hello again. The start items replace the content.
         advanceTimeBy(delayTime = 10.seconds)
         app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = conversation.state.value.connection)
-        assertEquals(expected = listOf("Before the break"), actual = texts(state = conversation.state.value))
-        app.link.content(json = Examples.catalog(seq = 1))
-        runCurrent()
         assertEquals(expected = emptyList(), actual = texts(state = conversation.state.value))
-        assertNull(actual = conversation.state.value.conversationState)
-        app.link.content(json = Examples.entry(seq = 2, text = "From the history", history = true))
-        app.link.content(json = Examples.historyEnd(seq = 3, count = 1))
+        app.link.content(json = Examples.catalog(seq = 1, load = 3))
+        app.link.content(json = Examples.entry(seq = 2, text = "From the history", history = true, load = 3))
+        app.link.content(json = Examples.historyEnd(seq = 3, count = 1, load = 3))
         runCurrent()
         assertEquals(expected = listOf("From the history"), actual = texts(state = conversation.state.value))
     }
@@ -248,7 +250,10 @@ class ViewLogicTest {
     fun commandsRunACommandAndAChoiceWithAValue() = runTest {
         val app: TestApp = connected()
         val commands = app.core.commands
-        assertEquals(expected = CommandsState(available = true, administrator = true), actual = commands.state.value)
+        assertEquals(
+            expected = CommandsState(available = true, administrator = true, load = 1),
+            actual = commands.state.value,
+        )
         app.link.content(json = Examples.catalog(seq = 1))
         runCurrent()
         assertEquals(
@@ -329,13 +334,14 @@ class ViewLogicTest {
         runCurrent()
         assertNotNull(actual = commands.state.value.output)
 
-        // A rejoin: the first item after the new Hello starts the view again.
+        // A rejoin: the answer Welcome of the new Hello starts the view again.
         advanceTimeBy(delayTime = 10.seconds)
         app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         runCurrent()
-        app.link.content(json = Examples.catalog(seq = 1))
-        runCurrent()
         assertNull(actual = commands.state.value.output)
+        assertEquals(expected = emptyList(), actual = commands.state.value.commands)
+        app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        runCurrent()
         assertEquals(expected = 2, actual = commands.state.value.commands.size)
 
         app.core.conversation.onAction(ConversationAction.Disconnect)

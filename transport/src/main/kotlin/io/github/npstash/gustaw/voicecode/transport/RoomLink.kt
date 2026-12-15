@@ -113,12 +113,15 @@ internal class RoomLink(
         return try {
             room.connect(login.url, login.token)
             val track: LocalAudioTrack = room.localParticipant.createAudioTrack(name = MICROPHONE_TRACK)
+            // The track is off before the publish: no audio of the microphone leaves the phone before the
+            // session switches the microphone on.
+            track.enabled = false
             val published: Boolean = room.localParticipant.publishAudioTrack(
                 track = track,
                 options = AudioTrackPublishOptions(name = MICROPHONE_TRACK, source = Track.Source.MICROPHONE),
             )
             if (published) {
-                // The audio goes out only after the session switched the microphone on.
+                // The publication shows the mute to the other participants.
                 mute(room = room, muted = true)
                 log.info(message = "Joined the room ${login.room} as ${login.identity}")
                 JoinOutcome.Joined
@@ -185,6 +188,7 @@ internal class RoomLink(
             is RoomEvent.Reconnected -> RoomChange.Reconnected
             is RoomEvent.Disconnected -> RoomChange.Disconnected(reason = event.reason.name)
             is RoomEvent.ParticipantDisconnected -> RoomChange.ParticipantLeft(identity = event.participant.identity?.value)
+            is RoomEvent.ParticipantConnected -> RoomChange.ParticipantJoined(identity = event.participant.identity?.value)
             is RoomEvent.TrackSubscribed -> RoomChange.Track(
                 identity = event.participant.identity?.value,
                 name = event.track.name,
@@ -198,7 +202,7 @@ internal class RoomLink(
             else -> return
         }
         val linkEvent: LinkEvent = linkEvent(change = change) ?: return
-        if (change is RoomChange.ParticipantLeft) {
+        if (linkEvent is LinkEvent.ServiceLeft) {
             // Nobody listens: the microphone goes off at once, before the session ends the connection.
             mute(room = room, muted = true)
         }

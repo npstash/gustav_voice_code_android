@@ -1,6 +1,5 @@
 package io.github.npstash.gustaw.voicecode.core.view
 
-import io.github.npstash.gustaw.voicecode.core.channel.FIRST_SEQ
 import io.github.npstash.gustaw.voicecode.core.config.Configuration
 import io.github.npstash.gustaw.voicecode.core.model.AgentChat
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
@@ -69,6 +68,8 @@ data class ConversationState(
     val historyLoading: Boolean = false,
     val device: String? = null,
     val canSend: Boolean = false,
+    /** The load of the content: the load of the last item `Connected`. */
+    val load: Int = 0,
 )
 
 sealed interface ConversationAction {
@@ -171,7 +172,7 @@ class ConversationLogic(
         if (item is ConnectionItem) {
             return onConnection(state = state, item = item)
         }
-        val start: ConversationState = if (item.seq == FIRST_SEQ) clearContent(state = state) else state
+        val start: ConversationState = state
         return when (item) {
             is StateItem -> start.copy(
                 conversationState = item.state,
@@ -194,8 +195,19 @@ class ConversationLogic(
         if (item.connection == ConnectionState.Connecting) {
             entriesMax = configuration.load().config.chatEntriesMax
         }
-        val base: ConversationState = if (keepsContent) state else clearContent(state = state).copy(micOn = true)
-        return base.copy(connection = item.connection, connectionMessage = item.message, canSend = connected)
+        // The answer Welcome starts a load: the item Connected has a new load, and the content starts again.
+        val newLoad: Boolean = connected && item.load != state.load
+        val base: ConversationState = when {
+            !keepsContent -> clearContent(state = state).copy(micOn = true)
+            newLoad -> clearContent(state = state)
+            else -> state
+        }
+        return base.copy(
+            connection = item.connection,
+            connectionMessage = item.message,
+            canSend = connected,
+            load = item.load,
+        )
     }
 
     private fun clearContent(state: ConversationState): ConversationState = state.copy(

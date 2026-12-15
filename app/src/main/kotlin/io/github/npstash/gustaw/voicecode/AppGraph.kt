@@ -2,6 +2,7 @@ package io.github.npstash.gustaw.voicecode
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import io.github.npstash.gustaw.voicecode.core.AppCore
 import io.github.npstash.gustaw.voicecode.core.CorePorts
@@ -11,6 +12,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.transport.Transport
 import java.time.Instant
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +21,10 @@ import kotlinx.coroutines.delay
 private const val LOG_TAG: String = "VoiceCode"
 
 private class LogcatLog : AppLog {
+    override fun debug(message: String) {
+        Log.d(LOG_TAG, message)
+    }
+
     override fun info(message: String) {
         Log.i(LOG_TAG, message)
     }
@@ -28,8 +34,10 @@ private class LogcatLog : AppLog {
     }
 }
 
-private class SystemClock : Clock {
+private class DeviceClock : Clock {
     override fun now(): Instant = Instant.now()
+
+    override fun elapsed(): Duration = SystemClock.elapsedRealtime().milliseconds
 
     override suspend fun wait(duration: Duration) {
         delay(duration = duration)
@@ -53,7 +61,7 @@ class AppGraph(context: Context) {
             configStore = transport.configStore,
             foregroundControl = ServiceForegroundControl(context = context, log = log),
             permissions = permissions,
-            clock = SystemClock(),
+            clock = DeviceClock(),
             log = log,
         ),
         scope = scope,

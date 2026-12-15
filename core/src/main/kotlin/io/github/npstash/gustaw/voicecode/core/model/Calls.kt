@@ -46,6 +46,8 @@ data class Welcome(
     val user: String,
     val administrator: Boolean,
     @SerialName("speech_side") val speechSide: SpeechSide,
+    /** A new value for each accepted Hello. Each item of the service has the value of its load. */
+    val load: Int,
 )
 
 @Serializable

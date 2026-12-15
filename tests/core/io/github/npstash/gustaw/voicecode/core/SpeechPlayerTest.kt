@@ -132,7 +132,7 @@ class SpeechPlayerTest {
 
         player.enqueue(item = speech(json = Examples.sound(output = "s1", number = 2)))
         player.enqueue(item = speech(json = Examples.sound(output = "s2", number = 7)))
-        advanceTimeBy(delayTime = 1.seconds)
+        advanceTimeBy(delayTime = 3.seconds)
         runCurrent()
         assertEquals(expected = listOf(2), actual = sounds.played)
         assertEquals(
@@ -226,7 +226,7 @@ class SpeechPlayerTest {
     @Test
     fun anItemThatTheAppCannotPlayGetsTheReportFailedAtItsPlace() = runTest {
         val player: SpeechPlayer = player(scope = this)
-        player.enqueueBroken(item = BrokenSpeech(output = "o1", index = 1, last = true))
+        player.enqueueBroken(item = BrokenSpeech(load = 1, output = "o1", index = 1, last = true))
         player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "Zero.")))
         // An item of a kind that the app does not know is spoken as text.
         player.enqueue(
@@ -258,5 +258,34 @@ class SpeechPlayerTest {
         runCurrent()
         player.shutdown()
         assertEquals(expected = listOf("en:One.", "stop", "shutdown"), actual = engine.spoken)
+    }
+
+    @Test
+    fun aSoundItemWaitsForTheSoundsOfTheConnect() = runTest {
+        val player: SpeechPlayer = player(scope = this)
+        val parsed: Parsed<SpeechTopicItem> = Wire.parseSpeech(text = Examples.SOUNDS)
+        assertIs<Parsed.Item<SpeechTopicItem>>(parsed)
+        val soundsItem: SpeechTopicItem = parsed.item
+        assertIs<SoundsItem>(soundsItem)
+        // The first sound item comes before the item `sounds`.
+        player.enqueue(item = speech(json = Examples.sound(output = "s1", number = 1)))
+        advanceTimeBy(delayTime = 500.milliseconds)
+        runCurrent()
+        assertEquals(expected = listOf("report s1/0 started"), actual = trace)
+        player.loadSounds(item = soundsItem)
+        advanceTimeBy(delayTime = 500.milliseconds)
+        runCurrent()
+        assertEquals(expected = listOf(1), actual = sounds.played)
+        assertEquals(expected = listOf("report s1/0 started", "report s1/0 ended"), actual = trace)
+        assertEquals(expected = emptyList(), actual = log.warnings)
+
+        // A sound that never comes gives `failed` after the wait.
+        player.enqueue(item = speech(json = Examples.sound(output = "s2", number = 9)))
+        advanceTimeBy(delayTime = 1900.milliseconds)
+        runCurrent()
+        assertEquals(expected = "report s2/0 started", actual = trace.last())
+        advanceTimeBy(delayTime = 300.milliseconds)
+        runCurrent()
+        assertEquals(expected = "report s2/0 failed", actual = trace.last())
     }
 }

@@ -83,6 +83,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
                 conversation.receive(item = item)
                 commands.receive(item = item)
             },
+            essential = true,
         )
     }
 }

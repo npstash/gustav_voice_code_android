@@ -67,3 +67,31 @@
 - 20261215-34 Fable-5.2 5536adba4dc4 The entry of the app for a typed command goes away when its delivery ended and a typed entry of the service came after it
 - 20261215-35 Fable-5.2 5536adba4dc4 A start of the foreground service that the system refuses gives the state Failed
 - 20261215-36 Fable-5.2 5536adba4dc4 The speech engine ends with the connection
+- 20261215-37 Fable-5.2 d238ffd0462e The Connect of the user switches the microphone on
+- 20261215-38 Fable-5.2 d238ffd0462e A rejoin and a reconnect of the SDK keep the last microphone choice of the user
+- 20261215-39 Fable-5.2 d238ffd0462e The session puts the content items in the order of seq
+- 20261215-40 Fable-5.2 d238ffd0462e A content item waits up to ITEM_ORDER_WAIT for the items before it, then the app accepts the gap
+- 20261215-41 Fable-5.2 d238ffd0462e The app drops a content item that comes after its gap was accepted
+- 20261215-42 Fable-5.2 d238ffd0462e When the service leaves the room, the link mutes the microphone at once
+- 20261215-43 Fable-5.2 d238ffd0462e The app waits SERVICE_RETURN_WAIT in the room for a service that left it, then logs in again
+- 20261215-44 Fable-5.2 d238ffd0462e The link switches the microphone track off before it publishes it
+- 20261215-45 Fable-5.2 d238ffd0462e The session switches the microphone track on only after Welcome
+- 20261215-46 Fable-5.2 d238ffd0462e A Hello with the error bad_request gets HELLO_TRIES tries, then a rejoin
+- 20261215-47 Fable-5.2 d238ffd0462e Only the error unsupported_protocol of a Hello gives the state Failed
+- 20261215-48 Fable-5.2 d238ffd0462e Each queue of the app has the maximum QUEUE_MAX
+- 20261215-49 Fable-5.2 d238ffd0462e The content channel removes a receiver whose queue is full, but not an essential receiver
+- 20261215-50 Fable-5.2 d238ffd0462e The receiver of the screen is an essential receiver of the content channel
+- 20261215-51 Fable-5.2 d238ffd0462e The Welcome and each content item and speech item carry a load number; the app drops an item whose load is not the load of the last Welcome
+- 20261215-52 Fable-5.2 d238ffd0462e The answer Welcome starts the content of a load, not the item with seq 1
+- 20261215-53 Fable-5.2 d238ffd0462e The session keeps the items of an unknown load only while a Hello has no answer
+- 20261215-54 Fable-5.2 d238ffd0462e A load without its item with seq 1 in LOAD_START_WAIT gives a new Hello
+- 20261215-55 Fable-5.2 d238ffd0462e After LOAD_TRIES loads in sequence without the item with seq 1, the app joins again
+- 20261215-56 Fable-5.2 d238ffd0462e The app sends Hello when the service joins the room of the app
+- 20261215-57 Fable-5.2 d238ffd0462e A leave of the service less than SERVICE_RETURN_WAIT after its join gives a Hello at once, and a new login only if the Hello fails
+- 20261215-58 Fable-5.2 d238ffd0462e A mute of the user applies at once in each state with a room
+- 20261215-59 Fable-5.2 d238ffd0462e The microphone track is muted in the state Reconnecting
+- 20261215-60 Fable-5.2 d238ffd0462e A sound item waits up to ITEM_ORDER_WAIT for the item sounds
+- 20261215-61 Fable-5.2 d238ffd0462e A receiver of the content channel gets the original JSON text of the service
+- 20261215-62 Fable-5.2 d238ffd0462e The time between two logins is elapsed time, not the date of the device
+- 20261215-63 Fable-5.2 d238ffd0462e The foreground service holds the wake lock also during the tries to join again
+- 20261215-64 Fable-5.2 d238ffd0462e The event disconnected is never dropped from the queue of the room events

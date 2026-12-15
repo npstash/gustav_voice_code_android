@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 /** The number of items of the current connection that a new receiver gets first. */
 const val CHANNEL_REPLAY_MAX: Int = 2000
 
-/** The `seq` of the first content item after a Hello. A receiver replaces its content at this item. */
+/** The `seq` of the first content item of a load. */
 const val FIRST_SEQ: Long = 1
 
 /** A receiver of the content of the views, e.g. the screen or a sender to another display. */
@@ -52,7 +52,7 @@ class ContentChannel(
         class Unregister(val entry: Entry) : Request
     }
 
-    private class Entry(val receiver: ContentReceiver, queueMax: Int) {
+    private class Entry(val receiver: ContentReceiver, val essential: Boolean, queueMax: Int) {
         val queue: Channel<ContentItem> = Channel(capacity = queueMax)
         var job: Job? = null
     }
@@ -60,6 +60,9 @@ class ContentChannel(
     private val requests: Channel<Request> = Channel(capacity = queueMax)
     private val entries: MutableList<Entry> = mutableListOf()
     private val replay: ArrayDeque<ContentItem> = ArrayDeque()
+
+    /** The load of the items in the replay. */
+    private var replayLoad: Int = 0
 
     init {
         scope.launch {
@@ -79,9 +82,12 @@ class ContentChannel(
         }
     }
 
-    /** Registers a receiver. It gets the items of the current connection first, then each new item. */
-    fun register(receiver: ContentReceiver): Registration {
-        val entry = Entry(receiver = receiver, queueMax = queueMax)
+    /**
+     * Registers a receiver. It gets the items of the current load first, then each new item.
+     * The channel never removes an essential receiver: the screen of the phone is one.
+     */
+    fun register(receiver: ContentReceiver, essential: Boolean = false): Registration {
+        val entry = Entry(receiver = receiver, essential = essential, queueMax = queueMax)
         requests.trySend(Request.Register(entry = entry))
         return object : Registration {
             override fun unregister() {
@@ -92,13 +98,13 @@ class ContentChannel(
 
     private fun publishNow(item: ContentItem) {
         if (item is ConnectionItem) {
-            if (item.connection != ConnectionState.Reconnecting && item.connection != ConnectionState.Connected) {
+            val keepsContent: Boolean =
+                item.connection == ConnectionState.Reconnecting || item.connection == ConnectionState.Connected
+            // The answer Welcome starts a load: the item Connected has a new load. The content before it is not valid.
+            if (!keepsContent || item.load != replayLoad) {
                 replay.clear()
             }
-        } else if (item.seq == FIRST_SEQ) {
-            // The first item after a Hello starts the content again. The replay starts at the item Connected before it.
-            val start: Int = replay.indexOfLast { it is ConnectionItem && it.connection == ConnectionState.Connected }
-            repeat(times = if (start < 0) replay.size else start) { replay.removeFirst() }
+            replayLoad = item.load
         }
         replay.addLast(item)
         while (replay.size > replayMax) {
@@ -107,8 +113,12 @@ class ContentChannel(
         // A receiver that does not take its items in time must not make the app keep them without a limit.
         val full: List<Entry> = entries.filter { it.queue.trySend(item).isFailure }
         for (entry in full) {
-            log.warning(message = "A receiver of the content channel is too slow and is removed: its queue is full")
-            remove(entry = entry)
+            if (entry.essential) {
+                log.warning(message = "The queue of an essential receiver of the content channel is full: an item is dropped")
+            } else {
+                log.warning(message = "A receiver of the content channel is too slow and is removed: its queue is full")
+                remove(entry = entry)
+            }
         }
     }
 
@@ -118,15 +128,20 @@ class ContentChannel(
         }
         entries += entry
         entry.job = scope.launch {
-            try {
-                for (item in entry.queue) {
+            for (item in entry.queue) {
+                try {
                     entry.receiver.receive(item = item)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (entry.essential) {
+                        log.warning(message = "An essential receiver of the content channel failed on an item: $error")
+                    } else {
+                        log.warning(message = "A receiver of the content channel failed and is removed: $error")
+                        requests.trySend(Request.Unregister(entry = entry))
+                        break
+                    }
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                log.warning(message = "A receiver of the content channel failed and is removed: $error")
-                requests.trySend(Request.Unregister(entry = entry))
             }
         }
     }

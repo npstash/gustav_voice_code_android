@@ -8,12 +8,17 @@ import kotlin.test.assertNull
 
 class RoomChangesTest {
     @Test
-    fun theServiceThatLeavesTheRoomEndsTheConnection() {
+    fun onlyTheServiceGivesAnEventWhenItLeavesAndJoinsTheRoom() {
         assertEquals(
-            expected = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "the service left the room")),
+            expected = LinkEvent.ServiceLeft,
             actual = linkEvent(change = RoomChange.ParticipantLeft(identity = "voice_code.bot")),
         )
-        // Another participant, e.g. a later display, does not end the connection.
+        assertEquals(
+            expected = LinkEvent.ServiceJoined,
+            actual = linkEvent(change = RoomChange.ParticipantJoined(identity = "voice_code.bot")),
+        )
+        assertNull(actual = linkEvent(change = RoomChange.ParticipantJoined(identity = "display")))
+        // Another participant, e.g. a later display, is not important for the connection.
         assertNull(actual = linkEvent(change = RoomChange.ParticipantLeft(identity = "display")))
         assertNull(actual = linkEvent(change = RoomChange.ParticipantLeft(identity = null)))
     }

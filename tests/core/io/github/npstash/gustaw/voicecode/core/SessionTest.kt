@@ -7,6 +7,7 @@ import io.github.npstash.gustaw.voicecode.core.model.ConnectionItem
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ContentItem
 import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
+import io.github.npstash.gustaw.voicecode.core.model.EntryItem
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
@@ -14,7 +15,6 @@ import io.github.npstash.gustaw.voicecode.core.ports.LoginOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustaw.voicecode.core.ports.RpcOutcome
-import io.github.npstash.gustaw.voicecode.core.ports.SERVICE_LEFT
 import io.github.npstash.gustaw.voicecode.core.session.CallResult
 import io.github.npstash.gustaw.voicecode.core.session.ConnectStart
 import io.github.npstash.gustaw.voicecode.core.session.SessionState
@@ -24,8 +24,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -190,8 +192,8 @@ class SessionTest {
         assertEquals(expected = 2, actual = setup.app.link.count(call = "call:voice_code.hello"))
         assertTrue(actual = setup.app.foreground.running)
 
-        // The start items of the new Hello have `seq` from 1 again.
-        setup.app.link.content(json = Examples.catalog(seq = 1))
+        // The start items of the new Hello have the new load and `seq` from 1 again.
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = 2))
         runCurrent()
         assertTrue(actual = "A new try follows: The join of the room failed: no answer" in setup.app.log.warnings)
         assertEquals(expected = 2, actual = setup.content.size)
@@ -200,12 +202,12 @@ class SessionTest {
     @Test
     fun aConnectionThatEndsAtOnceGivesOneLoginEachRejoinInterval() = runTest {
         val setup: Setup = connected()
-        // Each connect works and the connection ends at once, e.g. the service leaves the room each time.
+        // Each connect works and the connection ends at once, e.g. the server closes it each time.
         repeat(times = 4) {
-            setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = SERVICE_LEFT)))
+            setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
             runCurrent()
             assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
-            assertEquals(expected = "The connection ended: the service left the room", actual = setup.state.message)
+            assertEquals(expected = "The connection ended: SIGNAL_CLOSE", actual = setup.state.message)
             advanceTimeBy(delayTime = 4700.milliseconds)
             runCurrent()
             assertEquals(expected = it + 1, actual = setup.app.link.count(call = "login"))
@@ -264,8 +266,8 @@ class SessionTest {
             expected = listOf("start", "update:Connected", "update:Reconnecting", "update:Connected"),
             actual = setup.app.foreground.calls,
         )
-        // The start items of the second Hello have `seq` from 1 again and go to the channel.
-        setup.app.link.content(json = Examples.catalog(seq = 1))
+        // The start items of the second Hello have the new load and `seq` from 1 again. They go to the channel.
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = 2))
         runCurrent()
         assertEquals(expected = listOf(1L, 2L, 1L), actual = setup.content.map { it.seq })
         assertEquals(expected = emptyList(), actual = setup.app.log.warnings)
@@ -503,6 +505,7 @@ class SessionTest {
     @Test
     fun aRejoinKeepsTheMicrophoneSwitchOfTheUser() = runTest {
         val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
         setup.app.core.session.setMic(on = false)
         runCurrent()
         assertEquals(expected = listOf(false, true), actual = setup.app.link.muted)
@@ -597,5 +600,249 @@ class SessionTest {
             setup.receiver.items.map { it.toString() } + listOf(setup.state.toString())
         assertTrue(actual = lines.isNotEmpty())
         assertTrue(actual = lines.none { "example-password" in it || "example-token" in it })
+    }
+
+    @Test
+    fun anItemOfTheLoadBeforeIsDroppedAndDoesNotBreakTheNewLoad() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        setup.app.link.content(json = Examples.state(seq = 2))
+        setup.app.link.content(json = Examples.historyEnd(seq = 3, count = 0))
+        for (seq in 4..119) {
+            setup.app.link.content(json = Examples.entry(seq = seq, text = "old $seq"))
+        }
+        runCurrent()
+        setup.app.link.emit(event = LinkEvent.Reconnecting)
+        setup.app.link.emit(event = LinkEvent.Reconnected)
+        // The service sent this item before it got the new Hello: it has the load before.
+        setup.app.link.content(json = Examples.entry(seq = 120, text = "stale"))
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        setup.app.link.content(json = Examples.state(seq = 2, load = 2))
+        setup.app.link.content(json = Examples.historyEnd(seq = 3, count = 0, load = 2))
+        runCurrent()
+        advanceTimeBy(delayTime = 3.seconds)
+        runCurrent()
+        setup.app.link.content(json = Examples.entry(seq = 4, text = "new 4", load = 2))
+        setup.app.link.content(json = Examples.state(seq = 5, state = "Working", load = 2))
+        runCurrent()
+
+        val after: List<ContentItem> = setup.receiver.items.dropWhile { it !is ConnectionItem || it.load != 2 }
+        assertEquals(expected = listOf(0L, 1L, 2L, 3L, 4L, 5L), actual = after.map { it.seq })
+        assertTrue(actual = after.all { it.load == 2 })
+        assertEquals(expected = emptyList(), actual = setup.app.log.warnings)
+        assertEquals(expected = 1, actual = setup.app.log.debugs.size)
+        assertTrue(actual = setup.receiver.items.none { it is EntryItem && it.text == "stale" })
+    }
+
+    @Test
+    fun theItemsOfTheNewLoadThatComeBeforeTheWelcomeAreKept() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        // The service lost the Hello: it refuses a call. The answer to the new Hello needs 500 ms.
+        var refusals = 2
+        setup.app.link.rpcAnswer = { call ->
+            if (call.method == RpcMethod.Typed && refusals > 0) {
+                refusals -= 1
+                RpcOutcome.Error(code = 2002, message = "No Hello")
+            } else {
+                null
+            }
+        }
+        setup.app.link.helloTime = 500.milliseconds
+        // Two calls get the refusal at the same time: only one Hello goes out.
+        val first = async { setup.app.core.session.sendTyped(request = "r-1", text = "one") }
+        val second = async { setup.app.core.session.sendTyped(request = "r-2", text = "two") }
+        runCurrent()
+        // The start items of the new load come before the answer Welcome; an item of the old load comes too.
+        setup.app.link.content(json = Examples.state(seq = 2, load = 2))
+        setup.app.link.content(json = Examples.entry(seq = 2, text = "old load"))
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        setup.app.link.content(json = Examples.entry(seq = 9, text = "another load", load = 9))
+        runCurrent()
+        assertEquals(expected = listOf("old load"), actual = setup.content.filterIsInstance<EntryItem>().map { it.text })
+        advanceTimeBy(delayTime = 600.milliseconds)
+        runCurrent()
+
+        assertEquals(expected = CallResult.Done, actual = first.await())
+        assertEquals(expected = CallResult.Done, actual = second.await())
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "call:voice_code.hello"))
+        val after: List<ContentItem> = setup.receiver.items.dropWhile { it !is ConnectionItem || it.load != 2 }
+        assertEquals(expected = listOf(0L, 1L, 2L), actual = after.map { it.seq })
+        assertTrue(actual = setup.receiver.items.none { it is EntryItem && it.text == "another load" })
+        assertEquals(expected = 1, actual = setup.app.log.debugs.size)
+    }
+
+    @Test
+    fun aMuteAppliesAtOnceAndAnUnmuteWaitsForTheWelcome() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.helloTime = 500.milliseconds
+        setup.app.link.emit(event = LinkEvent.Reconnecting)
+        runCurrent()
+        // No audio goes out while the connection is not sure.
+        assertEquals(expected = listOf(false, true), actual = setup.app.link.muted)
+        setup.app.core.session.setMic(on = true)
+        setup.app.core.session.setMic(on = false)
+        runCurrent()
+        assertEquals(expected = listOf(false, true, true, true), actual = setup.app.link.muted)
+
+        // The SDK connected again: the track stays muted until the Welcome, and after it for a switch that is off.
+        setup.app.link.emit(event = LinkEvent.Reconnected)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
+        setup.app.core.session.setMic(on = true)
+        runCurrent()
+        assertEquals(expected = true, actual = setup.app.link.muted.last())
+        advanceTimeBy(delayTime = 600.milliseconds)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertEquals(expected = false, actual = setup.app.link.muted.last())
+        assertFalse(actual = false in setup.app.link.muted.drop(1).dropLast(1))
+    }
+
+    @Test
+    fun aChangeOfTheDateDoesNotChangeTheTimeBetweenTwoLogins() = runTest {
+        val setup: Setup = connected()
+        setup.app.clock.dateChange = 1.hours
+        setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
+        runCurrent()
+        advanceTimeBy(delayTime = 4700.milliseconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = setup.app.link.count(call = "login"))
+        advanceTimeBy(delayTime = 300.milliseconds)
+        runCurrent()
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
+    }
+
+    @Test
+    fun aFullQueueOfTheRoomEventsNeverLosesTheEndOfTheConnection() = runTest {
+        val setup: Setup = connected()
+        advanceTimeBy(delayTime = 10.seconds)
+        // The session did not run: the queue of the room events fills.
+        repeat(times = 5100) { number ->
+            setup.app.link.content(json = Examples.entry(seq = number + 1))
+        }
+        setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
+        runCurrent()
+        assertTrue(actual = setup.app.log.warnings.any { "queue of the room events is full" in it })
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
+    }
+
+    @Test
+    fun aLoadWithoutItsFirstItemGivesANewHelloThenARejoin() = runTest {
+        // The service lost the start items of an early Hello: the second load has them.
+        val lost: Setup = connected()
+        lost.app.link.content(json = Examples.state(seq = 2))
+        advanceTimeBy(delayTime = 4900.milliseconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = lost.app.link.count(call = "call:voice_code.hello"))
+        advanceTimeBy(delayTime = 200.milliseconds)
+        runCurrent()
+        assertEquals(expected = 2, actual = lost.app.link.count(call = "call:voice_code.hello"))
+        assertEquals(expected = ConnectionState.Connected, actual = lost.state.connection)
+        lost.app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        advanceTimeBy(delayTime = 60.seconds)
+        runCurrent()
+        assertEquals(expected = 2, actual = lost.app.link.count(call = "call:voice_code.hello"))
+        assertEquals(expected = 1, actual = lost.app.link.count(call = "login"))
+
+        // No load has a first item: after LOAD_TRIES (3) loads the app logs in again.
+        val never: Setup = connected()
+        advanceTimeBy(delayTime = 14900.milliseconds)
+        runCurrent()
+        assertEquals(expected = 3, actual = never.app.link.count(call = "call:voice_code.hello"))
+        assertEquals(expected = 1, actual = never.app.link.count(call = "login"))
+        advanceTimeBy(delayTime = 200.milliseconds)
+        runCurrent()
+        assertEquals(expected = 2, actual = never.app.link.count(call = "login"))
+        assertEquals(expected = 4, actual = never.app.link.count(call = "call:voice_code.hello"))
+    }
+
+    @Test
+    fun aServiceThatLeavesAndJoinsAgainGetsAHelloInTheSameRoom() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        setup.app.link.content(json = Examples.entry(seq = 2, text = "Before the restart"))
+        setup.app.link.emit(event = LinkEvent.ServiceLeft)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
+        assertEquals(expected = "The service left the room", actual = setup.state.message)
+        assertEquals(expected = true, actual = setup.app.link.muted.last())
+
+        // The service started again: its load numbers start again too.
+        setup.app.link.load = 0
+        advanceTimeBy(delayTime = 2.seconds)
+        setup.app.link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertEquals(expected = false, actual = setup.app.link.muted.last())
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "call:voice_code.hello"))
+        assertEquals(expected = emptyList(), actual = setup.app.core.conversation.state.value.entries)
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        advanceTimeBy(delayTime = 60.seconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = setup.app.link.count(call = "login"))
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "call:voice_code.hello"))
+    }
+
+    @Test
+    fun aJoinOfTheServiceBeforeItsLeaveKeepsTheRoomIfTheServiceAnswers() = runTest {
+        val there: Setup = connected()
+        there.app.link.content(json = Examples.entry(seq = 1, text = "Before the restart"))
+        runCurrent()
+        there.app.link.load = 0
+        there.app.link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        // The number of the load is the same as before: the views still start again.
+        assertEquals(expected = emptyList(), actual = there.app.core.conversation.state.value.entries)
+        there.app.link.emit(event = LinkEvent.ServiceLeft)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = there.state.connection)
+        assertEquals(expected = 3, actual = there.app.link.count(call = "call:voice_code.hello"))
+        there.app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        advanceTimeBy(delayTime = 60.seconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = there.app.link.count(call = "login"))
+
+        // The service is really gone: the Hello fails and the app logs in again.
+        val gone: Setup = connected()
+        gone.app.link.content(json = Examples.catalog(seq = 1))
+        gone.app.link.emit(event = LinkEvent.ServiceJoined)
+        advanceTimeBy(delayTime = 1.seconds)
+        runCurrent()
+        gone.app.link.rpcAnswer = { RpcOutcome.Error(code = 1502, message = "The service is not in the room") }
+        gone.app.link.emit(event = LinkEvent.ServiceLeft)
+        advanceTimeBy(delayTime = 4500.milliseconds)
+        runCurrent()
+        assertEquals(expected = 2, actual = gone.app.link.count(call = "login"))
+    }
+
+    @Test
+    fun aServiceThatDoesNotComeBackGivesANewLogin() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        advanceTimeBy(delayTime = 20.seconds)
+        setup.app.link.emit(event = LinkEvent.ServiceLeft)
+        advanceTimeBy(delayTime = 4900.milliseconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = setup.app.link.count(call = "login"))
+        assertEquals(expected = 0, actual = setup.app.link.count(call = "leave"))
+        advanceTimeBy(delayTime = 200.milliseconds)
+        runCurrent()
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+    }
+
+    @Test
+    fun aJoinOfTheServiceDuringAReconnectOfTheSdkWaitsForItsEnd() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.emit(event = LinkEvent.Reconnecting)
+        setup.app.link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = 1, actual = setup.app.link.count(call = "call:voice_code.hello"))
+        setup.app.link.emit(event = LinkEvent.Reconnected)
+        runCurrent()
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "call:voice_code.hello"))
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
     }
 }

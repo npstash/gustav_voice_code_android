@@ -184,4 +184,40 @@ class MicrophoneTest {
         advanceTimeBy(delayTime = 60.seconds)
         assertEquals(expected = listOf<LinkEvent>(LinkEvent.Reconnecting), actual = again.events)
     }
+
+    @Test
+    fun theEventConnectedEndsAFullReconnect() = runTest {
+        // The SDK can end a full reconnect with the event of a first connect.
+        val setup = Setup(scope = this)
+        setup.microphone.onConnected()
+        assertEquals(expected = emptyList(), actual = setup.events)
+        setup.microphone.onReconnecting()
+        setup.removePublication()
+        setup.microphone.onConnected()
+        setup.publishAgain()
+        assertEquals(expected = listOf(LinkEvent.Reconnecting, LinkEvent.Reconnected), actual = setup.events)
+        assertEquals(expected = true, actual = setup.room.publication?.muted)
+        advanceTimeBy(delayTime = 60.seconds)
+        assertEquals(expected = 2, actual = setup.events.size)
+        assertFalse(actual = setup.room.heard)
+    }
+
+    @Test
+    fun theTrackStaysOffAfterAReconnectUntilTheSessionSwitchesItOn() = runTest {
+        val setup = Setup(scope = this)
+        setup.microphone.setMuted(muted = false)
+        setup.room.heard = false
+        setup.microphone.onReconnecting()
+        // An unmute from before the reconnect comes late: the session does not know the reconnect yet.
+        setup.microphone.setMuted(muted = false)
+        setup.removePublication()
+        setup.microphone.onReconnected()
+        setup.publishAgain()
+        assertEquals(expected = listOf(LinkEvent.Reconnecting, LinkEvent.Reconnected), actual = setup.events)
+        assertFalse(actual = setup.room.enabled)
+        assertFalse(actual = setup.room.heard)
+        // The session unmutes after the answer Welcome.
+        setup.microphone.setMuted(muted = false)
+        assertTrue(actual = setup.room.heard)
+    }
 }

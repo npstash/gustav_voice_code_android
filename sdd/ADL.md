@@ -106,3 +106,22 @@
 - 20261215-73 Opus-5.5 8d62de878007 A Hello with the RPC error 1400 gets the same tries as one with the error bad_request
 - 20261215-74 Opus-5.5 8d62de878007 The view Conversation takes the microphone choice only from the session, not from the item state of the service
 - 20261215-75 Opus-5.5 8d62de878007 The wait for the return of the service does not end a reconnect of the SDK
+- 20261215-76 Fable-5.2 9de7ecaefca6 The app selects the audio device of the call from the real route of the system, not only from the connected devices
+- 20261215-77 Fable-5.2 9de7ecaefca6 The class of transport that selects the audio device has no Android type; the audio devices of transport only give it the events of Android
+- 20261215-78 Fable-5.2 9de7ecaefca6 The app changes the route only through the device switch of the SDK and sets no communication device itself
+- 20261215-79 Fable-5.2 9de7ecaefca6 A Bluetooth device whose voice link is closed while it stays connected gives the next device of the automatic order that is not a Bluetooth device
+- 20261215-80 Fable-5.2 9de7ecaefca6 The app tries to open a closed voice link again after 2 s, 5 s and 15 s, then each 30 s, while the device is the choice
+- 20261215-81 Fable-5.2 9de7ecaefca6 A voice link that is not in the real route 4 s after its selection counts as closed
+- 20261215-82 Fable-5.2 9de7ecaefca6 A selection of the user gives a try to open a closed voice link at once and starts the waits again
+- 20261215-83 Fable-5.2 9de7ecaefca6 A change of the devices of the system gives a try at once if the voice link is closed for 5 s or more
+- 20261215-84 Fable-5.2 9de7ecaefca6 During a phone call the app sends no device selection and makes no try; at its end it asks for the voice link at once
+- 20261215-85 Fable-5.2 9de7ecaefca6 The list of the audio devices gives the device in use from the real route and the Bluetooth device that waits for its voice link
+- 20261215-86 Fable-5.2 9de7ecaefca6 The app does not start the recording again after a change of the audio route
+- 20261215-87 Fable-5.2 9de7ecaefca6 During a full reconnect the link handles the event connected of the SDK as the event reconnected
+- 20261215-88 Fable-5.2 9de7ecaefca6 A full reconnect of the SDK with no event for SDK_RECONNECT_MAX gives a rejoin
+- 20261215-89 Fable-5.2 9de7ecaefca6 The state Connected shows no reason of the state before it, only the functions that are off without a permission
+- 20261215-90 Fable-5.2 9de7ecaefca6 A typed entry of the history with the text of a waiting typed command of the app takes the place of the entry of the app; of two such entries the newest one
+- 20261215-91 Fable-5.2 9de7ecaefca6 After a full reconnect the microphone track stays off until the session switches the microphone again
+- 20261215-92 Fable-5.2 9de7ecaefca6 With the microphone off during a connection, the state line shows the mark Microphone off in place of Listening, and the switch has the caution colour
+- 20261215-93 Nestor 9de7ecaefca6 An entry of the kind not_sent shows the title "Not sent: too short to be sure" and the text "Heard:" with each different text of the models one time in quotes, and no original text
+- 20261215-94 Fable-5.2 9de7ecaefca6 The app splits the text of a not_sent entry at " / " only if each part has a text and, with an original text, one part is the original text; else it shows the text whole

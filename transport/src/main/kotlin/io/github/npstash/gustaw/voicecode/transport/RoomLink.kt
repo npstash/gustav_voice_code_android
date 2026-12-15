@@ -212,6 +212,10 @@ internal class RoomLink(
             return
         }
         val change: RoomChange = when (event) {
+            is RoomEvent.Connected -> {
+                active.microphone?.onConnected()
+                return
+            }
             is RoomEvent.Reconnecting -> RoomChange.Reconnecting
             is RoomEvent.Reconnected -> RoomChange.Reconnected
             is RoomEvent.Disconnected -> RoomChange.Disconnected(reason = event.reason.name)

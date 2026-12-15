@@ -22,9 +22,10 @@ object Examples {
         history: Boolean = false,
         id: Int? = seq,
         load: Int = 1,
+        original: String? = null,
     ): String =
         """{"type": "entry", "seq": $seq, "time": "$TIME", "load": $load, "id": $id, "kind": "$kind", "text": ${quote(text)},
-            "original": null, "language": "en", "notice_kind": null, "agent": "claude", "history": $history}"""
+            "original": ${quote(original)}, "language": "en", "notice_kind": null, "agent": "claude", "history": $history}"""
 
     fun historyEnd(seq: Int, count: Int, load: Int = 1): String =
         """{"type": "history_end", "seq": $seq, "time": "$TIME", "load": $load, "count": $count}"""

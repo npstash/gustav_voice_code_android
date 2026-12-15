@@ -155,8 +155,9 @@ class FakeAudioDevices : AudioDevices {
     /** The selections of the logic: a device ID, or `automatic`. */
     val selections: MutableList<String> = mutableListOf()
 
-    fun set(devices: List<AudioDevice>, selectedId: String?) {
-        mutableList.value = AudioDeviceList(active = true, devices = devices, selectedId = selectedId)
+    fun set(devices: List<AudioDevice>, selectedId: String?, waitingId: String? = null) {
+        mutableList.value =
+            AudioDeviceList(active = true, devices = devices, selectedId = selectedId, waitingId = waitingId)
     }
 
     override fun select(deviceId: String) {

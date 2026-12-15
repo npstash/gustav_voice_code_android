@@ -6,6 +6,7 @@ import io.github.npstash.gustaw.voicecode.core.ITEM_ORDER_WAIT
 import io.github.npstash.gustaw.voicecode.core.LOAD_START_WAIT
 import io.github.npstash.gustaw.voicecode.core.LOAD_TRIES
 import io.github.npstash.gustaw.voicecode.core.QUEUE_MAX
+import io.github.npstash.gustaw.voicecode.core.SDK_RECONNECT_MAX
 import io.github.npstash.gustaw.voicecode.core.SERVICE_RETURN_WAIT
 import io.github.npstash.gustaw.voicecode.core.channel.ContentChannel
 import io.github.npstash.gustaw.voicecode.core.channel.FIRST_SEQ
@@ -134,6 +135,9 @@ class Session(
 
         /** The service left the room and did not come back. */
         data object ServiceReturn : Timeout
+
+        /** The SDK started a reconnect and gave no event after it. */
+        data object SdkReconnect : Timeout
     }
 
     private sealed interface HelloResult {
@@ -180,6 +184,10 @@ class Session(
     private val timeouts: Channel<Timeout> = Channel(capacity = QUEUE_MAX)
     private var loadWait: Job? = null
     private var returnWait: Job? = null
+    private var reconnectWait: Job? = null
+
+    /** The message of the state Connected: the functions that are off without a permission, or null. */
+    private var connectedNote: String? = null
 
     /** The number of loads in sequence whose first item did not come. */
     private var emptyLoads: Int = 0
@@ -294,7 +302,7 @@ class Session(
         }
         log.warning(message = "The service has no Hello of this connection: Hello again")
         when (val hello: HelloResult = hello(onlyIfLoadIs = load, connection = connection)) {
-            is HelloResult.Welcomed -> enterLoad(welcome = hello.welcome, message = mutableState.value.message)
+            is HelloResult.Welcomed -> enterLoad(welcome = hello.welcome)
             is HelloResult.Done -> Unit
             is HelloResult.Refused, is HelloResult.Failed -> return first
             is HelloResult.Ended -> Unit
@@ -432,8 +440,9 @@ class Session(
             Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, speechSide = config.speechSide, appVersion = appVersion))
         return when (val hello: HelloResult = hello()) {
             is HelloResult.Welcomed, is HelloResult.Done -> {
+                connectedNote = permissionNote(answer = answer)
                 if (hello is HelloResult.Welcomed) {
-                    enterLoad(welcome = hello.welcome, message = permissionNote(answer = answer))
+                    enterLoad(welcome = hello.welcome)
                 }
                 Attempt.Connected
             }
@@ -521,8 +530,9 @@ class Session(
 
     /**
      * Shows the new load to the receivers, then takes the items of this load that came before the answer Welcome.
+     * The state Connected shows no reason of the state before it.
      */
-    private suspend fun enterLoad(welcome: Welcome, message: String?) {
+    private suspend fun enterLoad(welcome: Welcome) {
         returnWait?.cancel()
         returnWait = null
         if (welcome.load == shownLoad && currentLoad != null) {
@@ -532,7 +542,7 @@ class Session(
             currentLoad = welcome.load
         }
         shownLoad = welcome.load
-        publishConnected(welcome = welcome, message = message)
+        publishConnected(welcome = welcome, message = connectedNote)
         waitForLoadStart()
         val sink: ((PlaybackReport) -> Unit)? = reportSink
         if (sink != null) {
@@ -633,6 +643,8 @@ class Session(
             loadWait = null
             returnWait?.cancel()
             returnWait = null
+            reconnectWait?.cancel()
+            reconnectWait = null
             reporter.cancel()
             gateWatch.cancel()
         }
@@ -645,9 +657,17 @@ class Session(
                 publish(state = mutableState.value.copy(connection = ConnectionState.Reconnecting, message = null))
                 // No audio goes out until the next Welcome.
                 applyMic()
+                // The SDK can stay in its reconnect with no event: the wait has an upper limit.
+                reconnectWait?.cancel()
+                reconnectWait = serving?.launch {
+                    clock.wait(duration = SDK_RECONNECT_MAX)
+                    timeouts.trySend(Timeout.SdkReconnect)
+                }
             }
             is LinkEvent.Reconnected -> {
                 sdkReconnecting = false
+                reconnectWait?.cancel()
+                reconnectWait = null
                 return helloAgain()
             }
             is LinkEvent.ServiceLeft -> return onServiceLeft()
@@ -674,7 +694,7 @@ class Session(
     private suspend fun helloAgain(): End? {
         return when (val hello: HelloResult = hello()) {
             is HelloResult.Welcomed -> {
-                enterLoad(welcome = hello.welcome, message = mutableState.value.message)
+                enterLoad(welcome = hello.welcome)
                 null
             }
             is HelloResult.Done -> null
@@ -711,6 +731,8 @@ class Session(
     }
 
     private suspend fun onTimeout(timeout: Timeout): End? = when (timeout) {
+        is Timeout.SdkReconnect ->
+            if (sdkReconnecting) End.Lost(reason = "the reconnect of the SDK did not end") else null
         // During a reconnect of the SDK, the Hello after it tells if the service is there.
         is Timeout.ServiceReturn ->
             if (currentLoad == null && !sdkReconnecting) End.Lost(reason = "the service left the room") else null

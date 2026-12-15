@@ -74,6 +74,17 @@ internal class Microphone(
         onPublicationChanged()
     }
 
+    /**
+     * The SDK gives its event for a first connect. It can end a full reconnect with this event: then the event
+     * counts as the event reconnected.
+     */
+    fun onConnected() {
+        if (reconnecting) {
+            log.info(message = "The SDK ended the full reconnect with the event connected")
+            onReconnected()
+        }
+    }
+
     /** The room got or lost a publication. */
     fun onPublicationChanged() {
         val publication: MicrophonePublication? = track.publication
@@ -98,9 +109,12 @@ internal class Microphone(
         stopWait()
     }
 
-    /** Switches the track itself in each case. The publication follows only while the SDK does not reconnect. */
+    /**
+     * Switches the track itself in each case. The publication follows only while the SDK does not reconnect.
+     * After a reconnect, the track stays off until the session switches the microphone again.
+     */
     private fun apply() {
-        val silent: Boolean = muted || reconnecting
+        val silent: Boolean = muted || reconnecting || reconnected
         if (silent) {
             track.enabled = false
         }

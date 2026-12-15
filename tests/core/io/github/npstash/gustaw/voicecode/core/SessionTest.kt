@@ -23,6 +23,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -997,5 +998,68 @@ class SessionTest {
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
         assertEquals(expected = 1, actual = setup.app.link.count(call = "login"))
+    }
+
+    @Test
+    fun aReconnectOfTheSdkWithoutItsEndGivesANewJoin() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        advanceTimeBy(delayTime = 20.seconds)
+        // The SDK starts a full reconnect, and gives no event after it.
+        setup.app.link.emit(event = LinkEvent.Reconnecting)
+        setup.app.link.emit(event = LinkEvent.ServiceLeft)
+        advanceTimeBy(delayTime = 89.seconds)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
+        assertEquals(expected = 0, actual = setup.app.link.count(call = "leave"))
+        assertEquals(expected = 1, actual = setup.app.link.count(call = "login"))
+        advanceTimeBy(delayTime = 2.seconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = setup.app.link.count(call = "leave"))
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "join"))
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertTrue(actual = setup.app.log.warnings.any { it.contains(other = "the reconnect of the SDK did not end") })
+
+        // A reconnect that ends in time starts no new join later.
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = setup.app.link.load))
+        setup.app.link.emit(event = LinkEvent.Reconnecting)
+        advanceTimeBy(delayTime = 60.seconds)
+        setup.app.link.emit(event = LinkEvent.Reconnected)
+        runCurrent()
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = setup.app.link.load))
+        advanceTimeBy(delayTime = 120.seconds)
+        runCurrent()
+        assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+    }
+
+    @Test
+    fun theStateConnectedShowsNoReasonOfTheStateBefore() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        setup.app.link.emit(event = LinkEvent.ServiceLeft)
+        runCurrent()
+        assertEquals(expected = "The service left the room", actual = setup.state.message)
+        advanceTimeBy(delayTime = 2.seconds)
+        setup.app.link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertNull(actual = setup.state.message)
+        assertNull(actual = setup.app.core.conversation.state.value.connectionMessage)
+
+        // The note about a refused permission is of the state Connected: it stays.
+        val noted = Setup(scope = this)
+        noted.app.permissions.answer = PermissionAnswer(recordAudio = true, notifications = true, bluetooth = false)
+        noted.app.core.session.connect()
+        runCurrent()
+        assertEquals(expected = "No permission for Bluetooth devices", actual = noted.state.message)
+        noted.app.link.content(json = Examples.catalog(seq = 1))
+        noted.app.link.emit(event = LinkEvent.ServiceLeft)
+        advanceTimeBy(delayTime = 2.seconds)
+        noted.app.link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = noted.state.connection)
+        assertEquals(expected = "No permission for Bluetooth devices", actual = noted.state.message)
     }
 }

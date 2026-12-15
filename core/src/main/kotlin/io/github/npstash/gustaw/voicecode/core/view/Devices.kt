@@ -10,11 +10,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** The mark of the selected Bluetooth device while it has no voice link. */
+const val WAITING_TEXT: String = "no voice link"
+
 data class DeviceView(
     val id: String,
     val name: String,
     val kind: AudioDeviceKind,
+    /** The call uses the device now. */
     val selected: Boolean,
+    /** The device is the choice, and it has no voice link: the app tries to open the link. */
+    val waiting: Boolean = false,
 )
 
 data class DevicesState(
@@ -68,7 +74,13 @@ class DevicesLogic(
         mutableState.value = DevicesState(
             available = list.active,
             devices = list.devices.map {
-                DeviceView(id = it.id, name = it.name, kind = it.kind, selected = it.id == list.selectedId)
+                DeviceView(
+                    id = it.id,
+                    name = it.name,
+                    kind = it.kind,
+                    selected = it.id == list.selectedId,
+                    waiting = it.id == list.waitingId,
+                )
             },
             selectedByUser = if (gone) null else chosen,
         )

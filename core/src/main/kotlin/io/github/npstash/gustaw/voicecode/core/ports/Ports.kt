@@ -18,16 +18,22 @@ data class AudioDevice(
     val kind: AudioDeviceKind,
 )
 
-/** The audio devices of the call. `active` is false while the audio mode for calls is off. */
+/**
+ * The audio devices of the call. `active` is false while the audio mode for calls is off.
+ * `selectedId` is the device that the call uses now. `waitingId` is the Bluetooth device of the choice while it
+ * has no voice link: the call then uses another device.
+ */
 data class AudioDeviceList(
     val active: Boolean,
     val devices: List<AudioDevice>,
     val selectedId: String?,
+    val waitingId: String? = null,
 )
 
 interface AudioDevices {
     val list: StateFlow<AudioDeviceList>
 
+    /** Selects the device. For a Bluetooth device without a voice link, a try to open the link starts at once. */
     fun select(deviceId: String)
 
     /** Selects the automatic order: Bluetooth, then a wired headset, then the speaker. */

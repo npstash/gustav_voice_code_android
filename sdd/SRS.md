@@ -90,7 +90,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The user selects an audio device in the view Devices (UI-03).
 - **Basic Flow:** The app shall use the selected device for the audio input and the audio output. The devices are the speaker of the phone, the earpiece, a wired headset and each connected Bluetooth device.
 - **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then a wired headset, then the speaker.
-- **Exception Flow:** The selected device disconnects → the app uses the automatic order and shows the new device.
+- **Exception Flow:**
+  - The selected device disconnects → the app uses the automatic order and shows the new device.
+  - A Bluetooth device stays connected and has no voice link, e.g. a headset that went to another host → the app shall use the next device of the automatic order, show the device that it uses and that the Bluetooth device has no voice link, and try to open the link again while it is connected and the device is the choice. It shall use the Bluetooth device again when the link is open.
+  - A phone call has the audio → the app shall make no try and send no selection until the end of the phone call.
 
 #### REQ-011 — Speech of the service
 
@@ -130,7 +133,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-017 — Conversation entries
 
-- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall show a spoken command that the service did not send with the mark "not sent". It shall keep the last CHAT_ENTRIES_MAX (500) entries.
+- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall show a spoken command that the service did not send (service REQ-161) with the title "Not sent: too short to be sure" and the text "Heard:" with each different text of the models one time, in quotes, with "or" between two texts. It shall show no original text for it. It shall keep the last CHAT_ENTRIES_MAX (500) entries.
 - **Alternative Flow:** The entries of the history come after a connect → the app replaces the entries of the view with them, then adds each new entry.
 
 #### REQ-018 — Typed command
@@ -194,7 +197,7 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
-- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The selected audio device.
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The audio device in use, and a Bluetooth device that has no voice link (REQ-010).
 - **Actions:**
   - Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184).
   - Disconnect → the connection ends (REQ-002).
@@ -218,9 +221,9 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-03 — Devices
 
 - **Purpose:** Select the audio device for the input and the output.
-- **Shows:** The available audio devices with their kinds, also Bluetooth devices, and the selected device (REQ-010).
-- **Actions:** Select a device → the audio uses it at once (REQ-010). Select Automatic → the automatic order.
-- **Feedback:** The selected device is marked. A device that disconnects is removed from the list.
+- **Shows:** The available audio devices with their kinds, also Bluetooth devices, the choice of the user and the device in use (REQ-010).
+- **Actions:** Select a device → the audio uses it at once (REQ-010). Select a Bluetooth device without a voice link → a try to open the link starts at once. Select Automatic → the automatic order.
+- **Feedback:** The device in use is marked "in use". A Bluetooth device of the choice without a voice link is marked "no voice link". A device that disconnects is removed from the list.
 - **Realization:** A screen of the app, opened from the view Conversation.
 
 ### UI-04 — Settings

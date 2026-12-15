@@ -1,8 +1,10 @@
 package io.github.npstash.gustaw.voicecode.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -70,7 +72,12 @@ class ScreensTest {
             ConversationEntry(id = 1, kind = EntryKind.Spoken, text = "What is the date today", time = "2026-12-14T20:15:30.123Z", history = true),
             ConversationEntry(id = 2, kind = EntryKind.Reply, text = "It is Monday, the fourteenth of December.", history = true),
             ConversationEntry(id = 3, kind = EntryKind.Notice, text = "The agent claude started"),
-            ConversationEntry(id = null, kind = EntryKind.NotSent, text = "mumble mumble"),
+            ConversationEntry(
+                id = null,
+                kind = EntryKind.NotSent,
+                text = "Heard: \"I'll get this.\" or \"Audio test.\"",
+                title = "Not sent: too short to be sure",
+            ),
             ConversationEntry(
                 id = 4,
                 kind = EntryKind.Typed,
@@ -157,9 +164,15 @@ class ScreensTest {
     @Test
     fun conversationDrawsItsStateAndSendsItsActions() {
         show(view = AppView.Conversation)
-        for (text in listOf("Connected", "Working", "Agent claude · working", "Reads the test files", "run the tests", "failed: busy", "not sent")) {
+        for (text in listOf("Connected", "Working", "Agent claude · working", "Reads the test files", "run the tests", "failed: busy")) {
             rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
         }
+        // An entry that was not sent shows its title and the texts, and no label of the kind.
+        rule.onNodeWithText(text = "Not sent: too short to be sure").assertIsDisplayed()
+        rule.onNodeWithText(text = "Heard: \"I'll get this.\" or \"Audio test.\"").assertIsDisplayed()
+        rule.onNodeWithText(text = "not sent").assertDoesNotExist()
+        rule.onNodeWithText(text = "Microphone on").assertIsDisplayed()
+        rule.onNodeWithText(text = "Microphone off").assertDoesNotExist()
         picture(name = "conversation")
         rule.onNodeWithText(text = "Disconnect").performClick()
         rule.onNodeWithText(text = "Speakerphone").performClick()
@@ -192,6 +205,55 @@ class ScreensTest {
         picture(name = "conversation_reconnecting")
         rule.onNodeWithText(text = "Disconnect").performClick()
         assertEquals(expected = listOf(ConversationAction.Disconnect.toString()), actual = actions)
+    }
+
+    @Test
+    fun conversationMarksTheMicrophoneThatIsOffAndTheDeviceWithoutAVoiceLink() {
+        show(
+            view = AppView.Conversation,
+            conversation = connected.copy(
+                micOn = false,
+                conversationState = ConversationPhase.Listening,
+                deviceWaiting = "Headphones (BT)",
+            ),
+        )
+        // The mark in the state line and the text of the switch. The state line does not say Listening.
+        rule.onAllNodesWithText(text = "Microphone off").assertCountEquals(expectedSize = 2)
+        rule.onNodeWithText(text = "Listening").assertDoesNotExist()
+        rule.onNodeWithText(text = "No voice link to Headphones (BT). The app tries again.").assertIsDisplayed()
+        rule.onNodeWithText(text = "Speakerphone").assertIsDisplayed()
+        picture(name = "conversation_microphone_off")
+        rule.onNodeWithText(text = "Agent claude", substring = true).assertIsDisplayed()
+        assertEquals(expected = emptyList(), actual = actions)
+    }
+
+    @Test
+    fun devicesMarkTheDeviceWithoutAVoiceLink() {
+        rule.setContent {
+            AppUi(
+                navigation = NavigationState(view = AppView.Devices),
+                conversation = connected,
+                commands = commands,
+                devices = devices.copy(
+                    devices = listOf(
+                        DeviceView(id = "s", name = "Speakerphone", kind = AudioDeviceKind.Speaker, selected = true),
+                        DeviceView(id = "b", name = "Car", kind = AudioDeviceKind.Bluetooth, selected = false, waiting = true),
+                    ),
+                ),
+                settings = settings,
+                onNavigation = { actions += it.toString() },
+                onConversation = { actions += it.toString() },
+                onCommands = { actions += it.toString() },
+                onDevices = { actions += it.toString() },
+                onSettings = { actions += it.toString() },
+            )
+        }
+        rule.onNodeWithText(text = "in use").assertIsDisplayed()
+        rule.onNodeWithText(text = "no voice link").assertIsDisplayed()
+        picture(name = "devices_no_voice_link")
+        // A selection of the device that waits goes out.
+        rule.onNodeWithText(text = "Car").performClick()
+        assertEquals(expected = listOf(DevicesAction.Select(deviceId = "b").toString()), actual = actions)
     }
 
     @Test

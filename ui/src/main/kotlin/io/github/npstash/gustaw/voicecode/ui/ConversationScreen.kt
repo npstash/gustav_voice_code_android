@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
@@ -51,6 +53,7 @@ import io.github.npstash.gustaw.voicecode.core.view.ConversationEntry
 import io.github.npstash.gustaw.voicecode.core.view.ConversationState
 import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
 import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
+import io.github.npstash.gustaw.voicecode.core.view.MICROPHONE_OFF_TEXT
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
 import java.time.Instant
@@ -105,7 +108,7 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                     },
                 )
             }
-            if (state.conversationState != null || state.agent != null) {
+            if (state.conversationState != null || state.agent != null || state.microphoneOff) {
                 ConversationLine(state = state)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -113,16 +116,26 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                     checked = state.micOn,
                     onCheckedChange = { on -> onAction(ConversationAction.SetMic(on = on)) },
                     enabled = !idle,
+                    colors = SwitchDefaults.colors(
+                        uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+                        uncheckedTrackColor = signalColors.caution,
+                        uncheckedBorderColor = signalColors.caution,
+                    ),
                 )
                 Spacer(modifier = Modifier.width(Spacing.s))
                 Text(
-                    text = if (state.micOn) "Microphone on" else "Microphone off",
+                    text = state.microphoneText,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (state.microphoneOff) FontWeight.Bold else null,
+                    color = if (state.microphoneOff) signalColors.caution else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = { onAction(ConversationAction.OpenDevices) }) {
                     Text(text = state.device ?: "Audio device", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            state.deviceNote?.let { note ->
+                Text(text = note, style = MaterialTheme.typography.bodyMedium, color = signalColors.caution)
             }
         }
     }
@@ -132,7 +145,17 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
 private fun ConversationLine(state: ConversationState) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            state.conversationState?.let { phase ->
+            if (state.microphoneOff) {
+                Text(
+                    text = MICROPHONE_OFF_TEXT,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .background(color = signalColors.caution, shape = MaterialTheme.shapes.small)
+                        .padding(horizontal = Spacing.s, vertical = Spacing.xs),
+                )
+            }
+            state.shownPhase?.let { phase ->
                 Text(
                     text = phaseLabel(phase),
                     style = MaterialTheme.typography.labelLarge,
@@ -215,7 +238,8 @@ private fun EntryRow(entry: ConversationEntry) {
                 .padding(horizontal = Spacing.m, vertical = Spacing.s),
         ) {
             Text(
-                text = listOfNotNull(entryLabel(entry.kind), clockTime(entry.time)).joinToString(separator = " · "),
+                text = listOfNotNull(entry.title ?: entryLabel(entry.kind), clockTime(entry.time))
+                    .joinToString(separator = " · "),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (entry.kind == EntryKind.NotSent) signalColors.caution else MaterialTheme.colorScheme.onSurfaceVariant,
             )

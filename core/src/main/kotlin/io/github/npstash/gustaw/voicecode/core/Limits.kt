@@ -23,3 +23,6 @@ const val HELLO_TRIES: Int = 3
 
 /** The wait between two tries of Hello. */
 val HELLO_RETRY_WAIT: Duration = 1.seconds
+
+/** The maximum time of a full reconnect of the SDK with no event after it, before the app joins again. */
+val SDK_RECONNECT_MAX: Duration = 90.seconds

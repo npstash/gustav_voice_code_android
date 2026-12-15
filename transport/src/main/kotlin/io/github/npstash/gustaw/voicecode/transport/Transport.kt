@@ -12,7 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 
 /** The implementations of the ports of `core` that use Android and the LiveKit SDK. */
 class Transport(context: Context, log: AppLog, scope: CoroutineScope) {
-    private val callAudio: CallAudio = CallAudio(context = context.applicationContext)
+    private val callAudio: CallAudio = CallAudio(context = context.applicationContext, log = log, scope = scope)
 
     val serviceLink: ServiceLink =
         RoomLink(context = context.applicationContext, audio = callAudio, log = log, scope = scope)

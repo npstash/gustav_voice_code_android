@@ -17,6 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private const val LOG_TAG: String = "VoiceCode"
 
@@ -50,6 +53,8 @@ class AppGraph(context: Context) {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val transport: Transport = Transport(context = context, log = log, scope = scope)
 
+    private val foreground: ServiceForegroundControl = ServiceForegroundControl(context = context, log = log)
+
     val permissions: AppPermissions = AppPermissions(context = context)
     val core: AppCore = AppCore(
         ports = CorePorts(
@@ -59,7 +64,7 @@ class AppGraph(context: Context) {
             soundPlayer = transport.soundPlayer,
             voiceGate = transport.voiceGate,
             configStore = transport.configStore,
-            foregroundControl = ServiceForegroundControl(context = context, log = log),
+            foregroundControl = foreground,
             permissions = permissions,
             clock = DeviceClock(),
             log = log,
@@ -69,6 +74,10 @@ class AppGraph(context: Context) {
     )
 
     init {
+        scope.launch {
+            core.conversation.state.map { it.deviceAction }.distinctUntilChanged()
+                .collect { label -> foreground.showDeviceAction(label = label) }
+        }
         val loaded: LoadedConfig = core.configuration.load()
         log.info(message = "Version ${BuildConfig.VERSION_NAME}. Configuration: ${loaded.config}")
         for (problem in loaded.problems) {

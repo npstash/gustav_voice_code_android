@@ -220,11 +220,14 @@ class ScreensTest {
         // The mark in the state line and the text of the switch. The state line does not say Listening.
         rule.onAllNodesWithText(text = "Microphone off").assertCountEquals(expectedSize = 2)
         rule.onNodeWithText(text = "Listening").assertDoesNotExist()
-        rule.onNodeWithText(text = "No voice link to Headphones (BT). The app tries again.").assertIsDisplayed()
+        rule.onNodeWithText(text = "No voice link to Headphones (BT).").assertIsDisplayed()
         rule.onNodeWithText(text = "Speakerphone").assertIsDisplayed()
         picture(name = "conversation_microphone_off")
         rule.onNodeWithText(text = "Agent claude", substring = true).assertIsDisplayed()
         assertEquals(expected = emptyList(), actual = actions)
+        // The action beside the line asks for the device.
+        rule.onNodeWithText(text = "Use Headphones (BT)").performClick()
+        assertEquals(expected = listOf(ConversationAction.UseDevice.toString()), actual = actions)
     }
 
     @Test

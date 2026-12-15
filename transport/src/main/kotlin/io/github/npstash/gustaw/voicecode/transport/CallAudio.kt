@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
@@ -15,6 +14,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDevice
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
+import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import io.livekit.android.audio.AudioSwitchHandler
 import java.util.concurrent.Executor
 import kotlin.time.TimeSource
@@ -26,8 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
  * The audio devices of the call. The device selection works only in the audio mode for calls:
  * the list is active while a room has the handler.
  *
- * This class only connects the events of the system to [CallRoute], which selects the device. Each event goes
- * to the main thread.
+ * This class only connects the events of the system to [CallRoute], which selects the device and finds a call
+ * of the system. Each event goes to the main thread.
  */
 internal class CallAudio(
     private val context: Context,
@@ -42,15 +42,20 @@ internal class CallAudio(
             time = TimeSource.Monotonic,
             select = { deviceId -> selectInSwitch(deviceId = deviceId) },
             publish = { list -> if (active === this) mutableList.value = list },
+            onCall = { call -> if (active === this) mutableGate.value = !call },
         )
         val onRoute: AudioManager.OnCommunicationDeviceChangedListener =
             AudioManager.OnCommunicationDeviceChangedListener { device -> route.onRoute(kind = kind(info = device)) }
         val onMode: AudioManager.OnModeChangedListener =
-            AudioManager.OnModeChangedListener { mode -> route.onPhoneCall(active = isPhoneCall(mode = mode)) }
-        val onSystemDevices: AudioDeviceCallback = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = route.onHint()
+            AudioManager.OnModeChangedListener { mode -> route.onModeCall(active = isPhoneCall(mode = mode)) }
 
-            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = route.onHint()
+        /** A loss of the focus for a time is a call of another app. A loss with no end is not: no event ends it. */
+        val onFocus: AudioManager.OnAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+            main.post {
+                if (active === this) {
+                    route.onFocusCall(active = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+                }
+            }
         }
         val onVoiceLink: BroadcastReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -77,7 +82,14 @@ internal class CallAudio(
     private val mainExecutor: Executor = Executor { task -> main.post(task) }
     private var active: Active? = null
 
+    private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
+
     override val list: StateFlow<AudioDeviceList> = mutableList
+
+    /** Closed while another call has the audio of the system. */
+    val gate: VoiceGate = object : VoiceGate {
+        override val open: StateFlow<Boolean> = mutableGate
+    }
 
     /** Makes the handler of a new room. The route of the room selects each device of the handler. */
     fun newHandler(): AudioSwitchHandler {
@@ -99,13 +111,13 @@ internal class CallAudio(
         }
         audioManager.addOnCommunicationDeviceChangedListener(mainExecutor, room.onRoute)
         audioManager.addOnModeChangedListener(mainExecutor, room.onMode)
-        audioManager.registerAudioDeviceCallback(room.onSystemDevices, main)
+        created.registerOnAudioFocusChangeListener(room.onFocus)
         context.registerReceiver(
             room.onVoiceLink,
             IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED),
             Context.RECEIVER_NOT_EXPORTED,
         )
-        room.route.onPhoneCall(active = isPhoneCall(mode = audioManager.mode))
+        room.route.onModeCall(active = isPhoneCall(mode = audioManager.mode))
         room.route.onRoute(kind = kind(info = audioManager.communicationDevice))
         return created
     }
@@ -116,10 +128,11 @@ internal class CallAudio(
         active = null
         audioManager.removeOnCommunicationDeviceChangedListener(room.onRoute)
         audioManager.removeOnModeChangedListener(room.onMode)
-        audioManager.unregisterAudioDeviceCallback(room.onSystemDevices)
+        room.handler.unregisterOnAudioFocusChangeListener(room.onFocus)
         context.unregisterReceiver(room.onVoiceLink)
         room.route.close()
         mutableList.value = inactive
+        mutableGate.value = true
     }
 
     override fun select(deviceId: String) {
@@ -128,6 +141,10 @@ internal class CallAudio(
 
     override fun selectAutomatic() {
         active?.route?.choose(deviceId = null)
+    }
+
+    override fun useWaiting() {
+        active?.route?.use()
     }
 
     private fun id(device: SwitchDevice): String = "${kind(device = device).name}:${device.name}"

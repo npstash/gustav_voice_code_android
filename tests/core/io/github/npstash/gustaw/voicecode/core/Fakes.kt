@@ -169,6 +169,10 @@ class FakeAudioDevices : AudioDevices {
         selections += "automatic"
     }
 
+    override fun useWaiting() {
+        selections += "use"
+    }
+
     companion object {
         val speaker: AudioDevice = AudioDevice(id = "speaker", name = "Speaker", kind = AudioDeviceKind.Speaker)
         val earpiece: AudioDevice = AudioDevice(id = "earpiece", name = "Earpiece", kind = AudioDeviceKind.Earpiece)

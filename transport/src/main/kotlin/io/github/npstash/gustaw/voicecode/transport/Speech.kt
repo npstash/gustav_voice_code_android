@@ -12,7 +12,6 @@ import io.github.npstash.gustaw.voicecode.core.ports.PlayResult
 import io.github.npstash.gustaw.voicecode.core.ports.SoundData
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
 import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
-import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
@@ -21,8 +20,6 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** The audio of the speech and of the sounds goes to the device of the call. */
@@ -212,9 +209,4 @@ internal class AndroidSoundPlayer(private val log: AppLog) : SoundPlayer {
     override fun stop() {
         playing?.pause()
     }
-}
-
-/** The gate is always open. It installs no processing of the microphone audio. */
-internal class AlwaysOpenGate : VoiceGate {
-    override val open: StateFlow<Boolean> = MutableStateFlow(true)
 }

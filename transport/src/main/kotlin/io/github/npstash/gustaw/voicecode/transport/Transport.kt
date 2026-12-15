@@ -19,6 +19,6 @@ class Transport(context: Context, log: AppLog, scope: CoroutineScope) {
     val audioDevices: AudioDevices = callAudio
     val speechEngine: SpeechEngine = AndroidSpeechEngine(context = context.applicationContext, log = log)
     val soundPlayer: SoundPlayer = AndroidSoundPlayer(log = log)
-    val voiceGate: VoiceGate = AlwaysOpenGate()
+    val voiceGate: VoiceGate = callAudio.gate
     val configStore: ConfigStore = configFiles(context = context.applicationContext)
 }

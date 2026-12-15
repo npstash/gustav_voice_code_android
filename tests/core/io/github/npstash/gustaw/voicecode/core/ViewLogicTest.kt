@@ -673,14 +673,16 @@ class ViewLogicTest {
         assertTrue(actual = devices.automatic)
         assertEquals(expected = "Speaker", actual = app.core.conversation.state.value.device)
         assertEquals(expected = "Car", actual = app.core.conversation.state.value.deviceWaiting)
-        assertEquals(
-            expected = "No voice link to Car. The app tries again.",
-            actual = app.core.conversation.state.value.deviceNote,
-        )
+        assertEquals(expected = "No voice link to Car.", actual = app.core.conversation.state.value.deviceNote)
+        assertEquals(expected = "Use Car", actual = app.core.conversation.state.value.deviceAction)
+        // The action of the view Conversation asks for the device and does not change the choice.
+        app.core.conversation.onAction(ConversationAction.UseDevice)
+        assertEquals(expected = listOf("use"), actual = app.audioDevices.selections)
+        assertTrue(actual = app.core.devices.state.value.automatic)
         // The user selects the device that waits: the selection goes out, also for the device of the choice.
         app.core.devices.onAction(DevicesAction.Select(deviceId = "bt"))
         app.core.devices.onAction(DevicesAction.Select(deviceId = "bt"))
-        assertEquals(expected = listOf("bt", "bt"), actual = app.audioDevices.selections)
+        assertEquals(expected = listOf("use", "bt", "bt"), actual = app.audioDevices.selections)
 
         // The link is open.
         app.audioDevices.set(devices = all, selectedId = "bt")
@@ -688,5 +690,6 @@ class ViewLogicTest {
         assertEquals(expected = listOf(false, false, false), actual = app.core.devices.state.value.devices.map { it.waiting })
         assertNull(actual = app.core.conversation.state.value.deviceWaiting)
         assertNull(actual = app.core.conversation.state.value.deviceNote)
+        assertNull(actual = app.core.conversation.state.value.deviceAction)
     }
 }

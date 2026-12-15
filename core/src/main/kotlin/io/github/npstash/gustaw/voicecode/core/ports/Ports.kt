@@ -36,6 +36,9 @@ interface AudioDevices {
     /** Selects the device. For a Bluetooth device without a voice link, a try to open the link starts at once. */
     fun select(deviceId: String)
 
+    /** Tries at once to open the voice link of the device that waits. The choice does not change. */
+    fun useWaiting()
+
     /** Selects the automatic order: Bluetooth, then a wired headset, then the speaker. */
     fun selectAutomatic()
 }

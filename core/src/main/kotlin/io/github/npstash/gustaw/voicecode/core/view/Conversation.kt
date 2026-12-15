@@ -111,9 +111,13 @@ data class ConversationState(
     val shownPhase: ConversationPhase?
         get() = if (microphoneOff && conversationState == ConversationPhase.Listening) null else conversationState
 
-    /** The line about the audio device that waits, or null. */
+    /** The line about the audio device that has no voice link, or null. */
     val deviceNote: String?
-        get() = deviceWaiting?.let { "No voice link to $it. The app tries again." }
+        get() = deviceWaiting?.let { "No voice link to $it." }
+
+    /** The label of the action that asks for this device, or null. */
+    val deviceAction: String?
+        get() = deviceWaiting?.let { "Use $it" }
 }
 
 sealed interface ConversationAction {
@@ -126,6 +130,9 @@ sealed interface ConversationAction {
     data class SendTyped(val text: String) : ConversationAction
 
     data object OpenDevices : ConversationAction
+
+    /** Asks for the Bluetooth device that has no voice link. */
+    data object UseDevice : ConversationAction
 }
 
 /** The logic of the view Conversation: turns the actions and the content items into states. */
@@ -134,7 +141,7 @@ class ConversationLogic(
     private val configuration: Configuration,
     private val navigation: NavigationLogic,
     private val settings: SettingsLogic,
-    devices: AudioDevices,
+    private val devices: AudioDevices,
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
@@ -164,6 +171,7 @@ class ConversationLogic(
             is ConversationAction.SetMic -> session.setMic(on = action.on)
             is ConversationAction.SendTyped -> sendTyped(text = action.text.trim())
             is ConversationAction.OpenDevices -> navigation.onAction(NavigationAction.Open(view = AppView.Devices))
+            is ConversationAction.UseDevice -> devices.useWaiting()
         }
     }
 

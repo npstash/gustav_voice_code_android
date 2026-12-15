@@ -16,14 +16,14 @@ import kotlinx.coroutines.launch
 /** The maximum wait for the voice link of a Bluetooth device after the app asked for it. */
 internal val LINK_OPEN_WAIT: Duration = 4.seconds
 
-/** The waits before the first tries to open a lost voice link again. */
-internal val LINK_RETRY_WAITS: List<Duration> = listOf(2.seconds, 5.seconds, 15.seconds)
+/**
+ * The maximum time between the end of a voice link and the start of a call, and between the end of a call and
+ * the end of a voice link, in which the call is the cause of the end of the link.
+ */
+internal val CALL_WINDOW: Duration = 3.seconds
 
-/** The wait before each later try. */
-internal val LINK_RETRY_INTERVAL: Duration = 30.seconds
-
-/** The minimum time without a voice link before a change of the devices of the system gives a try at once. */
-internal val LINK_HINT_GAP: Duration = 5.seconds
+/** The wait before each try to open the voice link again after a call. No try follows the last one. */
+internal val CALL_RESTORE_WAITS: List<Duration> = listOf(1.seconds, 3.seconds, 6.seconds)
 
 /** The automatic order of the devices. */
 private val AUTOMATIC_ORDER: List<AudioDeviceKind> =
@@ -32,10 +32,14 @@ private val AUTOMATIC_ORDER: List<AudioDeviceKind> =
 /**
  * Selects the audio device of the call from the connected devices, the choice of the user and the real route.
  *
- * A Bluetooth device can stay connected and lose its voice link, e.g. when a headset goes to another host.
- * The system then reports no removed device. This class sees it in the real route. It selects the next device of
- * the automatic order, and tries to open the link again: after each wait of [LINK_RETRY_WAITS], then at each
- * [LINK_RETRY_INTERVAL]. During a phone call it sends no selection and makes no try.
+ * A Bluetooth device can stay connected and lose its voice link, e.g. when the user moves a headset to another
+ * host. The system then reports no removed device. This class sees it in the real route. It selects the next
+ * device of the automatic order and leaves the Bluetooth device alone: it makes no try by itself. It uses the
+ * device again when the device connects again, when the system reports the link open, or when the user asks.
+ *
+ * A call is different: it takes the link, and the user did not move the device. After a call, this class opens
+ * the link of the device that was in use again, with the tries of [CALL_RESTORE_WAITS]. During a call it sends
+ * no selection.
  *
  * All functions run on one thread.
  */
@@ -45,13 +49,14 @@ internal class CallRoute(
     private val time: TimeSource,
     private val select: (deviceId: String) -> Unit,
     private val publish: (AudioDeviceList) -> Unit,
+    private val onCall: (active: Boolean) -> Unit,
 ) {
     private enum class Link {
         /** The app asked for the link, and the route does not show it yet. */
         Opening,
         Up,
 
-        /** The link is closed. The call uses another device. */
+        /** The link is closed. The call of the app uses another device. */
         Down,
     }
 
@@ -72,16 +77,29 @@ internal class CallRoute(
 
     /** The kind of the device that the system uses for the call now, or null if it is not known. */
     private var routeKind: AudioDeviceKind? = null
-    private var phoneCall: Boolean = false
+
+    /** Another call has the audio mode of the system, or it took the audio focus for a time. */
+    private var modeCall: Boolean = false
+    private var focusCall: Boolean = false
+    private val inCall: Boolean
+        get() = modeCall || focusCall
 
     /** The Bluetooth device that the call wants, or null if it wants another device. */
     private var linkDevice: String? = null
     private var link: Link = Link.Opening
-
-    /** The number of tries in sequence that did not open the link. */
-    private var tries: Int = 0
     private var timer: Job? = null
-    private var downSince: TimeMark? = null
+
+    /** The device whose link closed without a call, and the time of it: a call that starts then is the cause. */
+    private var closedDevice: String? = null
+    private var closedAt: TimeMark? = null
+    private var callEndedAt: TimeMark? = null
+
+    /** The device that the app uses again after the current call. */
+    private var restore: String? = null
+
+    /** The tries after a call run, and the number of tries that did not open the link. */
+    private var restoring: Boolean = false
+    private var restoreTries: Int = 0
 
     /** The device switch has these devices, and this one selected. */
     fun onDevices(devices: List<AudioDevice>, selectedId: String?) {
@@ -103,7 +121,7 @@ internal class CallRoute(
     fun onRoute(kind: AudioDeviceKind?) {
         routeKind = kind
         val device: String? = linkDevice
-        if (device != null && !phoneCall) {
+        if (device != null && !inCall) {
             if (kind == AudioDeviceKind.Bluetooth) {
                 if (link != Link.Up) {
                     log.info(message = "The voice link of the Bluetooth device is open")
@@ -111,7 +129,7 @@ internal class CallRoute(
                     command(deviceId = device)
                 }
             } else if (link == Link.Up) {
-                down(reason = "The voice link of the Bluetooth device closed while the device stays connected")
+                closed(device = device)
             }
         }
         show()
@@ -119,46 +137,42 @@ internal class CallRoute(
 
     /** The system reports that the voice link is closed, or that it did not open. */
     fun onLinkClosed() {
-        if (linkDevice == null || phoneCall || link == Link.Down) {
+        val device: String = linkDevice ?: return
+        if (inCall || link == Link.Down) {
             return
         }
-        down(
-            reason = if (link == Link.Up) {
-                "The voice link of the Bluetooth device closed while the device stays connected"
-            } else {
-                "The voice link of the Bluetooth device did not open"
-            },
-        )
+        if (link == Link.Up) {
+            closed(device = device)
+        } else {
+            down(reason = "The voice link of the Bluetooth device did not open")
+        }
         show()
     }
 
-    /** A phone call starts or ends. The phone call has the audio of the system: the app waits for its end. */
-    fun onPhoneCall(active: Boolean) {
-        if (active == phoneCall) {
-            return
-        }
-        phoneCall = active
-        stopTimer()
-        if (active) {
-            log.info(message = "A phone call has the audio: the device selection waits")
-        } else if (linkDevice != null) {
-            if (routeKind == AudioDeviceKind.Bluetooth) {
-                linkUp()
-            } else {
-                // The phone call can close the link at its end. The same selection again opens nothing: the
-                // selection goes to the next device first.
-                link = Link.Down
-                fallback()?.let { command(deviceId = it.id) }
-                open()
-            }
-        }
-        evaluate()
+    /** A phone call has the audio mode of the system, or it ends. */
+    fun onModeCall(active: Boolean) {
+        val before: Boolean = inCall
+        modeCall = active
+        onCallChange(before = before)
     }
 
-    /** The devices of the system changed. A device that lost its link can be back. */
-    fun onHint() {
-        val since: TimeMark = downSince ?: return
-        if (link == Link.Down && linkDevice != null && !phoneCall && since.elapsedNow() >= LINK_HINT_GAP) {
+    /** Another app took the audio focus for a time, e.g. for a call, or the focus is back. */
+    fun onFocusCall(active: Boolean) {
+        val before: Boolean = inCall
+        focusCall = active
+        onCallChange(before = before)
+    }
+
+    /** The user asks for the Bluetooth device that has no voice link. The choice does not change. */
+    fun use() {
+        val device: String = linkDevice ?: return
+        if (link != Link.Down) {
+            return
+        }
+        if (inCall) {
+            restore = device
+        } else {
+            restoring = false
             open()
             show()
         }
@@ -171,9 +185,8 @@ internal class CallRoute(
         }
         choice = deviceId
         val wanted: AudioDevice? = wanted()
-        if (wanted != null && wanted.id == linkDevice && link == Link.Down && !phoneCall) {
-            tries = 0
-            open()
+        if (wanted != null && wanted.id == linkDevice && link == Link.Down) {
+            use()
         }
         evaluate()
     }
@@ -184,6 +197,42 @@ internal class CallRoute(
         linkDevice = null
         devices = emptyList()
         pending.clear()
+        if (inCall) {
+            modeCall = false
+            focusCall = false
+            onCall(false)
+        }
+    }
+
+    private fun onCallChange(before: Boolean) {
+        if (inCall == before) {
+            return
+        }
+        stopTimer()
+        if (inCall) {
+            log.info(message = "A call has the audio: the app sends no audio and selects no device")
+            val recent: TimeMark? = closedAt
+            restore = when {
+                linkDevice != null && (link != Link.Down || restoring) -> linkDevice
+                recent != null && recent.elapsedNow() <= CALL_WINDOW -> closedDevice
+                else -> null
+            }
+            restoring = false
+            onCall(true)
+        } else {
+            log.info(message = "The call ended")
+            callEndedAt = time.markNow()
+            val device: String? = linkDevice
+            val wanted: Boolean = device != null && device == restore
+            restore = null
+            onCall(false)
+            if (wanted && routeKind == AudioDeviceKind.Bluetooth) {
+                linkUp()
+            } else if (wanted) {
+                startRestore()
+            }
+        }
+        evaluate()
     }
 
     private fun wanted(): AudioDevice? = devices.firstOrNull { it.id == choice }
@@ -199,21 +248,23 @@ internal class CallRoute(
         if (wanted == null || wanted.kind != AudioDeviceKind.Bluetooth) {
             stopTimer()
             linkDevice = null
-            tries = 0
+            restoring = false
             wanted?.let { command(deviceId = it.id) }
             show()
             return
         }
         if (linkDevice != wanted.id) {
+            // A Bluetooth device connected, or the user selected it: the app uses it.
             stopTimer()
             linkDevice = wanted.id
-            tries = 0
+            restoring = false
             if (routeKind == AudioDeviceKind.Bluetooth && current == wanted.id) {
                 link = Link.Up
-            } else if (!phoneCall) {
+            } else if (!inCall) {
                 open()
             } else {
-                link = Link.Opening
+                link = Link.Down
+                restore = wanted.id
             }
         }
         if (link == Link.Down) {
@@ -241,22 +292,49 @@ internal class CallRoute(
     private fun linkUp() {
         stopTimer()
         link = Link.Up
-        tries = 0
-        downSince = null
+        restoring = false
+        closedAt = null
     }
 
-    /** The link is closed: the call goes to the next device, and a new try follows after a wait. */
+    /** An open link closed while the device stays connected. A call that ended a moment before is the cause. */
+    private fun closed(device: String) {
+        val ended: TimeMark? = callEndedAt
+        if (ended != null && ended.elapsedNow() <= CALL_WINDOW) {
+            restoring = true
+            restoreTries = 0
+        } else {
+            closedDevice = device
+            closedAt = time.markNow()
+        }
+        down(reason = "The voice link of the Bluetooth device closed while the device stays connected")
+    }
+
+    /** After a call: the selection goes to the next device, then to the Bluetooth device after a wait. */
+    private fun startRestore() {
+        restoring = true
+        restoreTries = 0
+        down(reason = "The call closed the voice link of the Bluetooth device")
+    }
+
+    /**
+     * The link is closed: the call of the app goes to the next device. Only after a call a new try follows.
+     * The same selection again opens nothing: a try needs the selection of the next device before it.
+     */
     private fun down(reason: String) {
         stopTimer()
         link = Link.Down
-        downSince = time.markNow()
-        val wait: Duration = LINK_RETRY_WAITS.getOrElse(index = tries) { LINK_RETRY_INTERVAL }
-        log.warning(message = "$reason. A new try follows in ${wait.inWholeSeconds} s")
         fallback()?.let { command(deviceId = it.id) }
+        val wait: Duration? = if (restoring) CALL_RESTORE_WAITS.getOrNull(index = restoreTries) else null
+        if (wait == null) {
+            restoring = false
+            log.warning(message = "$reason. The app uses another device until the user asks for this one")
+            return
+        }
+        log.warning(message = "$reason. A try follows in ${wait.inWholeSeconds} s")
         timer = scope.launch {
             delay(duration = wait)
             timer = null
-            tries += 1
+            restoreTries += 1
             open()
             show()
         }
@@ -267,9 +345,9 @@ internal class CallRoute(
         timer = null
     }
 
-    /** Sends a selection to the device switch, if it does not have it. A phone call gets no selection. */
+    /** Sends a selection to the device switch, if it does not have it. During a call no selection goes out. */
     private fun command(deviceId: String) {
-        if (phoneCall || deviceId == current) {
+        if (inCall || deviceId == current) {
             return
         }
         pending.addLast(deviceId)
@@ -290,7 +368,7 @@ internal class CallRoute(
                     device != null -> fallback()?.id
                     else -> wanted()?.id
                 },
-                waitingId = if (up) null else device,
+                waitingId = if (link == Link.Down) device else null,
             ),
         )
     }

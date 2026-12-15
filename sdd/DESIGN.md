@@ -141,7 +141,7 @@ flowchart TD
         AUD["audio devices<br/><i>call mode, AudioSwitchHandler</i>"]
         SPE["speech engine<br/><i>Android TextToSpeech</i>"]
         SND["sound player"]
-        AOG["always open gate"]
+        AOG["call gate"]
         CFS["config files"]
     end
 
@@ -170,6 +170,8 @@ flowchart TD
     SPE -.->|implements| PORTS
     SND -.->|implements| PORTS
     AOG -.->|implements| GATE
+    ROOM -->|mutes the playback while closed| AOG
+    AUD -->|a call of the system| AOG
     CFS -.->|implements| PORTS
     FGS -.->|implements ForegroundControl| PORTS
     PER -.->|implements Permissions| PORTS
@@ -200,7 +202,7 @@ Module `core` (a Kotlin JVM module):
 | view logic | One logic for each view: Conversation, Commands, Devices, Settings. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
 | speech player | With the speech side `app`: plays the speech items of each output in order with the speech engine, and the sounds with the sound player. Gives the start and the end of each item to the session. The session sends each playback report through `ServiceLink` (REQ-013 to REQ-015). |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
-| voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The only implementation is "always open" (REQ-009). |
+| voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The implementation is the call gate: closed during a call of the system (REQ-009, REQ-010). |
 
 Module `transport` (an Android library module):
 
@@ -211,7 +213,7 @@ Module `transport` (an Android library module):
 | audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with `AudioSwitchHandler`. Implements `AudioDevices` (REQ-008, REQ-010). |
 | speech engine | The speech engine of Android (`TextToSpeech`). Speaks one part in its language, with the audio usage for voice communication. Implements `SpeechEngine` (REQ-013). |
 | sound player | Plays the WAV of a sound with `AudioTrack`, with the audio usage for voice communication. Implements `SoundPlayer` (REQ-015). |
-| always open gate | The implementation of `VoiceGate`: the gate is always open. It installs no processing of the microphone audio. |
+| call gate | The implementation of `VoiceGate`: the gate is closed during a call of the system, and open at each other time (section 5.1.5). It installs no processing of the microphone audio. |
 | config files | Reads the default values from the APK and the local file `config.json`. Writes the local file. Implements `ConfigStore`. The file `defaults.json` is in the assets of this module. |
 
 Module `theme`:
@@ -235,7 +237,7 @@ Module `app` (the Android application module):
 | --- | --- |
 | wiring | `AppGraph`: makes one object of each part for the process and gives the implementations of the ports to `AppCore`. The Gradle property `uiModule` selects the UI module: one dependency of the module. |
 | foreground service | `VoiceService`: a foreground service of the type `microphone`. It holds the session, the room link and the audio while the app is connected or reconnecting (REQ-006, QAS-004). It starts at Connect and ends at Disconnect or Replaced. |
-| notification | The notification of the foreground service: the state of the connection and the action Disconnect. |
+| notification | The notification of the foreground service: the state of the connection, the action Disconnect, and the action "Use" with the name of a Bluetooth device without a voice link (REQ-010). |
 | activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. |
 | permissions | `AppPermissions`: implements `Permissions`. The activity on the screen asks the user for the permissions that the app does not have. Without an activity, it gives only the present permissions. |
 
@@ -287,22 +289,25 @@ Module `app` (the Android application module):
 - The SDK can end a full reconnect with its event connected in place of the event reconnected. During a full reconnect, the link handles the event connected as the event reconnected.
 - After a full reconnect, the track stays off until the session switches the microphone again, also if an unmute from before the reconnect comes late.
 
-#### 5.1.5 The audio route and the voice link of a Bluetooth device
+#### 5.1.5 The audio route, the voice link of a Bluetooth device, and calls
 
-- A Bluetooth device has a profile and a voice link (SCO). The voice link can close while the profile stays connected, e.g. when a headset with two hosts goes to the other host. Android then removes no device: the device switch of the SDK still has the Bluetooth device selected, and nothing opens the link again. A new start of the recording does not open it either (seen on an S23 with Android 16).
-- The class `CallRoute` of `transport` holds the logic (REQ-010). It has no Android type. It gets: the devices and the selection of the device switch, the kind of the device that the system uses for the call, the end of a voice link, the start and the end of a phone call, a change of the devices of the system, and the choice of the user. It sends each selection to the device switch, which sets the communication device of Android. The app sets no communication device itself.
-- The audio devices of `transport` connect it to Android, on the main thread: the listener of the communication device and `getCommunicationDevice` give the real route; the broadcast of the SCO audio state gives the end of a link and a link that did not open; the listener of the audio mode gives a phone call (the modes ringtone, in call and call screening); the callback of the audio devices gives a change of the devices of the system.
+- A Bluetooth device has a profile and a voice link (SCO). The voice link can close while the profile stays connected, e.g. when the user moves a headset with two hosts to the other host. Android then removes no device: the device switch of the SDK still has the Bluetooth device selected, and nothing opens the link again. A new start of the recording does not open it either (seen on an S23 with Android 16).
+- The class `CallRoute` of `transport` holds the logic (REQ-010). It has no Android type. It gets: the devices and the selection of the device switch, the kind of the device that the system uses for the call, the end of a voice link, the start and the end of a call of the system, and the requests of the user. It sends each selection to the device switch, which sets the communication device of Android. The app sets no communication device itself.
+- The audio devices of `transport` connect it to Android, on the main thread: the listener of the communication device and `getCommunicationDevice` give the real route; the broadcast of the SCO audio state gives the end of a link and a link that did not open; the listener of the audio mode gives a phone call (the modes ringtone, in call and call screening); the listener of the audio focus of the device switch gives a call of another app (a loss of the focus for a time, until the focus is back).
 - The wanted device is the choice of the user, else the first device of the automatic order. For a wanted Bluetooth device, the link has one of three states: opening, up, down.
   - Opening: the app selected the device. The real route shows a Bluetooth device → up. The system reports the end of the link, or LINK_OPEN_WAIT (4 s) ends → down.
   - Up: the real route shows another device, or the system reports the end of the link → down.
-  - Down: the app selects the next device of the automatic order that is not a Bluetooth device, so that the user is not cut off. It selects the Bluetooth device again after each wait of LINK_RETRY_WAITS (2 s, 5 s, 15 s), then at each LINK_RETRY_INTERVAL (30 s): the selection of another device and then of the Bluetooth device makes Android ask for the link again. The real route shows a Bluetooth device by itself → up.
-- A selection of the user, of the device or of the automatic order, gives a try at once for a link that is down, and starts the waits again. A change of the devices of the system gives a try at once if the link is down for LINK_HINT_GAP (5 s) or more.
-- During a phone call, the app sends no selection and makes no try. At the end of the phone call, the link is up if the real route shows a Bluetooth device. If not, the app selects the next device and then the Bluetooth device at once.
-- The profile disconnects: the device switch removes the device, the wanted device changes, and the tries end.
+  - Down: the app selects the next device of the automatic order that is not a Bluetooth device, so that the user is not cut off. The list of the port gives the Bluetooth device as waiting. The app makes no try by itself: the user moved the device.
+- The app uses a Bluetooth device whose link is down again in four cases. The device connects again: the device switch removes it and adds it, thus it is a new wanted device. The real route shows a Bluetooth device. The user selects the device or the automatic order in the view Devices. The user selects the action "Use" (`useWaiting` of the port), which does not change the choice.
+- A try is the selection of the Bluetooth device after the selection of another device: this makes Android ask for the link. The same selection again does nothing in the device switch.
+- A call of the system is a phone call or a call of another app. During a call, the app sends no selection and starts no try, and the voice gate is closed.
+- The app restores a Bluetooth device after a call if one of these applies: its link was up or opening at the start of the call; its link closed without a call at most CALL_WINDOW (3 s) before the start; it connected during the call; the user asked for it during the call. At the end of the call, the link is up if the real route shows a Bluetooth device. If not, the app selects the next device, then tries after each wait of CALL_RESTORE_WAITS (1 s, 3 s, 6 s); each try waits LINK_OPEN_WAIT (4 s). After the last try the link stays down, as without a call. A link that closes at most CALL_WINDOW (3 s) after the end of a call gets the same tries.
+- A device that is gone at the end of the call is not the wanted device: the automatic order applies. The route of the call during the call (phone, headset, car) does not change this logic.
 - A car kit is a Bluetooth device with the hands-free profile: the same logic applies.
-- The list of the port `AudioDevices` gives the device in use from the real route, and the Bluetooth device that waits for its link.
+- The list of the port `AudioDevices` gives the device in use from the real route, and the Bluetooth device whose link is down.
 - The recording and the playback of the SDK use the audio source and the usage for voice communication. Android moves them with the communication device: the app does not start them again after a change of the route (source of the SDK 2.32.0; seen in the log of the S23 at the change from the speaker to the headset).
 - During a try, Android has no communication device until the link is open or the app selects the next device again: the audio can go to the earpiece for a maximum of LINK_OPEN_WAIT (4 s).
+- The call gate of `transport` is the implementation of `VoiceGate`. It is closed during a call of the system: the session mutes the track, and the microphone switch of the user does not change. The room link mutes the playback of the SDK while the gate is closed: the speech of the service does not play into the call. The speech engine and the sound player of the speech side `app` do not stop for a call.
 
 ## 6. Interfaces
 
@@ -366,10 +371,10 @@ Module `app` (the Android application module):
 | Port | Interface | Implemented by |
 | --- | --- | --- |
 | `ServiceLink` | Log in at an address with a timeout; join the room with a `LoginResult`, in the audio mode for calls, and publish the microphone, muted; leave; mute the microphone; call an RPC method with a JSON payload; events: reconnecting, reconnected, disconnected with a reason, a text stream item with its topic, the service left the room, the service joined the room, a track of the service | login client and room link of `transport` |
-| `AudioDevices` | The list of the audio devices with the device in use and the Bluetooth device that waits for its voice link, and its changes; if the audio mode for calls is on; select a device; select the automatic order (section 5.1.5) | audio devices of `transport` |
+| `AudioDevices` | The list of the audio devices with the device in use and the Bluetooth device that waits for its voice link, and its changes; if the audio mode for calls is on; select a device; select the automatic order; ask for the device that waits (section 5.1.5) | audio devices of `transport` |
 | `SpeechEngine` | If it can speak a language; speak one text in one language until the end; stop; end the engine | speech engine of `transport` |
 | `SoundPlayer` | Load the sounds of the connect; play one sound until the end; stop | sound player of `transport` |
-| `VoiceGate` | Open or closed for the audio of the microphone, and its changes | always open gate of `transport` |
+| `VoiceGate` | Open or closed for the audio of the microphone, and its changes | call gate of `transport` |
 | `ConfigStore` | Read the default values and the local values; write the local values | config files of `transport` |
 | `ForegroundControl` | Start the foreground service, with the answer if the system refused it; end it; update the notification | foreground service of `app` |
 | `Permissions` | Ask for the permissions that a connect needs, and give the answers | permissions of `app` |
@@ -400,7 +405,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `entries` | The conversation entries: ID, kind, text, title, original text, language, time, a mark for the history. An entry of the kind `not_sent` has the title "Not sent: too short to be sure", the text "Heard:" with the texts of the models, and no original text: the service joins the texts of its models with " / "; the app splits the text there if each part has a text and, with an original text, one part is the original text; else it shows the text whole (REQ-017). For a typed command of this connection its `request`, its delivery result (sending, waits, accepted or failed, with the reason; a result that the app does not know shows as waits) and a mark for an entry that the service did not send yet |
 | `historyLoading` | The entries of the history come and `history_end` did not come yet |
 | `device` | The name of the audio device in use |
-| `deviceWaiting`, `deviceNote` | The name of the Bluetooth device of the choice that has no voice link, or null; and the line of the view about it (REQ-010) |
+| `deviceWaiting`, `deviceNote`, `deviceAction` | The name of the Bluetooth device of the choice that has no voice link, or null; the line of the view about it, "No voice link to" with the name; and the label of its action, "Use" with the name (REQ-010) |
 | `canSend` | A typed command can go out now |
 
 | Action | Effect |
@@ -410,6 +415,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `SetMic(on)` | REQ-007 |
 | `SendTyped(text)` | REQ-018 |
 | `OpenDevices` | Opens the view Devices |
+| `UseDevice` | Asks for the Bluetooth device without a voice link (REQ-010). The notification sends the same action |
 
 **Commands (UI-02):**
 
@@ -829,8 +835,9 @@ Not verified with the service (debug build of 2026-12-15; the service was not de
 
 Not verified on a device (version 0.1.1):
 
-- The logic of section 5.1.5 on the target device: that the listener of the communication device and the broadcast of the SCO audio state report a closed voice link, that a new selection opens the link again, the route during a try, a phone call, a car kit, and a headset with two hosts during the tries. The logic follows the log of the S23 of 2026-12-15 and the source of the audio service of Android 14 (`AudioDeviceBroker`, `BtHelper`); the source of Android 15 and 16 was not read. The tests use a fake of these events.
-- The times LINK_OPEN_WAIT, LINK_RETRY_WAITS and LINK_RETRY_INTERVAL with a real headset.
+- The logic of section 5.1.5 on the target device, except the loss of the link and the connect of a headset, which the log of the version 0.1.1 shows: that a new selection opens a link again without a new connect of the device, the route during a try, a phone call and its end, a call of another app with the audio focus, a car kit, the closed voice gate and the muted playback during a call, and the action "Use" in the notification on the lock screen. The logic follows the log of the S23 of 2026-12-15 and the source of the audio service of Android 14 (`AudioDeviceBroker`, `BtHelper`); the source of Android 15 and 16 was not read. The tests use a fake of these events.
+- The times LINK_OPEN_WAIT, CALL_WINDOW and CALL_RESTORE_WAITS with a real headset and a real call.
+- If Android gives the app the audio of the microphone during a call. The app does not use it: the voice gate is closed.
 
 ## 12. Default values
 
@@ -848,6 +855,5 @@ The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md
 | MICROPHONE_RETURN_WAIT | 5 | s | — | Maximum wait in a connected room for the publication of the microphone |
 | SDK_RECONNECT_MAX | 90 | s | — | Maximum time of a full reconnect of the SDK with no event after it, before the app joins again |
 | LINK_OPEN_WAIT | 4 | s | — | Maximum wait for the voice link of a Bluetooth device after its selection |
-| LINK_RETRY_WAITS | 2, 5, 15 | s | — | Waits before the first three tries to open a voice link again |
-| LINK_RETRY_INTERVAL | 30 | s | — | Wait before each later try to open a voice link again |
-| LINK_HINT_GAP | 5 | s | — | Minimum time without a voice link before a change of the devices of the system gives a try at once |
+| CALL_WINDOW | 3 | s | — | Maximum time between the end of a voice link and the start of a call, and between the end of a call and the end of a voice link, in which the call is the cause |
+| CALL_RESTORE_WAITS | 1, 3, 6 | s | — | Wait before each try to open the voice link again after a call; no try follows the last one |

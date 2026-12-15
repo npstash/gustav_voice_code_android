@@ -135,7 +135,20 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                 }
             }
             state.deviceNote?.let { note ->
-                Text(text = note, style = MaterialTheme.typography.bodyMedium, color = signalColors.caution)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = signalColors.caution,
+                        modifier = Modifier.weight(1f),
+                    )
+                    state.deviceAction?.let { label ->
+                        Spacer(modifier = Modifier.width(Spacing.s))
+                        Button(onClick = { onAction(ConversationAction.UseDevice) }) {
+                            Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }

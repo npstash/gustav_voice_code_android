@@ -125,3 +125,18 @@
 - 20261215-92 Fable-5.2 9de7ecaefca6 With the microphone off during a connection, the state line shows the mark Microphone off in place of Listening, and the switch has the caution colour
 - 20261215-93 Nestor 9de7ecaefca6 An entry of the kind not_sent shows the title "Not sent: too short to be sure" and the text "Heard:" with each different text of the models one time in quotes, and no original text
 - 20261215-94 Fable-5.2 9de7ecaefca6 The app splits the text of a not_sent entry at " / " only if each part has a text and, with an original text, one part is the original text; else it shows the text whole
+- 20261215-95 Nestor 948466dd6341 A Bluetooth device whose voice link closes without a call is left alone: the app makes no try by itself; this replaces 20261215-80 and 20261215-83
+- 20261215-96 Nestor 948466dd6341 The app uses such a device again when it connects again, when Android reports the link open, when the user selects it or the automatic order, or with the action Use
+- 20261215-97 Nestor 948466dd6341 The action Use with the name of the device is in the view Conversation beside the line about the missing voice link, and in the notification of the foreground service
+- 20261215-98 Nestor 948466dd6341 After a call the app uses the Bluetooth device again by itself if it was in use at the start of the call or the call closed its link, with a limited number of tries; this replaces the try of 20261215-84
+- 20261215-99 Nestor 948466dd6341 A call is a phone call or a call of another app that takes the audio mode or the audio focus
+- 20261215-100 Nestor 948466dd6341 During a call the app sends no audio of the microphone to the service and plays no speech into the call; the microphone switch of the user does not change
+- 20261215-101 Nestor 948466dd6341 The line about a missing voice link is "No voice link to" with the name of the device
+- 20261215-102 Fable-5.2 948466dd6341 The tries after a call come 1 s after its end, then 3 s and 6 s after a try that did not open the link; no try follows the third one
+- 20261215-103 Fable-5.2 948466dd6341 A link that closes at most 3 s before the start of a call or at most 3 s after its end counts as closed by the call
+- 20261215-104 Fable-5.2 948466dd6341 A loss of the audio focus for a time is a call of another app; a loss with no end is not a call
+- 20261215-105 Fable-5.2 948466dd6341 The voice gate is closed during a call; the call gate of transport replaces the always open gate
+- 20261215-106 Fable-5.2 948466dd6341 The room link mutes the playback of the SDK while the voice gate is closed
+- 20261215-107 Fable-5.2 948466dd6341 A Bluetooth device that connects during a call, or that the user asks for during a call, is used after the call
+- 20261215-108 Fable-5.2 948466dd6341 The action Use does not change the choice of the user
+- 20261215-109 Fable-5.2 948466dd6341 The list of the audio devices gives a Bluetooth device as waiting only while its link is down, not while the link opens

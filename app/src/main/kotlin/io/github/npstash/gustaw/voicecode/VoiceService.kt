@@ -21,7 +21,9 @@ private const val NOTIFICATION_ID: Int = 1
 private const val ACTION_SHOW: String = "io.github.npstash.gustaw.voicecode.SHOW"
 private const val ACTION_END: String = "io.github.npstash.gustaw.voicecode.END"
 private const val ACTION_DISCONNECT: String = "io.github.npstash.gustaw.voicecode.DISCONNECT"
+private const val ACTION_USE_DEVICE: String = "io.github.npstash.gustaw.voicecode.USE_DEVICE"
 private const val EXTRA_STATE: String = "state"
+private const val EXTRA_DEVICE_ACTION: String = "device_action"
 private const val WAKE_LOCK_TAG: String = "voicecode:connection"
 
 private fun stateText(context: Context, state: ConnectionState): String = context.getString(
@@ -33,7 +35,8 @@ private fun stateText(context: Context, state: ConnectionState): String = contex
     },
 )
 
-private fun notification(context: Context, state: ConnectionState): Notification {
+/** The notification of the connection. `deviceAction` is the label of the action for a device without a voice link. */
+private fun notification(context: Context, state: ConnectionState, deviceAction: String?): Notification {
     val manager: NotificationManager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
         NotificationChannel(CHANNEL_ID, context.getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW),
@@ -50,7 +53,7 @@ private fun notification(context: Context, state: ConnectionState): Notification
         Intent(context, VoiceService::class.java).setAction(ACTION_DISCONNECT),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    return Notification.Builder(context, CHANNEL_ID)
+    val builder: Notification.Builder = Notification.Builder(context, CHANNEL_ID)
         .setContentTitle(context.getString(R.string.app_name))
         .setContentText(stateText(context = context, state = state))
         .setSmallIcon(R.drawable.ic_notification)
@@ -59,7 +62,16 @@ private fun notification(context: Context, state: ConnectionState): Notification
         .addAction(
             Notification.Action.Builder(null, context.getString(R.string.notification_disconnect), disconnect).build(),
         )
-        .build()
+    if (deviceAction != null) {
+        val use: PendingIntent = PendingIntent.getService(
+            context,
+            2,
+            Intent(context, VoiceService::class.java).setAction(ACTION_USE_DEVICE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        builder.addAction(Notification.Action.Builder(null, deviceAction, use).build())
+    }
+    return builder.build()
 }
 
 /**
@@ -72,14 +84,19 @@ class VoiceService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // An action of the notification has no state: the notification keeps the state of the session.
         val state: ConnectionState =
             intent?.getStringExtra(EXTRA_STATE)?.let { name -> ConnectionState.entries.firstOrNull { it.name == name } }
-                ?: ConnectionState.Connecting
+                ?: graph().core.session.state.value.connection
         // Each start of a foreground service must show its notification, also a start that ends the service.
         try {
             startForeground(
                 NOTIFICATION_ID,
-                notification(context = this, state = state),
+                notification(
+                    context = this,
+                    state = state,
+                    deviceAction = graph().core.conversation.state.value.deviceAction,
+                ),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
             )
         } catch (error: IllegalStateException) {
@@ -95,6 +112,7 @@ class VoiceService : Service() {
                 stopSelf()
             }
             ACTION_DISCONNECT -> graph().core.conversation.onAction(ConversationAction.Disconnect)
+            ACTION_USE_DEVICE -> graph().core.conversation.onAction(ConversationAction.UseDevice)
             else -> holdWakeLock()
         }
         return START_NOT_STICKY
@@ -128,6 +146,14 @@ class VoiceService : Service() {
 /** Starts and ends the foreground service, and updates its notification. */
 class ServiceForegroundControl(private val context: Context, private val log: AppLog) : ForegroundControl {
     private var started: Boolean = false
+    private var shown: ConnectionState = ConnectionState.Connecting
+    private var deviceAction: String? = null
+
+    /** Shows or removes the action for a device without a voice link in the notification. */
+    fun showDeviceAction(label: String?) {
+        deviceAction = label
+        update(state = shown)
+    }
 
     override fun start(state: ConnectionState): Boolean {
         started = false
@@ -144,9 +170,12 @@ class ServiceForegroundControl(private val context: Context, private val log: Ap
     }
 
     override fun update(state: ConnectionState) {
+        shown = state
         if (started) {
-            context.getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, notification(context = context, state = state))
+            context.getSystemService(NotificationManager::class.java).notify(
+                NOTIFICATION_ID,
+                notification(context = context, state = state, deviceAction = deviceAction),
+            )
         }
     }
 

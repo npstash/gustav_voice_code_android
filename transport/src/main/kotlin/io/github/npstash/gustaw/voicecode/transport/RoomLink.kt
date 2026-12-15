@@ -134,6 +134,8 @@ internal class RoomLink(
                 }
             },
             scope.launch { room.events.collect { event -> onRoomEvent(room = room, event = event) } },
+            // During a call of the system, the speech of the service does not play into the call.
+            scope.launch { audio.gate.open.collect { open -> room.setSpeakerMute(!open) } },
         )
         val active = Joined(room = room, jobs = jobs, texts = texts)
         joined = active

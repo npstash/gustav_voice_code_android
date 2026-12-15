@@ -68,7 +68,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-006 — Background operation
 
 - **Pre-condition:** The app is connected or reconnecting.
-- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the action Disconnect.
+- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the action Disconnect. It shows the action "Use" with the name of a Bluetooth device without a voice link (REQ-010).
 
 ## 2. Audio
 
@@ -92,8 +92,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then a wired headset, then the speaker.
 - **Exception Flow:**
   - The selected device disconnects → the app uses the automatic order and shows the new device.
-  - A Bluetooth device stays connected and has no voice link, e.g. a headset that went to another host → the app shall use the next device of the automatic order, show the device that it uses and that the Bluetooth device has no voice link, and try to open the link again while it is connected and the device is the choice. It shall use the Bluetooth device again when the link is open.
-  - A phone call has the audio → the app shall make no try and send no selection until the end of the phone call.
+  - A Bluetooth device stays connected and loses its voice link while no call is active, e.g. the user moved a headset to another host → the app shall use the next device of the automatic order and show the device that it uses, the line "No voice link to" with the name of the Bluetooth device, and the action "Use" with this name. It shall make no try to open the link by itself.
+  - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; the user selects the device or Automatic in the view Devices; or the user selects the action "Use" in the view Conversation or in the notification (REQ-006).
+  - A call has the audio of the phone: a phone call, or a call of another app that takes the audio mode or the audio focus → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The microphone switch of the user does not change.
+  - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a limited number of tries (CALL_RESTORE_WAITS, section 12 of [DESIGN.md](DESIGN.md#12-default-values)). The device is gone → the app uses the automatic order.
 
 #### REQ-011 — Speech of the service
 
@@ -204,6 +206,7 @@ The views follow the principles of the user interface of the SRS of the project 
   - Microphone switch → mute or unmute (REQ-007; service REQ-175).
   - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
   - Audio device → opens the view Devices (UI-03).
+  - Use, with the name of a Bluetooth device without a voice link → a try to open the link at once (REQ-010).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of each typed command. An error tells its reason in one short sentence.
 - **Realization:** The first screen of the app.
 
@@ -222,7 +225,7 @@ The views follow the principles of the user interface of the SRS of the project 
 
 - **Purpose:** Select the audio device for the input and the output.
 - **Shows:** The available audio devices with their kinds, also Bluetooth devices, the choice of the user and the device in use (REQ-010).
-- **Actions:** Select a device → the audio uses it at once (REQ-010). Select a Bluetooth device without a voice link → a try to open the link starts at once. Select Automatic → the automatic order.
+- **Actions:** Select a device → the audio uses it at once (REQ-010). Select a Bluetooth device without a voice link, or Automatic with such a device → a try to open the link starts at once. Select Automatic → the automatic order.
 - **Feedback:** The device in use is marked "in use". A Bluetooth device of the choice without a voice link is marked "no voice link". A device that disconnects is removed from the list.
 - **Realization:** A screen of the app, opened from the view Conversation.
 

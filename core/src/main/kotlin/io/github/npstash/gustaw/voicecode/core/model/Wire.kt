@@ -21,6 +21,9 @@ sealed interface Parsed<out T> {
 /** What the app knows of a speech item that it cannot play. */
 data class BrokenSpeech(val load: Int, val output: String, val index: Int, val last: Boolean)
 
+/** The place of a content item in the order of its load. */
+data class ContentPlace(val load: Int, val seq: Long)
+
 /** Reads and writes the messages of the service as JSON. */
 object Wire {
     private val contentTypes: Set<String> =
@@ -44,6 +47,23 @@ object Wire {
         return parsed
     }
 
+    /** The place of a content item that the app cannot use, or null if the text does not have it. */
+    fun contentPlace(text: String): ContentPlace? {
+        val element: JsonObject = jsonObject(text = text) ?: return null
+        val load: Int = number(element = element, key = "load")?.toIntOrNull() ?: return null
+        val seq: Long = number(element = element, key = "seq")?.toLongOrNull() ?: return null
+        return ContentPlace(load = load, seq = seq)
+    }
+
+    private fun jsonObject(text: String): JsonObject? = try {
+        json.parseToJsonElement(text) as? JsonObject
+    } catch (_: SerializationException) {
+        null
+    }
+
+    private fun number(element: JsonObject, key: String): String? =
+        (element[key] as? JsonPrimitive)?.takeIf { !it.isString }?.content
+
     private fun keepSource(item: ContentItem, text: String) {
         when (item) {
             is StateItem -> item.source = text
@@ -64,15 +84,11 @@ object Wire {
      * The app reports such an item as failed, so that the service does not wait for it.
      */
     fun brokenSpeech(text: String): BrokenSpeech? {
-        val element: JsonObject = try {
-            json.parseToJsonElement(text) as? JsonObject
-        } catch (_: SerializationException) {
-            null
-        } ?: return null
+        val element: JsonObject = jsonObject(text = text) ?: return null
         val type: JsonPrimitive? = element["type"] as? JsonPrimitive
         val output: JsonPrimitive? = element["output"] as? JsonPrimitive
-        val index: Int? = (element["index"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
-        val load: Int? = (element["load"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
+        val index: Int? = number(element = element, key = "index")?.toIntOrNull()
+        val load: Int? = number(element = element, key = "load")?.toIntOrNull()
         if (type?.content != "speech" || output == null || !output.isString || index == null || load == null) {
             return null
         }

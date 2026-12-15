@@ -194,7 +194,7 @@ Module `core` (a Kotlin JVM module):
 | Part | Responsibility |
 | --- | --- |
 | ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `SpeechEngine`, `SoundPlayer`, `VoiceGate`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
-| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello with SPEECH_SIDE (`service`), start items (flow 7.1, REQ-003, REQ-012). The rejoin every REJOIN_INTERVAL (5 s) (REQ-004). The calls of the room protocol: Hello, typed command, command run, playback report. Puts the content items in the order of `seq` (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track when the microphone switch is off or the voice gate is closed. |
+| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello with SPEECH_SIDE (`service`), start items (flow 7.1, REQ-003, REQ-012). The rejoin every REJOIN_INTERVAL (5 s) (REQ-004). The calls of the room protocol: Hello, typed command, command run, playback report. Puts the content items in the order of `seq` (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track when the microphone switch is off or the voice gate is closed. It is the only owner of the microphone choice of the user. |
 | model | The content items and the speech items as Kotlin types. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
 | content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
 | view logic | One logic for each view: Conversation, Commands, Devices, Settings. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
@@ -207,7 +207,7 @@ Module `transport` (an Android library module):
 | Part | Responsibility |
 | --- | --- |
 | login client | `POST /v1/login` at SERVICE_URL (empty) with HTTPS, with LOGIN_TIMEOUT (10 s). Part of `ServiceLink`. |
-| room link | The `Room` of the LiveKit SDK. Joins with the token, only at a `wss://` address. Switches the track `microphone` off, then publishes it, and shows the mute at the publication: no audio leaves the phone before the session switches it on after `Welcome`. Mutes and unmutes the publication with the name `microphone`; it publishes no second track. When the service leaves the room, it mutes the track at once and gives the event service left. When the service joins the room, it gives the event service joined. Subscribes the track `speech`. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handlers of the topics `voice_code.content` and `voice_code.speech`. It accepts a text stream only from LIVEKIT_IDENTITY (`voice_code.bot`), and gives the streams in the order in which the SDK gave them. The SDK 2.32.0 does not keep the order of the text streams of a topic: `core` puts the items in order. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
+| room link | The `Room` of the LiveKit SDK. Joins with the token, only at a `wss://` address. Switches the track `microphone` off, then publishes it, and shows the mute at the publication: no audio leaves the phone before the session switches it on after `Welcome`. Keeps the track of the join: a mute always switches this track off, with or without a publication, and also mutes the publication `microphone` for the service. Keeps the track published after a full reconnect of the SDK (section 5.1.4). When the service leaves the room, it mutes the track at once and gives the event service left. When the service joins the room, it gives the event service joined. Subscribes the track `speech`. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handlers of the topics `voice_code.content` and `voice_code.speech`. It accepts a text stream only from LIVEKIT_IDENTITY (`voice_code.bot`), and gives the streams in the order in which the SDK gave them. The SDK 2.32.0 does not keep the order of the text streams of a topic: `core` puts the items in order. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
 | audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with `AudioSwitchHandler`. Implements `AudioDevices` (REQ-008, REQ-010). |
 | speech engine | The speech engine of Android (`TextToSpeech`). Speaks one part in its language, with the audio usage for voice communication. Implements `SpeechEngine` (REQ-013). |
 | sound player | Plays the WAV of a sound with `AudioTrack`, with the audio usage for voice communication. Implements `SoundPlayer` (REQ-015). |
@@ -256,7 +256,7 @@ Module `app` (the Android application module):
 - The receiver of the screen is essential: the channel never removes it. An error of it on one item, or a full queue, gives a WARNING; the receiver gets the next items.
 - Each `Welcome` starts a load and gives its number `load`. Each content item and each speech item has the number of its load. The session drops an item of another load with a DEBUG line, before it puts the items in order. While a Hello has no answer, it keeps an item of an unknown load; after `Welcome` it takes the items of the new load and drops the others.
 - If no content item with `seq` 1 of the load comes in LOAD_START_WAIT (5 s), the app sends Hello again: the service can lose the start items of a Hello that came before it knew the app. After LOAD_TRIES (3) loads in sequence without this item, the app leaves the room and joins again.
-- The carrier does not keep the order of the content items. The session holds an item with a `seq` above the expected one, and gives the items to the channel in the order of `seq`. If an item does not come in ITEM_ORDER_WAIT (2 s), the session accepts the gap with a WARNING and continues with the lowest `seq` that it has. It drops an item that comes later with a lower `seq`, or again, with a WARNING. Each Hello with the answer `Welcome` starts the order again at `seq` 1.
+- The carrier does not keep the order of the content items. An item that the app cannot use, e.g. of an unknown type, counts as received if it has `load` and `seq`. The session holds an item with a `seq` above the expected one, and gives the items to the channel in the order of `seq`. If an item does not come in ITEM_ORDER_WAIT (2 s), the session accepts the gap with a WARNING and continues with the lowest `seq` that it has. It drops an item that comes later with a lower `seq`, or again, with a WARNING. Each Hello with the answer `Welcome` starts the order again at `seq` 1.
 - The logics of the views Conversation and Commands are one receiver: the receiver of the screen. They get the content only from the channel.
 - The answer `Welcome` starts the content, not the item with `seq` 1. The session gives the item `app.connection` `Connected` with the new `load`: each receiver then removes its content. An item `Connected` with the same `load`, and an item `Reconnecting`, do not change the content. A service that started again can give a number that it gave before: the session then first gives an item `Reconnecting` with the load 0, so that each receiver sees a new load.
 - A receiver that registers during a connection gets first the items since the last Hello, up to CHANNEL_REPLAY_MAX (2000) items: from the item `app.connection` `Connected` with the new `load`. With more items, it gets the newest ones. Then it gets each new item (REQ-023). An item `app.connection` with another state than `Connected` and `Reconnecting` removes the kept items.
@@ -275,6 +275,16 @@ Module `app` (the Android application module):
 - The speech player plays one speech item at a time. It reports `started` before the first part and `ended` after the last part of each item (REQ-014).
 - Piper on the phone is a later implementation of `SpeechEngine`. The speech player does not change.
 
+#### 5.1.4 The microphone track and a full reconnect of the SDK
+
+- The SDK has two kinds of reconnect. A resume keeps the publications and gives no event. A full reconnect gives the events reconnecting and reconnected, and makes a new connection.
+- A full reconnect removes the publications of the app. After the event reconnected, the SDK publishes a track again only if its removed publication is not muted.
+- The class `Microphone` of `transport` holds the logic. At the event reconnecting, it switches the track off and does not mute the publication. If the removed publication is muted, it removes the mute and keeps the track off. Thus the SDK publishes the track again in each case.
+- The unmute of a removed publication switches the track on for a moment. The old connection is closed then, and the new one does not have the track yet: no audio leaves the phone.
+- The app does not publish the track itself: the SDK removes such a publication when it starts to publish the tracks again.
+- The link gives the event reconnected to the session only when the room has the publication again. The link then mutes the new publication. The session unmutes it after `Welcome`.
+- If a connected room has no publication `microphone` for MICROPHONE_RETURN_WAIT (5 s), the link gives the event disconnected, and the app joins again. This also applies if the server removes the track.
+
 ## 6. Interfaces
 
 ### 6.1 Container interfaces
@@ -289,13 +299,14 @@ Module `app` (the Android application module):
 - The schemas of the messages are in the design of the project gustaw_voice_code, section 8.9. The module `core` has their Kotlin types.
 - The app sends Hello after each join (flow 7.1). It sends no other call before the answer `Welcome`.
 - The app sends Hello again after each event reconnected of the SDK: a reconnect of the SDK can be a new join at the server, and the service then waits for a Hello. A Hello that fails there gives a rejoin.
-- A call that the service refuses with the error `no_hello` (2002) gives a new Hello, then the same call one more time. Two calls with this error at the same time give one Hello.
-- The service leaves the room, e.g. at its restart: the app mutes the microphone, shows `Reconnecting` and waits in the room for SERVICE_RETURN_WAIT (5 s). The service joins again in this time: the app sends Hello in the same room. It does not join: the app leaves the room and logs in again, which makes the service join (REQ-004).
+- A call that the service refuses with the error `no_hello` (2002) gives a new Hello, then the same call one more time. Two calls with this error at the same time give one Hello. If the connection ends or the SDK starts a full reconnect before the answer, the app drops the answer, does not repeat the call and gives the call an error.
+- The service leaves the room, e.g. at its restart: the app mutes the microphone, shows `Reconnecting` and waits in the room for SERVICE_RETURN_WAIT (5 s). The service joins again in this time: the app sends Hello in the same room. It does not join: the app leaves the room and logs in again, which makes the service join (REQ-004). A full reconnect of the SDK also removes the service from the room: the end of this wait does not end a reconnect of the SDK.
 - The service joins while the app is in the room: the app sends Hello, because the service sends nothing before it. During a reconnect of the SDK, the Hello after the reconnect does this.
 - The two events can come in the other order. If the service leaves less than SERVICE_RETURN_WAIT (5 s) after its join, the app sends Hello at once: an answer shows that the service is there; an error gives a new login.
 - An RPC error of the service gives its message in the view of the call.
-- A Hello that the service refuses with `unsupported_protocol` (2003) gives the state `Failed` with its message and no new try. A Hello with the error `bad_request` (2001) comes again after HELLO_RETRY_WAIT (1 s), up to HELLO_TRIES (3) tries: the service gives it while it does not see the app in the room. After the tries, and after each other error of Hello, the app leaves the room and joins again.
+- A Hello that the service refuses with `unsupported_protocol` (2003) gives the state `Failed` with its message and no new try. A Hello with the error `bad_request` (2001) comes again after HELLO_RETRY_WAIT (1 s), up to HELLO_TRIES (3) tries: the service gives it while it does not see the app in the room. The RPC error 1400 (method not supported) gets the same tries: the service joined and did not register its methods yet. After the tries, and after each other error of Hello, the app leaves the room and joins again.
 - The view Conversation shows a typed command at once, as an entry of the app with its `request`. The `entry` of the service with the kind `typed` and the same text takes its place. A `delivery` item goes to the entry of its `request`. The service can cut or change the text: when the delivery ends and a `typed` entry of the service came after the entry of the app, that entry gets the delivery result and the entry of the app goes away.
+- A new load does not remove a typed command or a running command whose call has no result yet, whose call ended in this load, or whose call failed while the app had no load. Thus the user sees its failure. The entries of the history come before such an entry of the app.
 - An address of the service that is not an `https://` address, and a room address that is not a `wss://` address, give the state `Failed` with the reason and no new try. The view Settings refuses such an address of the service.
 - A value of the service that the app does not know, e.g. a new entry kind or a new state, gives the value `unknown` in a valid item. The content channel gives a receiver the original JSON text of the service, with the original value and with each field that the app does not know.
 - A choice of a command output can have a `note`: the view Commands shows it under the choice.
@@ -359,7 +370,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | --- | --- |
 | `connection` | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
 | `connectionMessage` | The reason of `Failed` or `Replaced`, or the time until the end of a block; else null |
-| `micOn` | The microphone is on |
+| `micOn` | The choice of the user for the microphone, from the session. The field `muted` of the item `state` does not change it |
 | `conversationState` | `Listening`, `Working`, `Speaking`, or null without a connection |
 | `agent`, `agentState` | The current agent and its state |
 | `agentChat` | The title and the workspace of the current agent chat, or null |
@@ -558,6 +569,7 @@ sequenceDiagram
     TR->>SES: reconnecting
     SES->>SES: state Reconnecting, app.connection to the channel
     alt the SDK connects again
+        TR->>TR: wait for the track microphone in the room
         TR->>SES: reconnected
         SES->>TR: Hello, through ServiceLink
         TR->>LK: RPC voice_code.hello
@@ -786,6 +798,7 @@ Not verified with the service (debug build of 2026-12-15; the service was not de
 
 - The join, the track `microphone` with its name, the mute of its publication, the RPC calls, the text streams and the track `speech` against a LiveKit room.
 - The events of the SDK when the service leaves and joins the room, and their order, and the error of the service for a Hello that comes too early.
+- The microphone after a full reconnect of the SDK, against a LiveKit room (section 5.1.4). The logic follows the source of the SDK 2.32.0.
 - The wake lock, the data extraction rules and the refused start of the foreground service on a device.
 - `run.sh config FILE --internal` and `run.sh config-show` with a device.
 - The views, the permissions dialog, the foreground service and the audio devices on the target device: the device was locked. The tests draw each view on the JVM.
@@ -799,8 +812,9 @@ The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md
 | --- | --- | --- | --- | --- |
 | ITEM_ORDER_WAIT | 2 | s | — | Maximum wait for a content item or a speech item that is missing in the order |
 | QUEUE_MAX | 5000 | items | — | Maximum number of items in one queue of the app |
-| HELLO_TRIES | 3 | tries | — | Tries of a Hello that the service answers with `bad_request` |
+| HELLO_TRIES | 3 | tries | — | Tries of a Hello that gets `bad_request` or the RPC error 1400 |
 | HELLO_RETRY_WAIT | 1 | s | — | Wait between two tries of Hello |
 | LOAD_START_WAIT | 5 | s | — | Maximum wait for the first content item of a load |
 | LOAD_TRIES | 3 | loads | — | Loads in sequence without a first content item, before the app joins again |
 | SERVICE_RETURN_WAIT | 5 | s | — | Maximum wait in the room for a service that left it |
+| MICROPHONE_RETURN_WAIT | 5 | s | — | Maximum wait in a connected room for the publication of the microphone |

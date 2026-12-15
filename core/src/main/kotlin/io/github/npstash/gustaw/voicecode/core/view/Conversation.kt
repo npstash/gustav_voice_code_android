@@ -18,6 +18,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.session.CallResult
 import io.github.npstash.gustaw.voicecode.core.session.ConnectStart
 import io.github.npstash.gustaw.voicecode.core.session.Session
+import io.github.npstash.gustaw.voicecode.core.session.SessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,11 +95,16 @@ class ConversationLogic(
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
+    private val calls: ViewCalls = ViewCalls(session = session)
     private var entriesMax: Int = configuration.load().config.chatEntriesMax
 
     val state: StateFlow<ConversationState> = mutableState.asStateFlow()
 
     init {
+        // The session is the only owner of the microphone choice of the user.
+        scope.launch {
+            session.state.collect { current: SessionState -> mutableState.update { it.copy(micOn = current.micOn) } }
+        }
         scope.launch {
             devices.list.collect { list: AudioDeviceList ->
                 val name: String? = list.devices.firstOrNull { it.id == list.selectedId }?.name
@@ -111,10 +117,7 @@ class ConversationLogic(
         when (action) {
             is ConversationAction.Connect -> connect()
             is ConversationAction.Disconnect -> session.disconnect()
-            is ConversationAction.SetMic -> {
-                session.setMic(on = action.on)
-                mutableState.update { it.copy(micOn = action.on) }
-            }
+            is ConversationAction.SetMic -> session.setMic(on = action.on)
             is ConversationAction.SendTyped -> sendTyped(text = action.text.trim())
             is ConversationAction.OpenDevices -> navigation.onAction(NavigationAction.Open(view = AppView.Devices))
         }
@@ -150,9 +153,11 @@ class ConversationLogic(
             delivery = EntryDelivery(stage = DeliveryStage.Sending),
             local = true,
         )
+        calls.start(request = request)
         mutableState.update { it.copy(entries = trim(entries = it.entries + entry)) }
         scope.launch {
             val result: CallResult = session.sendTyped(request = request, text = text)
+            calls.end(request = request, result = result)
             if (result is CallResult.Failed) {
                 setDelivery(
                     request = request,
@@ -176,7 +181,6 @@ class ConversationLogic(
         return when (item) {
             is StateItem -> start.copy(
                 conversationState = item.state,
-                micOn = !item.muted,
                 agent = item.agent,
                 agentState = item.agentState,
                 agentChat = item.chat,
@@ -198,8 +202,12 @@ class ConversationLogic(
         // The answer Welcome starts a load: the item Connected has a new load, and the content starts again.
         val newLoad: Boolean = connected && item.load != state.load
         val base: ConversationState = when {
-            !keepsContent -> clearContent(state = state).copy(micOn = true)
-            newLoad -> clearContent(state = state)
+            !keepsContent -> clearContent(state = state)
+            newLoad -> {
+                // A typed command without its result stays, so that the user sees a failure of it.
+                val kept: Set<String> = calls.keptIn(load = item.load)
+                clearContent(state = state).copy(entries = state.entries.filter { it.local && it.request in kept })
+            }
             else -> state
         }
         return base.copy(
@@ -233,9 +241,10 @@ class ConversationLogic(
             history = item.history,
         )
         if (item.history) {
-            // The first entry of the history replaces the entries of the view.
-            val before: List<ConversationEntry> = if (state.historyLoading) state.entries else emptyList()
-            return state.copy(entries = trim(entries = before + entry), historyLoading = true)
+            // The first entry of the history replaces the entries of the service. The entries of the app stay after it.
+            val (own: List<ConversationEntry>, others: List<ConversationEntry>) = state.entries.partition { it.local }
+            val before: List<ConversationEntry> = if (state.historyLoading) others else emptyList()
+            return state.copy(entries = trim(entries = before + entry + own), historyLoading = true)
         }
         if (item.kind != EntryKind.Typed) {
             return state.copy(entries = trim(entries = state.entries + entry))

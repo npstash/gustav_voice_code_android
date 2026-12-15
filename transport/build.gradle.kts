@@ -1,3 +1,6 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmCompilerOptions
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -32,4 +35,9 @@ dependencies {
     testImplementation(libs.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.coroutines.test)
+}
+
+tasks.withType<KotlinCompilationTask<KotlinJvmCompilerOptions>>().matching { it.name.endsWith("UnitTestKotlin") }.configureEach {
+    compilerOptions.optIn.add("kotlinx.coroutines.ExperimentalCoroutinesApi")
 }

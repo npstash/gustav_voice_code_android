@@ -19,6 +19,7 @@ import io.github.npstash.gustaw.voicecode.core.view.CommandsState
 import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
 import io.github.npstash.gustaw.voicecode.core.view.ConversationState
 import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
+import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
 import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
 import io.github.npstash.gustaw.voicecode.core.view.DevicesState
 import io.github.npstash.gustaw.voicecode.core.view.NavigationAction
@@ -454,5 +455,111 @@ class ViewLogicTest {
         runCurrent()
         assertFalse(actual = settings.state.value.pendingConnect)
         assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
+    }
+
+    /** Lets the service refuse the calls of the method in sequence: each error code one time. */
+    private fun refuse(app: TestApp, method: RpcMethod, codes: List<Int>) {
+        val answers: ArrayDeque<Int> = ArrayDeque(codes)
+        app.link.rpcAnswer = { call ->
+            if (call.method == method) {
+                answers.removeFirstOrNull()?.let { RpcOutcome.Error(code = it, message = "Error $it") }
+            } else {
+                null
+            }
+        }
+    }
+
+    @Test
+    fun conversationKeepsATypedCommandWithoutItsResultInANewLoad() = runTest {
+        // The command gets "no Hello", and after the new Hello an error.
+        val failed: TestApp = connected()
+        failed.link.content(json = Examples.catalog(seq = 1))
+        failed.link.content(json = Examples.entry(seq = 2, text = "Before"))
+        runCurrent()
+        refuse(app = failed, method = RpcMethod.Typed, codes = listOf(2002, 1502))
+        failed.core.conversation.onAction(ConversationAction.SendTyped(text = "my text"))
+        runCurrent()
+        val entry = failed.core.conversation.state.value.entries.single()
+        assertEquals(expected = "my text", actual = entry.text)
+        assertEquals(expected = EntryDelivery(stage = DeliveryStage.Failed, reason = "Error 1502"), actual = entry.delivery)
+        // The history comes before the entry of the app.
+        failed.link.content(json = Examples.catalog(seq = 1, load = 2))
+        failed.link.content(json = Examples.entry(seq = 2, text = "Before", history = true, load = 2))
+        failed.link.content(json = Examples.entry(seq = 3, text = "Before 2", history = true, load = 2))
+        failed.link.content(json = Examples.historyEnd(seq = 4, count = 2, load = 2))
+        runCurrent()
+        assertEquals(
+            expected = listOf("Before", "Before 2", "my text"),
+            actual = texts(state = failed.core.conversation.state.value),
+        )
+        // The next load removes it: the user saw the failure.
+        failed.link.emit(event = LinkEvent.Reconnecting)
+        failed.link.emit(event = LinkEvent.Reconnected)
+        runCurrent()
+        assertEquals(expected = emptyList(), actual = texts(state = failed.core.conversation.state.value))
+
+        // The repeated call works: the delivery result of the new load is at the entry.
+        val delivered: TestApp = connected()
+        delivered.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        refuse(app = delivered, method = RpcMethod.Typed, codes = listOf(2002))
+        delivered.core.conversation.onAction(ConversationAction.SendTyped(text = "my text"))
+        runCurrent()
+        val request: String = delivered.core.conversation.state.value.entries.single().request.orEmpty()
+        delivered.link.content(json = Examples.catalog(seq = 1, load = 2))
+        delivered.link.content(json = Examples.historyEnd(seq = 2, count = 0, load = 2))
+        delivered.link.content(json = Examples.entry(seq = 3, kind = "typed", text = "my text", load = 2))
+        delivered.link.content(
+            json = Examples.delivery(seq = 4, request = request, result = "failed", reason = "busy", load = 2),
+        )
+        runCurrent()
+        assertEquals(
+            expected = EntryDelivery(stage = DeliveryStage.Failed, reason = "busy"),
+            actual = delivered.core.conversation.state.value.entries.single().delivery,
+        )
+    }
+
+    @Test
+    fun commandsKeepARunningCommandWithoutItsResultInANewLoad() = runTest {
+        val failed: TestApp = connected()
+        failed.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        refuse(app = failed, method = RpcMethod.Run, codes = listOf(2002, 1502))
+        failed.core.commands.onAction(CommandsAction.Run(commandId = "status"))
+        runCurrent()
+        assertEquals(expected = 2, actual = failed.core.commands.state.value.load)
+        assertNull(actual = failed.core.commands.state.value.running)
+        assertEquals(expected = "Error 1502", actual = failed.core.commands.state.value.error)
+
+        val done: TestApp = connected()
+        done.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        refuse(app = done, method = RpcMethod.Run, codes = listOf(2002))
+        done.core.commands.onAction(CommandsAction.Run(commandId = "status"))
+        runCurrent()
+        val request: String = assertNotNull(actual = done.core.commands.state.value.running)
+        done.link.content(json = Examples.catalog(seq = 1, load = 2))
+        done.link.content(json = Examples.commandOutput(seq = 2, request = request, command = "status", load = 2))
+        runCurrent()
+        assertNull(actual = done.core.commands.state.value.running)
+        assertEquals(expected = "status", actual = done.core.commands.state.value.output?.command)
+    }
+
+    @Test
+    fun conversationTakesTheMicrophoneSwitchOnlyFromTheSession() = runTest {
+        val app: TestApp = connected()
+        val conversation = app.core.conversation
+        // The service did not get the unmute yet: its state does not change the switch.
+        app.link.content(json = Examples.state(seq = 1, muted = true))
+        runCurrent()
+        assertTrue(actual = conversation.state.value.micOn)
+        conversation.onAction(ConversationAction.SetMic(on = false))
+        app.link.content(json = Examples.state(seq = 2, muted = false))
+        runCurrent()
+        assertFalse(actual = conversation.state.value.micOn)
+        // A choice that comes from another part of the app shows too.
+        app.core.session.setMic(on = true)
+        runCurrent()
+        assertTrue(actual = conversation.state.value.micOn)
     }
 }

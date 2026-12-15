@@ -88,6 +88,12 @@ data class Accepted(
     val request: String? = null,
 )
 
+/** The RPC error codes of the LiveKit SDK that the app handles. */
+object RpcErrorCode {
+    /** The service is in the room and did not register its methods yet. */
+    const val METHOD_NOT_SUPPORTED: Int = 1400
+}
+
 /** The RPC error codes of the service. */
 object ServiceErrorCode {
     const val BAD_REQUEST: Int = 2001

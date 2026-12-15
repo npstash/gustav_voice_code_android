@@ -26,6 +26,7 @@ import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.LocalTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.rpc.RpcError
+import io.livekit.android.util.flow
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -35,6 +36,26 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+
+/** The microphone track of the SDK. It finds the publication by its name in the room. */
+private class SdkMicrophoneTrack(private val room: Room, private val track: LocalAudioTrack) : MicrophoneTrack {
+    private class Publication(private val publication: LocalTrackPublication) : MicrophonePublication {
+        override var muted: Boolean
+            get() = publication.muted
+            set(value) {
+                publication.muted = value
+            }
+    }
+
+    override var enabled: Boolean
+        get() = track.enabled
+        set(value) {
+            track.enabled = value
+        }
+
+    override val publication: MicrophonePublication?
+        get() = room.localParticipant.getTrackPublicationByName(MICROPHONE_TRACK)?.let { Publication(publication = it) }
+}
 
 /**
  * The link to the service: the login endpoint, and the LiveKit room in the audio mode for calls.
@@ -46,7 +67,12 @@ internal class RoomLink(
     private val log: AppLog,
     private val scope: CoroutineScope,
 ) : ServiceLink {
-    private class Joined(val room: Room, val jobs: List<Job>, val texts: Channel<CompletableDeferred<LinkEvent?>>)
+    private class Joined(
+        val room: Room,
+        val jobs: MutableList<Job>,
+        val texts: Channel<CompletableDeferred<LinkEvent?>>,
+        var microphone: Microphone? = null,
+    )
 
     private val loginClient: LoginClient = LoginClient()
     private val eventQueue: Channel<LinkEvent> = Channel(capacity = Channel.UNLIMITED)
@@ -101,7 +127,7 @@ internal class RoomLink(
                 }
             }
         }
-        val jobs: List<Job> = listOf(
+        val jobs: MutableList<Job> = mutableListOf(
             scope.launch {
                 for (slot in texts) {
                     slot.await()?.let { eventQueue.trySend(it) }
@@ -109,20 +135,31 @@ internal class RoomLink(
             },
             scope.launch { room.events.collect { event -> onRoomEvent(room = room, event = event) } },
         )
-        joined = Joined(room = room, jobs = jobs, texts = texts)
+        val active = Joined(room = room, jobs = jobs, texts = texts)
+        joined = active
         return try {
             room.connect(login.url, login.token)
             val track: LocalAudioTrack = room.localParticipant.createAudioTrack(name = MICROPHONE_TRACK)
             // The track is off before the publish: no audio of the microphone leaves the phone before the
             // session switches the microphone on.
             track.enabled = false
+            val microphone = Microphone(
+                track = SdkMicrophoneTrack(room = room, track = track),
+                scope = scope,
+                log = log,
+                onEvent = { eventQueue.trySend(it) },
+            )
+            active.microphone = microphone
             val published: Boolean = room.localParticipant.publishAudioTrack(
                 track = track,
                 options = AudioTrackPublishOptions(name = MICROPHONE_TRACK, source = Track.Source.MICROPHONE),
             )
             if (published) {
                 // The publication shows the mute to the other participants.
-                mute(room = room, muted = true)
+                microphone.setMuted(muted = true)
+                jobs += scope.launch {
+                    room.localParticipant::trackPublications.flow.collect { microphone.onPublicationChanged() }
+                }
                 log.info(message = "Joined the room ${login.room} as ${login.identity}")
                 JoinOutcome.Joined
             } else {
@@ -142,6 +179,7 @@ internal class RoomLink(
         val active: Joined = joined ?: return
         joined = null
         active.jobs.forEach { it.cancel() }
+        active.microphone?.close()
         active.texts.close()
         active.room.disconnect()
         active.room.release()
@@ -150,18 +188,7 @@ internal class RoomLink(
     }
 
     override suspend fun setMicrophoneMuted(muted: Boolean) {
-        val room: Room = joined?.room ?: return
-        mute(room = room, muted = muted)
-    }
-
-    /** Mutes the published track itself. It does not publish a track. */
-    private fun mute(room: Room, muted: Boolean) {
-        val publication: LocalTrackPublication? = room.localParticipant.getTrackPublicationByName(MICROPHONE_TRACK)
-        if (publication == null) {
-            log.warning(message = "The room has no microphone track: no mute")
-        } else {
-            publication.muted = muted
-        }
+        joined?.microphone?.setMuted(muted = muted)
     }
 
     override suspend fun call(method: RpcMethod, payload: String): RpcOutcome {
@@ -180,7 +207,8 @@ internal class RoomLink(
     }
 
     private fun onRoomEvent(room: Room, event: RoomEvent) {
-        if (joined?.room !== room) {
+        val active: Joined = joined ?: return
+        if (active.room !== room) {
             return
         }
         val change: RoomChange = when (event) {
@@ -202,9 +230,14 @@ internal class RoomLink(
             else -> return
         }
         val linkEvent: LinkEvent = linkEvent(change = change) ?: return
-        if (linkEvent is LinkEvent.ServiceLeft) {
+        val microphone: Microphone? = active.microphone
+        when (linkEvent) {
+            is LinkEvent.Reconnecting -> if (microphone != null) return microphone.onReconnecting()
+            is LinkEvent.Reconnected -> if (microphone != null) return microphone.onReconnected()
             // Nobody listens: the microphone goes off at once, before the session ends the connection.
-            mute(room = room, muted = true)
+            is LinkEvent.ServiceLeft -> microphone?.setMuted(muted = true)
+            is LinkEvent.Disconnected -> microphone?.close()
+            else -> Unit
         }
         eventQueue.trySend(linkEvent)
     }

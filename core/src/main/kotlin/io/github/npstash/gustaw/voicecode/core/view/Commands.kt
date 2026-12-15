@@ -64,6 +64,10 @@ class CommandsLogic(
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<CommandsState> = MutableStateFlow(CommandsState())
+    private val calls: ViewCalls = ViewCalls(session = session)
+
+    /** The request of the last command run. */
+    private var lastRequest: String? = null
 
     val state: StateFlow<CommandsState> = mutableState.asStateFlow()
 
@@ -90,10 +94,13 @@ class CommandsLogic(
             return
         }
         val request: String = session.newRequest()
+        lastRequest = request
+        calls.start(request = request)
         mutableState.update { it.copy(running = request, error = null) }
         scope.launch {
             val result: CallResult =
                 session.runCommand(request = request, command = command, choice = choice, value = value)
+            calls.end(request = request, result = result)
             if (result is CallResult.Failed) {
                 mutableState.update { state ->
                     if (state.running == request) state.copy(running = null, error = result.message) else state
@@ -105,9 +112,16 @@ class CommandsLogic(
     private fun reduce(state: CommandsState, item: ContentItem): CommandsState {
         if (item is ConnectionItem) {
             return when (item.connection) {
-                // The answer Welcome starts a load: the view starts empty.
+                // The answer Welcome starts a load: the view starts empty. Only a command without its result stays.
                 ConnectionState.Connected -> if (item.load != state.load) {
-                    CommandsState(available = true, administrator = item.administrator ?: false, load = item.load)
+                    val kept: Boolean = lastRequest in calls.keptIn(load = item.load)
+                    CommandsState(
+                        available = true,
+                        administrator = item.administrator ?: false,
+                        running = if (kept) state.running else null,
+                        error = if (kept) state.error else null,
+                        load = item.load,
+                    )
                 } else {
                     state.copy(available = true, administrator = item.administrator ?: false)
                 }

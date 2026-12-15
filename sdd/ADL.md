@@ -95,3 +95,14 @@
 - 20261215-62 Fable-5.2 d238ffd0462e The time between two logins is elapsed time, not the date of the device
 - 20261215-63 Fable-5.2 d238ffd0462e The foreground service holds the wake lock also during the tries to join again
 - 20261215-64 Fable-5.2 d238ffd0462e The event disconnected is never dropped from the queue of the room events
+- 20261215-65 Opus-5.5 8d62de878007 The microphone track of the join is switched off whenever the app wants silence, with or without a publication
+- 20261215-66 Opus-5.5 8d62de878007 The mute of the publication is only a sign for the service
+- 20261215-67 Opus-5.5 8d62de878007 The app removes the mute from a publication that a full reconnect of the SDK removed, so that the SDK publishes the track again
+- 20261215-68 Opus-5.5 8d62de878007 The link gives the event reconnected only when the room has the microphone track again
+- 20261215-69 Opus-5.5 8d62de878007 A connected room without the microphone track for MICROPHONE_RETURN_WAIT gives a rejoin
+- 20261215-70 Opus-5.5 8d62de878007 The app drops the answer of a Hello whose connection ended or whose SDK started a full reconnect before the answer
+- 20261215-71 Opus-5.5 8d62de878007 A typed command and a running command whose call has no result stay in the view when a new load clears its content
+- 20261215-72 Opus-5.5 8d62de878007 A content item that the app cannot use counts as received in the order of seq
+- 20261215-73 Opus-5.5 8d62de878007 A Hello with the RPC error 1400 gets the same tries as one with the error bad_request
+- 20261215-74 Opus-5.5 8d62de878007 The view Conversation takes the microphone choice only from the session, not from the item state of the service
+- 20261215-75 Opus-5.5 8d62de878007 The wait for the return of the service does not end a reconnect of the SDK

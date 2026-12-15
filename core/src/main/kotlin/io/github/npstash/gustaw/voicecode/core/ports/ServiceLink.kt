@@ -61,10 +61,13 @@ sealed interface DisconnectReason {
 }
 
 sealed interface LinkEvent {
+    /** The SDK connects again with a new connection. The link mutes the microphone at once. */
     data object Reconnecting : LinkEvent
 
+    /** The SDK connected again, and the microphone track is in the room again. It is muted. */
     data object Reconnected : LinkEvent
 
+    /** The connection ended, or the room has no microphone track. */
     data class Disconnected(val reason: DisconnectReason) : LinkEvent
 
     /** The full text of one text stream of the service. */

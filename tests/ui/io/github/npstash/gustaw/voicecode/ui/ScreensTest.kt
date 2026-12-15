@@ -1,0 +1,242 @@
+package io.github.npstash.gustaw.voicecode.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.npstash.gustaw.voicecode.core.config.ConfigKey
+import io.github.npstash.gustaw.voicecode.core.config.ValueSource
+import io.github.npstash.gustaw.voicecode.core.model.AgentChat
+import io.github.npstash.gustaw.voicecode.core.model.AgentState
+import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
+import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
+import io.github.npstash.gustaw.voicecode.core.model.EntryKind
+import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
+import io.github.npstash.gustaw.voicecode.core.view.AppView
+import io.github.npstash.gustaw.voicecode.core.view.ChoiceView
+import io.github.npstash.gustaw.voicecode.core.view.CommandOutputView
+import io.github.npstash.gustaw.voicecode.core.view.CommandView
+import io.github.npstash.gustaw.voicecode.core.view.CommandsAction
+import io.github.npstash.gustaw.voicecode.core.view.CommandsState
+import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
+import io.github.npstash.gustaw.voicecode.core.view.ConversationEntry
+import io.github.npstash.gustaw.voicecode.core.view.ConversationState
+import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
+import io.github.npstash.gustaw.voicecode.core.view.DeviceView
+import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
+import io.github.npstash.gustaw.voicecode.core.view.DevicesState
+import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
+import io.github.npstash.gustaw.voicecode.core.view.NavigationAction
+import io.github.npstash.gustaw.voicecode.core.view.NavigationState
+import io.github.npstash.gustaw.voicecode.core.view.SettingError
+import io.github.npstash.gustaw.voicecode.core.view.SettingValue
+import io.github.npstash.gustaw.voicecode.core.view.SettingsAction
+import io.github.npstash.gustaw.voicecode.core.view.SettingsState
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Draws each view from a state on the JVM, writes its picture and checks the actions that the view sends. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
+class ScreensTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val pictures = File(System.getProperty("test.output.dir"), "views")
+
+    /** The actions that the UI sent, as text. */
+    private val actions: MutableList<String> = mutableListOf()
+
+    private val connected = ConversationState(
+        connection = ConnectionState.Connected,
+        conversationState = ConversationPhase.Working,
+        agent = "claude",
+        agentState = AgentState.Working,
+        agentChat = AgentChat(id = "c1", title = "Fix the tests", workspace = "voice_code"),
+        status = "Reads the test files",
+        entries = listOf(
+            ConversationEntry(id = 1, kind = EntryKind.Spoken, text = "What is the date today", time = "2026-12-14T20:15:30.123Z", history = true),
+            ConversationEntry(id = 2, kind = EntryKind.Reply, text = "It is Monday, the fourteenth of December.", history = true),
+            ConversationEntry(id = 3, kind = EntryKind.Notice, text = "The agent claude started"),
+            ConversationEntry(id = null, kind = EntryKind.NotSent, text = "mumble mumble"),
+            ConversationEntry(
+                id = 4,
+                kind = EntryKind.Typed,
+                text = "run the tests",
+                request = "r-1",
+                delivery = EntryDelivery(stage = DeliveryStage.Failed, reason = "busy"),
+            ),
+        ),
+        device = "Speakerphone",
+        canSend = true,
+    )
+
+    private val commands = CommandsState(
+        available = true,
+        administrator = true,
+        commands = listOf(
+            CommandView(id = "status", number = 1, title = "Status"),
+            CommandView(id = "agent", number = 6, title = "Agent"),
+        ),
+        output = CommandOutputView(
+            command = "agent",
+            lines = listOf("Current agent: claude"),
+            choices = listOf(
+                ChoiceView(number = 0, label = "Back", current = null, needsValue = false),
+                ChoiceView(number = 1, label = "codex", current = null, needsValue = false),
+                ChoiceView(number = 2, label = "Model", current = "default", needsValue = true),
+            ),
+        ),
+    )
+
+    private val devices = DevicesState(
+        available = true,
+        devices = listOf(
+            DeviceView(id = "s", name = "Speakerphone", kind = AudioDeviceKind.Speaker, selected = false),
+            DeviceView(id = "e", name = "Earpiece", kind = AudioDeviceKind.Earpiece, selected = false),
+            DeviceView(id = "b", name = "Car", kind = AudioDeviceKind.Bluetooth, selected = true),
+        ),
+    )
+
+    private val settings = SettingsState(
+        values = listOf(
+            SettingValue(key = ConfigKey.ServiceUrl, value = "https://voice-code.example.org", source = ValueSource.Local, isSet = true),
+            SettingValue(key = ConfigKey.User, value = "tester", source = ValueSource.Local, isSet = true),
+            SettingValue(key = ConfigKey.Password, value = "", source = ValueSource.Default, isSet = false),
+            SettingValue(key = ConfigKey.SpeechSide, value = "service", source = ValueSource.Default, isSet = true),
+            SettingValue(key = ConfigKey.RejoinIntervalS, value = "5", source = ValueSource.Default, isSet = true),
+        ),
+        errors = listOf(
+            SettingError(key = ConfigKey.Password, reason = "A connect needs this value"),
+            SettingError(key = ConfigKey.RejoinIntervalS, reason = "Must be from 1 to 300"),
+        ),
+        unknownKeys = listOf("later_key"),
+        pendingConnect = true,
+    )
+
+    private fun show(view: AppView, conversation: ConversationState = connected) {
+        rule.setContent {
+            AppUi(
+                navigation = NavigationState(view = view),
+                conversation = conversation,
+                commands = commands,
+                devices = devices,
+                settings = settings,
+                onNavigation = { actions += it.toString() },
+                onConversation = { actions += it.toString() },
+                onCommands = { actions += it.toString() },
+                onDevices = { actions += it.toString() },
+                onSettings = { actions += it.toString() },
+            )
+        }
+    }
+
+    private fun picture(name: String) {
+        pictures.mkdirs()
+        rule.onRoot().captureRoboImage(file = File(pictures, "$name.png"))
+    }
+
+    @Test
+    fun conversationDrawsItsStateAndSendsItsActions() {
+        show(view = AppView.Conversation)
+        for (text in listOf("Connected", "Working", "Agent claude · working", "Reads the test files", "run the tests", "failed: busy", "not sent")) {
+            rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
+        }
+        picture(name = "conversation")
+        rule.onNodeWithText(text = "Disconnect").performClick()
+        rule.onNodeWithText(text = "Speakerphone").performClick()
+        rule.onNodeWithText(text = "Type a command").performTextInput(text = "a typed command")
+        rule.onNodeWithContentDescription(label = "Send").performClick()
+        rule.onNodeWithText(text = "Commands").performClick()
+        assertEquals(
+            expected = listOf(
+                ConversationAction.Disconnect.toString(),
+                ConversationAction.OpenDevices.toString(),
+                ConversationAction.SendTyped(text = "a typed command").toString(),
+                NavigationAction.Open(view = AppView.Commands).toString(),
+            ),
+            actual = actions,
+        )
+    }
+
+    @Test
+    fun conversationWithoutAConnectionShowsTheReasonAndConnect() {
+        show(
+            view = AppView.Conversation,
+            conversation = ConversationState(
+                connection = ConnectionState.Reconnecting,
+                connectionMessage = "The service is not available: HTTP 502",
+            ),
+        )
+        rule.onNodeWithText(text = "Reconnecting").assertIsDisplayed()
+        rule.onNodeWithText(text = "The service is not available: HTTP 502").assertIsDisplayed()
+        rule.onNodeWithContentDescription(label = "Send").assertIsNotEnabled()
+        picture(name = "conversation_reconnecting")
+        rule.onNodeWithText(text = "Disconnect").performClick()
+        assertEquals(expected = listOf(ConversationAction.Disconnect.toString()), actual = actions)
+    }
+
+    @Test
+    fun commandsDrawTheListAndTheOutputAndSendTheChoices() {
+        show(view = AppView.Commands)
+        rule.onNodeWithText(text = "Current agent: claude").assertIsDisplayed()
+        picture(name = "commands")
+        rule.onNodeWithText(text = "1  Status").performClick()
+        rule.onNodeWithText(text = "1  codex").performClick()
+        rule.onNodeWithText(text = "2  Model").performTextInput(text = "fast")
+        rule.onNodeWithText(text = "Set").performClick()
+        rule.onNodeWithText(text = "0  Back").performClick()
+        assertEquals(
+            expected = listOf(
+                CommandsAction.Run(commandId = "status").toString(),
+                CommandsAction.Choose(number = 1, value = null).toString(),
+                CommandsAction.Choose(number = 2, value = "fast").toString(),
+                CommandsAction.Back.toString(),
+            ),
+            actual = actions,
+        )
+    }
+
+    @Test
+    fun devicesDrawTheListAndSendTheSelection() {
+        show(view = AppView.Devices)
+        rule.onNodeWithText(text = "in use").assertIsDisplayed()
+        rule.onNodeWithText(text = "Bluetooth").assertIsDisplayed()
+        picture(name = "devices")
+        rule.onNodeWithText(text = "Speakerphone").performClick()
+        rule.onNodeWithText(text = "Automatic").performClick()
+        rule.onNodeWithContentDescription(label = "Back").performClick()
+        assertEquals(
+            expected = listOf(
+                DevicesAction.Select(deviceId = "s").toString(),
+                DevicesAction.Automatic.toString(),
+                NavigationAction.Back.toString(),
+            ),
+            actual = actions,
+        )
+    }
+
+    @Test
+    fun settingsDrawTheValuesAndSendAChange() {
+        show(view = AppView.Settings)
+        for (text in listOf("Applies at the next connect", "https://voice-code.example.org", "not set", "A connect needs this value")) {
+            rule.onNodeWithText(text = text).assertIsDisplayed()
+        }
+        picture(name = "settings")
+        rule.onNodeWithText(text = "later_key", substring = true).assertExists()
+        rule.onNodeWithText(text = "Must be from 1 to 300").assertExists()
+        assertEquals(expected = emptyList(), actual = actions)
+    }
+}

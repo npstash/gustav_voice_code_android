@@ -1,6 +1,6 @@
 # Software Test Plan (STP) — gustaw_voice_code_android
 
-The tests of the Android app. `run.sh test` runs each test that needs no device: the static analysis, the tests of the modules `core` and `transport` on the JVM, the checks of the module dependencies and the check of a second UI module. CI runs it. The tests of `core` use fakes of the ports of section 6.2.1 of [DESIGN.md](DESIGN.md). The tests write only into `.local_assets/`.
+The tests of the Android app. `run.sh test` runs each test that needs no device: the static analysis, the tests of the modules `core`, `transport` and `ui` on the JVM, the checks of the module dependencies and the check of a second UI module. CI runs it. The tests of `core` use fakes of the ports of section 6.2.1 of [DESIGN.md](DESIGN.md). The tests write only into `.local_assets/`.
 
 ## 1. Unit tests
 
@@ -57,12 +57,17 @@ The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<fu
 
 ## 2. Component tests
 
-The tests are in `tests/transport/`.
+The tests are in `tests/transport/` and `tests/ui/`. The tests of `ui` draw the views on the JVM with Robolectric and write a picture of each view into `.local_assets/test-output/ui/views/`.
 
 | Test | Description | API |
 | --- | --- | --- |
 | `ConfigFilesTest.theDefaultFileOfTheApkIsValidAndNamesNoHostAndNoUser` | Reads `defaults.json` of the APK through the config files, without a local file. Expected: each key of section 8.1 of the DESIGN and no other; each value is valid; no address, no user and no password. | config files of `transport` |
 | `ConfigFilesTest.aWriteReplacesTheLocalFileInOneStepAndKeepsOnlyTheLocalKeys` | Reads a local `config.json` in a test folder and writes a change through the configuration. Expected: the values of both files; the written file has only the keys that differ; no temporary file stays; a write makes a missing folder. | config files of `transport` |
+| `ScreensTest.conversationDrawsItsStateAndSendsItsActions` | Draws `AppUi` with a connected state of Conversation with five entries. Expected: the connection, the state of the conversation, the agent, the status, the entries with their marks and the delivery result show; Disconnect, the device button, the send of a typed text and the bar send their actions, and no other action. | screens and entry of `ui` |
+| `ScreensTest.conversationWithoutAConnectionShowsTheReasonAndConnect` | Draws the view Conversation in the state `Reconnecting` with a reason. Expected: the state and the reason show; the send button is off; Disconnect sends its action. | screens of `ui` |
+| `ScreensTest.commandsDrawTheListAndTheOutputAndSendTheChoices` | Draws the view Commands with two commands and an output with three choices. Expected: the output lines show; a command, a choice, a choice with a value from its field, and Back send their actions. | screens of `ui` |
+| `ScreensTest.devicesDrawTheListAndSendTheSelection` | Draws the view Devices with three devices. Expected: the kinds and the mark of the device in use show; a device, Automatic and the back button send their actions. | screens of `ui` |
+| `ScreensTest.settingsDrawTheValuesAndSendAChange` | Draws the view Settings with local and default values, two reasons, an unknown key and a pending change. Expected: "Applies at the next connect", the values, "not set" for the password, the reasons and the unknown key show; the view sends no action by itself. | screens of `ui` |
 
 ## 3. Functional tests
 

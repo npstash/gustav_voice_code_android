@@ -31,3 +31,14 @@
 - 20261214-27 Nestor 0bec779b66e7 The UI module has one entry AppUi with the states and the action functions of all views; the module app selects the UI module with one Gradle dependency
 - 20261214-28 Nestor 0bec779b66e7 The design tokens are one file tokens.json in the format of the Design Tokens Community Group; the build makes the Kotlin constants of the theme from it
 - 20261214-29 Nestor 0bec779b66e7 The app sends Hello with the protocol version and the speech side after each join, and sends no other call before the answer Welcome
+- 20261215-01 Fable-5.2 8e999e099526 core defines also the ports Permissions and AppLog; the session asks for the permissions before it starts the foreground service; the module app implements both
+- 20261215-02 Fable-5.2 8e999e099526 core holds the navigation as a state with actions; a Connect with a missing value of the configuration opens the view Settings
+- 20261215-03 Fable-5.2 8e999e099526 A content item with seq 1 starts the content of a connection: each receiver replaces its content at this item, and the replay of the content channel starts at the item Connected before it; a resume of the SDK keeps the content
+- 20261215-04 Fable-5.2 8e999e099526 The view Conversation shows a typed command at once as an entry of the app with its request; the typed entry of the service with the same text takes its place; a delivery result goes to the entry of its request
+- 20261215-05 Fable-5.2 8e999e099526 A login answer 400 gives the state Failed with no new try; each other answer that is not 200, 401 or 429, an answer that is not valid and a network error give not available with a rejoin
+- 20261215-06 Fable-5.2 8e999e099526 A Hello that the service refuses with one of its error codes gives the state Failed with no new try; another error of Hello gives a rejoin
+- 20261215-07 Fable-5.2 8e999e099526 After a lost connection the first login comes at once, then every REJOIN_INTERVAL; after each join the microphone is on
+- 20261215-08 Fable-5.2 8e999e099526 The write of the local file removes each key whose value is the default, and keeps the keys that the defaults do not have and the values that are not valid
+- 20261215-09 Fable-5.2 8e999e099526 The app accepts a text stream only from the identity of the service, and joins only a wss address
+- 20261215-10 Fable-5.2 8e999e099526 The session mutes the microphone track while the voice gate is closed
+- 20261215-11 Fable-5.2 8e999e099526 Android does not back up the data of the app, because the local file holds the password

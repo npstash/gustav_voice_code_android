@@ -61,6 +61,8 @@ subprojects {
     tasks.withType<Test>().configureEach {
         val tmp: Directory = localAssets.dir("tmp")
         systemProperty("java.io.tmpdir", tmp.asFile.absolutePath)
+        // A test library keeps its downloads below the home folder of the user.
+        systemProperty("user.home", localAssets.dir("home").asFile.absolutePath)
         systemProperty("test.output.dir", localAssets.dir("test-output/${project.name}").asFile.absolutePath)
         systemProperty("project.root.dir", rootDir.absolutePath)
         testLogging {
@@ -103,7 +105,7 @@ tasks.register("staticAnalysis") {
 
 tasks.register("unitTests") {
     description = "Runs each test that needs no device."
-    dependsOn(":core:test", ":transport:testDebugUnitTest")
+    dependsOn(":core:test", ":transport:testDebugUnitTest", ":ui:testDebugUnitTest")
 }
 
 tasks.register("moduleChecks") {

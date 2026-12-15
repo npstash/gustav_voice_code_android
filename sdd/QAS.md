@@ -76,7 +76,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Response:** The app builds and runs with the second UI module. The module `app` selects it.
 - **Response measure:** Changed files in `core` and `transport` = 0
 - **Related ADR:** —. Decision: the states and the actions are in `core`; the drawing is in `ui`.
-- **Verification (test):** **MISSING:** a test UI module in the tests of the build.
+- **Verification (test):** the Gradle tasks `secondUiCheck` and `moduleChecks` of `run.sh test`, with the test UI module `tests/ui_minimal`.
 
 ## QAS-007 — A second receiver of the content channel
 
@@ -88,19 +88,19 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Response:** The second receiver gets each content item that the views get.
 - **Response measure:** Items of the views that the second receiver gets = 100 %, in the same order.
 - **Related ADR:** —. Decision: the content items are the unit of the channel.
-- **Verification (test):** **MISSING:** a unit test of the content channel with two receivers.
+- **Verification (test):** `ContentChannelTest.twoReceiversGetEachItemInTheSameOrder`.
 
 ## QAS-008 — Tests of the logic
 
 - **Quality attribute:** Testability
 - **Source of stimulus:** CI
 - **Stimulus:** Runs the tests of the logic of the app.
-- **Environment:** GitHub Actions, on the JVM, with no device, no emulator and no network.
+- **Environment:** GitHub Actions, on the JVM, with no device and no emulator. The network gives only the build tools and the libraries.
 - **Artifact:** The module `core`
 - **Response:** The tests run with fakes of the ports of `core`.
 - **Response measure:** Tests of the logic that need a device, an emulator or the network = 0
 - **Related ADR:** —. Decision: `core` has no Android UI and no dependency on the transport.
-- **Verification (test):** **MISSING:** the CI workflow of the tests of `core`.
+- **Verification (test):** the workflow `tests.yml` with `run.sh test`; the Gradle task `moduleChecks`.
 
 ## Scenario register
 
@@ -111,9 +111,9 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 | QAS-003 | Availability | ≤ RESUME_MAX (5 s), 0 changed agent sessions | — | manual |
 | QAS-004 | Availability | 0 interruptions in SCREEN_OFF_TIME (30 min) | — | manual |
 | QAS-005 | Performance | 0 echo utterances | — | manual |
-| QAS-006 | Modifiability | 0 changed files in `core` and `transport` | — | **MISSING** |
-| QAS-007 | Modifiability | 100 % of the items, in the same order | — | **MISSING** |
-| QAS-008 | Testability | 0 tests that need a device, an emulator or the network | — | **MISSING** |
+| QAS-006 | Modifiability | 0 changed files in `core` and `transport` | — | automatic |
+| QAS-007 | Modifiability | 100 % of the items, in the same order | — | automatic |
+| QAS-008 | Testability | 0 tests that need a device, an emulator or the network | — | automatic |
 
 ## Default values
 

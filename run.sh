@@ -30,6 +30,8 @@ jdk_url="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17
 jdk_sha256="0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
 cmdline_url="https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip"
 cmdline_sha256="7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee"
+# The checksum that Gradle publishes for the wrapper file of the version 8.14.3.
+wrapper_sha256="7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172"
 sdk_packages=("platforms;android-36" "build-tools;36.1.0" "platform-tools")
 
 if [[ -f "$assets/local.env" ]]; then
@@ -101,6 +103,8 @@ setup() {
 }
 
 gradle() {
+    # The wrapper file runs before each check of Gradle itself: it must be the file that Gradle published.
+    echo "$wrapper_sha256  $dir/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --quiet
     local jvm="-Duser.home=$home -Djava.io.tmpdir=$assets/tmp"
     GRADLE_OPTS="$jvm" "$dir/gradlew" --project-dir "$dir" --project-cache-dir "$assets/gradle-project" \
         "-Dorg.gradle.jvmargs=-Xmx3g $jvm" "-Pkotlin.project.persistent.dir=$assets/kotlin" "$@"
@@ -162,16 +166,28 @@ case "$command" in
     config)
         file="${1:?Usage: run.sh config FILE [--internal]}"
         if [[ "${2:-}" == "--internal" ]]; then
-            adb push "$(host_path "$file")" /data/local/tmp/voicecode_config.json
-            adb shell "run-as $app_id sh -c 'mkdir -p files && cp /data/local/tmp/voicecode_config.json files/config.json'"
-            adb shell rm /data/local/tmp/voicecode_config.json
+            # The file goes through the input of the command: no copy of it stays in a shared folder of the device.
+            adb shell "run-as $app_id sh -c 'mkdir -p files && cat > files/config.json'" <"$file"
         else
             adb shell mkdir -p "/sdcard/Android/data/$app_id/files"
             adb push "$(host_path "$file")" "/sdcard/Android/data/$app_id/files/config.json"
         fi ;;
     config-show)
-        adb shell "cat /sdcard/Android/data/$app_id/files/config.json" | tr -d '\r' \
-            | sed -E 's/("password"[[:space:]]*:[[:space:]]*)"[^"]+"/\1"<set>"/' ;;
+        # Prints the keys and the values that are not secret. It prints no part of the password.
+        adb shell "cat /sdcard/Android/data/$app_id/files/config.json" | python3 -c '
+import json, sys
+try:
+    values = json.load(sys.stdin)
+except ValueError:
+    sys.exit("config.json is not valid JSON")
+if not isinstance(values, dict):
+    sys.exit("config.json is not a JSON object")
+for key, value in values.items():
+    if key == "password":
+        print(key + ": " + ("<set>" if value else "<not set>"))
+    else:
+        print(key + ": " + json.dumps(value))
+' ;;
     logcat)
         seconds="${1:-0}"
         pid="$(adb shell pidof "$app_id" | tr -d '\r')"

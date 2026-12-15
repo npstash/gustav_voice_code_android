@@ -96,7 +96,13 @@ class ScreensTest {
             choices = listOf(
                 ChoiceView(number = 0, label = "Back", current = null, needsValue = false),
                 ChoiceView(number = 1, label = "codex", current = null, needsValue = false),
-                ChoiceView(number = 2, label = "Model", current = "default", needsValue = true),
+                ChoiceView(
+                    number = 2,
+                    label = "Model",
+                    current = "default",
+                    note = "Applies to a new chat",
+                    needsValue = true,
+                ),
             ),
         ),
     )
@@ -192,6 +198,7 @@ class ScreensTest {
     fun commandsDrawTheListAndTheOutputAndSendTheChoices() {
         show(view = AppView.Commands)
         rule.onNodeWithText(text = "Current agent: claude").assertIsDisplayed()
+        rule.onNodeWithText(text = "Applies to a new chat").assertIsDisplayed()
         picture(name = "commands")
         rule.onNodeWithText(text = "1  Status").performClick()
         rule.onNodeWithText(text = "1  codex").performClick()

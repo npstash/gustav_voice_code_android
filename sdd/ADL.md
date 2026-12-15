@@ -42,3 +42,28 @@
 - 20261215-09 Fable-5.2 8e999e099526 The app accepts a text stream only from the identity of the service, and joins only a wss address
 - 20261215-10 Fable-5.2 8e999e099526 The session mutes the microphone track while the voice gate is closed
 - 20261215-11 Fable-5.2 8e999e099526 Android does not back up the data of the app, because the local file holds the password
+- 20261215-12 Fable-5.2 5536adba4dc4 core defines the port Permissions; the module app implements it
+- 20261215-13 Fable-5.2 5536adba4dc4 core defines the port AppLog; the module app implements it
+- 20261215-14 Fable-5.2 5536adba4dc4 The session asks for the permissions before it starts the foreground service
+- 20261215-15 Fable-5.2 5536adba4dc4 A login answer 400 gives the state Failed with no new try
+- 20261215-16 Fable-5.2 5536adba4dc4 Each login answer that is not 200, 400, 401 or 429, an answer that is not valid and a network error give not available with a rejoin
+- 20261215-17 Fable-5.2 5536adba4dc4 The app accepts a text stream only from the identity of the service
+- 20261215-18 Fable-5.2 5536adba4dc4 The app joins a room only at a wss address
+- 20261215-19 Fable-5.2 5536adba4dc4 The Connect of the user switches the microphone on; a rejoin and a reconnect of the SDK keep the last choice of the user
+- 20261215-20 Fable-5.2 5536adba4dc4 At least REJOIN_INTERVAL is between the starts of two logins; after a connection that was longer the first login comes at once
+- 20261215-21 Fable-5.2 5536adba4dc4 The session puts the content items in the order of seq: an item waits up to ITEM_ORDER_WAIT for the items before it, then the app accepts the gap; an item that comes later with a lower seq is dropped
+- 20261215-22 Fable-5.2 5536adba4dc4 The speech player puts the speech items in order: the outputs in the order of their first item, the items of an output by index; it waits up to ITEM_ORDER_WAIT for a missing item
+- 20261215-23 Fable-5.2 5536adba4dc4 The app sends Hello again after each reconnect of the SDK; the content stays until the start items of the new Hello come
+- 20261215-24 Fable-5.2 5536adba4dc4 A call that the service refuses with the error no_hello gives a new Hello and one repeat of the call
+- 20261215-25 Fable-5.2 5536adba4dc4 When the service leaves the room, the link mutes the microphone and the connection ends with a rejoin
+- 20261215-26 Fable-5.2 5536adba4dc4 The link publishes the microphone track muted; the session switches it on after Welcome
+- 20261215-27 Fable-5.2 5536adba4dc4 A Hello with the error bad_request gets HELLO_TRIES tries, then a rejoin; only the error unsupported_protocol gives the state Failed
+- 20261215-28 Fable-5.2 5536adba4dc4 A value of the service that the app does not know gives the value unknown in a valid item
+- 20261215-29 Fable-5.2 5536adba4dc4 A speech item that is not valid gets the playback report failed at its place in the order
+- 20261215-30 Fable-5.2 5536adba4dc4 Each queue of the app has the maximum QUEUE_MAX; the content channel removes a receiver whose queue is full
+- 20261215-31 Fable-5.2 5536adba4dc4 An address of the service that is not https and a room address that is not wss give the state Failed with no new try
+- 20261215-32 Fable-5.2 5536adba4dc4 The foreground service holds a partial wake lock while it runs
+- 20261215-33 Fable-5.2 5536adba4dc4 The data extraction rules of the app exclude each domain from the cloud backup and the device transfer of Android
+- 20261215-34 Fable-5.2 5536adba4dc4 The entry of the app for a typed command goes away when its delivery ended and a typed entry of the service came after it
+- 20261215-35 Fable-5.2 5536adba4dc4 A start of the foreground service that the system refuses gives the state Failed
+- 20261215-36 Fable-5.2 5536adba4dc4 The speech engine ends with the connection

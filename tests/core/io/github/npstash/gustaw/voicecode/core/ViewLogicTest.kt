@@ -32,7 +32,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -99,7 +101,7 @@ class ViewLogicTest {
         app.link.content(json = Examples.entry(seq = 2, text = "Before the break"))
         runCurrent()
 
-        // A resume of the SDK keeps the content.
+        // A reconnect of the SDK keeps the content until the start items of the new Hello come.
         app.link.emit(event = LinkEvent.Reconnecting)
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = conversation.state.value.connection)
@@ -110,6 +112,7 @@ class ViewLogicTest {
         assertEquals(expected = listOf("Before the break"), actual = texts(state = conversation.state.value))
 
         // A rejoin sends Hello again. The start items replace the content.
+        advanceTimeBy(delayTime = 10.seconds)
         app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = conversation.state.value.connection)
@@ -162,6 +165,40 @@ class ViewLogicTest {
         runCurrent()
         state = conversation.state.value
         assertEquals(expected = DeliveryStage.Accepted, actual = state.entries[0].delivery?.stage)
+    }
+
+    @Test
+    fun conversationRemovesItsOwnEntryWhenTheServiceChangedTheText() = runTest {
+        val app: TestApp = connected()
+        val conversation = app.core.conversation
+        app.link.content(json = Examples.state(seq = 1))
+        runCurrent()
+        conversation.onAction(ConversationAction.SendTyped(text = "a very long command"))
+        runCurrent()
+        val request: String = conversation.state.value.entries.single().request.orEmpty()
+        // The service cut the text: its entry does not have the text of the entry of the app.
+        app.link.content(json = Examples.entry(seq = 2, kind = "typed", text = "a very long (cut)", id = 50))
+        app.link.content(json = Examples.delivery(seq = 3, request = request, result = "waiting"))
+        runCurrent()
+        assertEquals(expected = 2, actual = conversation.state.value.entries.size)
+        // The delivery ends: the entry of the service is the command, the entry of the app goes away.
+        app.link.content(json = Examples.delivery(seq = 4, request = request, result = "accepted"))
+        runCurrent()
+        val entry = conversation.state.value.entries.single()
+        assertEquals(expected = "a very long (cut)", actual = entry.text)
+        assertEquals(expected = 50L, actual = entry.id)
+        assertEquals(expected = request, actual = entry.request)
+        assertEquals(expected = DeliveryStage.Accepted, actual = entry.delivery?.stage)
+        assertFalse(actual = entry.local)
+
+        // Without an entry of the service, the entry of the app stays with its result.
+        conversation.onAction(ConversationAction.SendTyped(text = "second"))
+        runCurrent()
+        val second: String = conversation.state.value.entries.last().request.orEmpty()
+        app.link.content(json = Examples.delivery(seq = 5, request = second, result = "failed", reason = "busy"))
+        runCurrent()
+        assertEquals(expected = listOf("a very long (cut)", "second"), actual = texts(state = conversation.state.value))
+        assertEquals(expected = DeliveryStage.Failed, actual = conversation.state.value.entries.last().delivery?.stage)
     }
 
     @Test
@@ -232,7 +269,13 @@ class ViewLogicTest {
         assertNull(actual = commands.state.value.running)
         assertEquals(expected = listOf("Current agent: claude"), actual = output.lines)
         assertEquals(
-            expected = ChoiceView(number = 2, label = "Model", current = "default", needsValue = true),
+            expected = ChoiceView(
+                number = 2,
+                label = "Model",
+                current = "default",
+                note = "Applies to a new chat",
+                needsValue = true,
+            ),
             actual = output.choices[2],
         )
         assertFalse(actual = output.choices[1].needsValue)
@@ -287,6 +330,7 @@ class ViewLogicTest {
         assertNotNull(actual = commands.state.value.output)
 
         // A rejoin: the first item after the new Hello starts the view again.
+        advanceTimeBy(delayTime = 10.seconds)
         app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         runCurrent()
         app.link.content(json = Examples.catalog(seq = 1))

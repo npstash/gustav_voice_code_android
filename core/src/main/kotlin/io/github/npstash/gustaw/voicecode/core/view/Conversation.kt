@@ -183,15 +183,7 @@ class ConversationLogic(
             )
             is EntryItem -> onEntry(state = start, item = item)
             is HistoryEndItem -> start.copy(historyLoading = false)
-            is DeliveryItem -> start.copy(
-                entries = start.entries.map { entry ->
-                    if (entry.request == item.request) {
-                        entry.copy(delivery = EntryDelivery(stage = stage(result = item.result), reason = item.reason))
-                    } else {
-                        entry
-                    }
-                },
-            )
+            is DeliveryItem -> onDelivery(state = start, item = item)
             else -> start
         }
     }
@@ -233,18 +225,45 @@ class ConversationLogic(
             val before: List<ConversationEntry> = if (state.historyLoading) state.entries else emptyList()
             return state.copy(entries = trim(entries = before + entry), historyLoading = true)
         }
-        val local: Int = if (item.kind == EntryKind.Typed) {
-            state.entries.indexOfFirst { it.local && it.text == item.text }
-        } else {
-            -1
+        if (item.kind != EntryKind.Typed) {
+            return state.copy(entries = trim(entries = state.entries + entry))
         }
+        // The service sent a typed command of the app: its entry takes the place of the entry of the app.
+        val local: Int = state.entries.indexOfFirst { it.local && it.text == item.text }
         if (local < 0) {
             return state.copy(entries = trim(entries = state.entries + entry))
         }
-        // The service sent the typed command of the app: its entry takes the place of the entry of the app.
         val sent: ConversationEntry = state.entries[local]
         val merged: ConversationEntry = entry.copy(request = sent.request, delivery = sent.delivery)
         return state.copy(entries = state.entries.toMutableList().also { it[local] = merged })
+    }
+
+    private fun ended(entry: ConversationEntry): Boolean =
+        entry.delivery?.stage == DeliveryStage.Accepted || entry.delivery?.stage == DeliveryStage.Failed
+
+    private fun onDelivery(state: ConversationState, item: DeliveryItem): ConversationState {
+        val delivery = EntryDelivery(stage = stage(result = item.result), reason = item.reason)
+        val own: Int = state.entries.indexOfFirst { it.request == item.request }
+        if (own < 0) {
+            return state
+        }
+        val entries: MutableList<ConversationEntry> = state.entries.toMutableList()
+        entries[own] = entries[own].copy(delivery = delivery)
+        // The delivery ended and the entry of the app is still there: a typed entry of the service that came
+        // after it, with another text, is the same command. The entry of the app goes away.
+        val later: Int = if (entries[own].local && ended(entry = entries[own])) {
+            (own + 1 until entries.size).firstOrNull { index ->
+                val entry: ConversationEntry = entries[index]
+                entry.kind == EntryKind.Typed && !entry.local && !entry.history && entry.request == null
+            } ?: -1
+        } else {
+            -1
+        }
+        if (later >= 0) {
+            entries[later] = entries[later].copy(request = item.request, delivery = delivery)
+            entries.removeAt(own)
+        }
+        return state.copy(entries = entries)
     }
 
     private fun trim(entries: List<ConversationEntry>): List<ConversationEntry> = entries.takeLast(entriesMax)
@@ -253,5 +272,7 @@ class ConversationLogic(
         DeliveryResult.Waiting -> DeliveryStage.Waiting
         DeliveryResult.Accepted -> DeliveryStage.Accepted
         DeliveryResult.Failed -> DeliveryStage.Failed
+        // A result that the app does not know: the delivery did not end.
+        DeliveryResult.Unknown -> DeliveryStage.Waiting
     }
 }

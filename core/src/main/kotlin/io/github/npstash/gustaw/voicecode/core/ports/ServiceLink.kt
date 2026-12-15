@@ -31,6 +31,9 @@ sealed interface LoginOutcome {
     /** The service refused the request itself. A new try gives the same answer. */
     data class BadRequest(val message: String) : LoginOutcome
 
+    /** The app cannot send the login, e.g. the address is not an `https://` address. A new try gives the same. */
+    data class NotPossible(val message: String) : LoginOutcome
+
     /** The service gave no usable answer. A later try can work. */
     data class Unavailable(val message: String) : LoginOutcome
 }
@@ -39,6 +42,9 @@ sealed interface JoinOutcome {
     data object Joined : JoinOutcome
 
     data class Failed(val message: String) : JoinOutcome
+
+    /** The app cannot join, e.g. the address is not a `wss://` address. A new try gives the same. */
+    data class NotPossible(val message: String) : JoinOutcome
 }
 
 sealed interface RpcOutcome {
@@ -68,6 +74,9 @@ sealed interface LinkEvent {
     data class ServiceTrack(val playing: Boolean) : LinkEvent
 }
 
+/** The reason of the disconnect that the link gives when the service left the room. */
+const val SERVICE_LEFT: String = "the service left the room"
+
 /** The link to the service: the login endpoint and the room. */
 interface ServiceLink {
     /** The events of the room, in their order. It has one collector. */
@@ -75,7 +84,10 @@ interface ServiceLink {
 
     suspend fun login(serviceUrl: String, request: LoginRequest, timeout: Duration): LoginOutcome
 
-    /** Joins the room in the audio mode for calls and publishes the microphone. */
+    /**
+     * Joins the room in the audio mode for calls and publishes the microphone. The track starts muted:
+     * the audio goes out only after `setMicrophoneMuted(false)`.
+     */
     suspend fun join(login: LoginResult): JoinOutcome
 
     suspend fun leave()

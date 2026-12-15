@@ -1,3 +1,5 @@
+import com.android.build.api.artifact.SingleArtifact
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -41,4 +43,46 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
+}
+
+/** Checks the merged manifest of the app: the items that the app needs, and the items of a library that it removes. */
+abstract class ManifestCheck : DefaultTask() {
+    @get:InputFile
+    abstract val manifest: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val text: String = manifest.get().asFile.readText()
+        val needed: List<String> = listOf(
+            "android.intent.action.TTS_SERVICE",
+            "android.permission.RECORD_AUDIO",
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            "android.permission.WAKE_LOCK",
+            "android:allowBackup=\"false\"",
+            "android:fullBackupContent=\"false\"",
+            "android:dataExtractionRules=\"@xml/data_extraction_rules\"",
+            "android:foregroundServiceType=\"microphone\"",
+            "android:networkSecurityConfig=\"@xml/network_security_config\"",
+        )
+        val forbidden: List<String> = listOf(
+            "android.permission.CAMERA",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+            "ScreenCaptureService",
+            "usesCleartextTraffic=\"true\"",
+        )
+        val problems: List<String> = needed.filter { it !in text }.map { "missing: $it" } +
+            forbidden.filter { it in text }.map { "not allowed: $it" }
+        if (problems.isNotEmpty()) {
+            throw GradleException("The merged manifest is not correct: ${problems.joinToString()}")
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withName("debug")) { variant ->
+        tasks.register<ManifestCheck>("manifestCheck") {
+            description = "Checks the merged manifest of the debug build."
+            manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+        }
+    }
 }

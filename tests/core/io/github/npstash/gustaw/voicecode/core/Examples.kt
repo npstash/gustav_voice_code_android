@@ -35,9 +35,9 @@ object Examples {
     fun commandOutput(seq: Int, request: String, command: String = "agent"): String =
         """{"type": "command_output", "seq": $seq, "time": "$TIME", "request": "$request", "command": "$command",
             "lines": ["Current agent: claude"], "choices": [
-            {"number": 0, "label": "Back", "current": null, "input": "none"},
-            {"number": 1, "label": "codex", "current": null, "input": "none"},
-            {"number": 2, "label": "Model", "current": "default", "input": "text"}]}"""
+            {"number": 0, "label": "Back", "current": null, "note": null, "input": "none"},
+            {"number": 1, "label": "codex", "current": null, "note": null, "input": "none"},
+            {"number": 2, "label": "Model", "current": "default", "note": "Applies to a new chat", "input": "text"}]}"""
 
     fun speech(
         output: String,

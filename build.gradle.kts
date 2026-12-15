@@ -109,8 +109,9 @@ tasks.register("unitTests") {
 }
 
 tasks.register("moduleChecks") {
-    description = "Checks the dependencies of each module."
+    description = "Checks the dependencies of each module and the merged manifest of the app."
     dependsOn(moduleRules.keys.map { "$it:moduleCheck" })
+    dependsOn(":app:manifestCheck")
 }
 
 tasks.register("secondUiCheck") {

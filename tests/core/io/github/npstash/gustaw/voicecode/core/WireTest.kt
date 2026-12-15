@@ -1,16 +1,23 @@
 package io.github.npstash.gustaw.voicecode.core
 
+import io.github.npstash.gustaw.voicecode.core.model.AgentState
+import io.github.npstash.gustaw.voicecode.core.model.BrokenSpeech
 import io.github.npstash.gustaw.voicecode.core.model.CatalogItem
+import io.github.npstash.gustaw.voicecode.core.model.ChoiceInput
 import io.github.npstash.gustaw.voicecode.core.model.CommandOutputItem
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionItem
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ContentItem
+import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustaw.voicecode.core.model.DeliveryItem
+import io.github.npstash.gustaw.voicecode.core.model.DeliveryResult
 import io.github.npstash.gustaw.voicecode.core.model.EntryItem
+import io.github.npstash.gustaw.voicecode.core.model.EntryKind
 import io.github.npstash.gustaw.voicecode.core.model.HistoryEndItem
 import io.github.npstash.gustaw.voicecode.core.model.Parsed
 import io.github.npstash.gustaw.voicecode.core.model.SoundsItem
 import io.github.npstash.gustaw.voicecode.core.model.SpeechItem
+import io.github.npstash.gustaw.voicecode.core.model.SpeechKind
 import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
 import io.github.npstash.gustaw.voicecode.core.model.SpeechTopicItem
 import io.github.npstash.gustaw.voicecode.core.model.StateItem
@@ -74,8 +81,8 @@ class WireTest {
     fun aContentItemWithAWrongTypeOfAFieldIsNotValid() {
         val wrong: String = with(json = Examples.state(seq = 1), extra = """{"muted": "no"}""")
         assertIs<Parsed.Invalid>(Wire.parseContent(text = wrong))
-        val unknownValue: String = with(json = Examples.state(seq = 1), extra = """{"state": "Sleeping"}""")
-        assertIs<Parsed.Invalid>(Wire.parseContent(text = unknownValue))
+        val numberAsValue: String = with(json = Examples.state(seq = 1), extra = """{"state": 3}""")
+        assertIs<Parsed.Invalid>(Wire.parseContent(text = numberAsValue))
         assertIs<Parsed.Invalid>(Wire.parseContent(text = "not JSON"))
         assertIs<Parsed.Invalid>(Wire.parseContent(text = "[1]"))
     }
@@ -120,6 +127,71 @@ class WireTest {
         }
         assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = speech, field = "parts")))
         assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = Examples.SOUNDS, field = "sounds")))
+    }
+
+    @Test
+    fun aValueThatTheAppDoesNotKnowGivesTheUnknownValueAndAValidItem() {
+        val state: Parsed<ContentItem> = Wire.parseContent(
+            text = with(json = Examples.state(seq = 1), extra = """{"state": "Sleeping", "agent_state": "starting"}"""),
+        )
+        assertIs<Parsed.Item<ContentItem>>(state)
+        val stateItem: ContentItem = state.item
+        assertIs<StateItem>(stateItem)
+        assertEquals(expected = ConversationPhase.Unknown, actual = stateItem.state)
+        assertEquals(expected = AgentState.Unknown, actual = stateItem.agentState)
+        assertEquals(expected = "claude", actual = stateItem.agent)
+
+        val entry: Parsed<ContentItem> =
+            Wire.parseContent(text = with(json = Examples.entry(seq = 2), extra = """{"kind": "summary"}"""))
+        assertTrue(actual = entry is Parsed.Item && (entry.item as EntryItem).kind == EntryKind.Unknown)
+        val delivery: Parsed<ContentItem> = Wire.parseContent(
+            text = Examples.delivery(seq = 3, request = "r-1", result = "queued", reason = "something_new"),
+        )
+        assertTrue(actual = delivery is Parsed.Item && (delivery.item as DeliveryItem).result == DeliveryResult.Unknown)
+        val output: Parsed<ContentItem> = Wire.parseContent(
+            text = Examples.commandOutput(seq = 4, request = "r-2").replace("\"input\": \"text\"", "\"input\": \"list\""),
+        )
+        assertTrue(
+            actual = output is Parsed.Item &&
+                (output.item as CommandOutputItem).choices.last().input == ChoiceInput.Unknown,
+        )
+        val speech: Parsed<SpeechTopicItem> = Wire.parseSpeech(
+            text = Examples.speech(output = "o1", index = 0, last = true, text = "Hi.").replace("\"reply\"", "\"status\""),
+        )
+        assertTrue(actual = speech is Parsed.Item && (speech.item as SpeechItem).kind == SpeechKind.Unknown)
+        // The app writes a value that it does not know as "unknown".
+        assertEquals(
+            expected = "\"unknown\"",
+            actual = parse(text = Wire.content(item = stateItem)).getValue("state").toString(),
+        )
+    }
+
+    @Test
+    fun theNoteOfAChoiceIsAnOptionalField() {
+        val parsed: Parsed<ContentItem> = Wire.parseContent(text = Examples.commandOutput(seq = 1, request = "r-1"))
+        assertIs<Parsed.Item<ContentItem>>(parsed)
+        val item: ContentItem = parsed.item
+        assertIs<CommandOutputItem>(item)
+        assertEquals(expected = listOf(null, null, "Applies to a new chat"), actual = item.choices.map { it.note })
+        val without: String = Examples.commandOutput(seq = 1, request = "r-1")
+            .replace(", \"note\": null", "").replace(", \"note\": \"Applies to a new chat\"", "")
+        assertIs<Parsed.Item<ContentItem>>(Wire.parseContent(text = without))
+    }
+
+    @Test
+    fun aSpeechItemThatIsNotValidStillGivesItsOutputAndIndex() {
+        val speech: String = Examples.speech(output = "o1", index = 3, last = true, text = "Hi.")
+        assertEquals(
+            expected = BrokenSpeech(output = "o1", index = 3, last = true),
+            actual = Wire.brokenSpeech(text = without(json = speech, field = "parts")),
+        )
+        assertEquals(
+            expected = BrokenSpeech(output = "o1", index = 3, last = false),
+            actual = Wire.brokenSpeech(text = without(json = speech, field = "last")),
+        )
+        assertEquals(expected = null, actual = Wire.brokenSpeech(text = without(json = speech, field = "output")))
+        assertEquals(expected = null, actual = Wire.brokenSpeech(text = Examples.SOUNDS))
+        assertEquals(expected = null, actual = Wire.brokenSpeech(text = "not JSON"))
     }
 
     @Test

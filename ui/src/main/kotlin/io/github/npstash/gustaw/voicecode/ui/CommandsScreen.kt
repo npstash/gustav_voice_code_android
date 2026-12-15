@@ -90,6 +90,13 @@ private fun OutputCard(title: String, output: CommandOutputView, enabled: Boolea
                 key(output, choice.number) {
                     ChoiceRow(choice = choice, enabled = enabled, onAction = onAction)
                 }
+                choice.note?.let { note ->
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             if (output.choices.any { it.number == BACK_CHOICE }) {
                 TextButton(onClick = { onAction(CommandsAction.Back) }, enabled = enabled) { Text(text = "0  Back") }

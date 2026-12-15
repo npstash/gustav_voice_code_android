@@ -46,6 +46,9 @@ interface SpeechEngine {
     suspend fun speak(text: String, language: String): PlayResult
 
     fun stop()
+
+    /** Ends the engine and frees its resources. The next use starts it again. */
+    fun shutdown()
 }
 
 /** One sound of the connect as the bytes of a WAV file. */
@@ -76,7 +79,8 @@ interface ConfigStore {
 }
 
 interface ForegroundControl {
-    fun start(state: ConnectionState)
+    /** Starts the foreground service. Gives false if the system refused the start. */
+    fun start(state: ConnectionState): Boolean
 
     fun update(state: ConnectionState)
 

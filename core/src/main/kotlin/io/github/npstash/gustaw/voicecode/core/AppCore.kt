@@ -43,8 +43,13 @@ class CorePorts(
 class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     val configuration: Configuration = Configuration(store = ports.configStore)
     val contentChannel: ContentChannel = ContentChannel(scope = scope, log = ports.log)
-    private val speechPlayer: SpeechPlayer =
-        SpeechPlayer(engine = ports.speechEngine, sounds = ports.soundPlayer, scope = scope, log = ports.log)
+    private val speechPlayer: SpeechPlayer = SpeechPlayer(
+        engine = ports.speechEngine,
+        sounds = ports.soundPlayer,
+        clock = ports.clock,
+        scope = scope,
+        log = ports.log,
+    )
     val session: Session = Session(
         link = ports.serviceLink,
         configuration = configuration,

@@ -3,23 +3,29 @@ package io.github.npstash.gustaw.voicecode.core.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-@Serializable
+@Serializable(with = SpeechKindSerializer::class)
 enum class SpeechKind {
-    @SerialName("reply")
     Reply,
-
-    @SerialName("notice")
     Notice,
-
-    @SerialName("message")
     Message,
-
-    @SerialName("cue")
     Cue,
-
-    @SerialName("sound")
     Sound,
+
+    /** A value of the service that the app does not know. The app speaks the text of the item. */
+    Unknown,
 }
+
+internal object SpeechKindSerializer : FallbackEnumSerializer<SpeechKind>(
+    name = "SpeechKind",
+    values = mapOf(
+        "reply" to SpeechKind.Reply,
+        "notice" to SpeechKind.Notice,
+        "message" to SpeechKind.Message,
+        "cue" to SpeechKind.Cue,
+        "sound" to SpeechKind.Sound,
+    ),
+    fallback = SpeechKind.Unknown,
+)
 
 @Serializable
 data class SpeechPart(

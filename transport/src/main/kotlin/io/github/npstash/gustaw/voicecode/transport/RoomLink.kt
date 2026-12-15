@@ -4,7 +4,6 @@ import android.content.Context
 import io.github.npstash.gustaw.voicecode.core.model.LoginRequest
 import io.github.npstash.gustaw.voicecode.core.model.LoginResult
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
-import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.LoginOutcome
@@ -17,7 +16,6 @@ import io.livekit.android.AudioType
 import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
 import io.livekit.android.RoomOptions
-import io.livekit.android.events.DisconnectReason as RoomDisconnectReason
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
@@ -25,6 +23,7 @@ import io.livekit.android.room.participant.AudioTrackPublishOptions
 import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalAudioTrackOptions
+import io.livekit.android.room.track.LocalTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.rpc.RpcError
 import kotlin.time.Duration
@@ -36,11 +35,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-
-/** The identity of the service in each room. */
-private const val SERVICE_IDENTITY: String = "voice_code.bot"
-private const val MICROPHONE_TRACK: String = "microphone"
-private const val SPEECH_TRACK: String = "speech"
 
 /**
  * The link to the service: the login endpoint, and the LiveKit room in the audio mode for calls.
@@ -66,7 +60,7 @@ internal class RoomLink(
     override suspend fun join(login: LoginResult): JoinOutcome {
         leave()
         if (!login.url.startsWith("wss://")) {
-            return JoinOutcome.Failed(message = "The address of the room is not a wss:// address")
+            return JoinOutcome.NotPossible(message = "The address of the room is not a wss:// address")
         }
         val room: Room = LiveKit.create(
             appContext = context,
@@ -82,7 +76,8 @@ internal class RoomLink(
                 audioOptions = AudioOptions(audioOutputType = AudioType.CallAudioType(), audioHandler = audio.newHandler()),
             ),
         )
-        // A text stream is read in its own coroutine. The queue keeps the order of the streams.
+        // A text stream is read in its own coroutine. The queue keeps the order in which the SDK gave the
+        // streams. The SDK itself does not keep the order of the streams: the session puts the items in order.
         val texts: Channel<CompletableDeferred<LinkEvent?>> = Channel(capacity = Channel.UNLIMITED)
         for (topic in Topic.entries) {
             room.registerTextStreamHandler(topic.wireName) { reader, sender ->
@@ -123,6 +118,8 @@ internal class RoomLink(
                 options = AudioTrackPublishOptions(name = MICROPHONE_TRACK, source = Track.Source.MICROPHONE),
             )
             if (published) {
+                // The audio goes out only after the session switched the microphone on.
+                mute(room = room, muted = true)
                 log.info(message = "Joined the room ${login.room} as ${login.identity}")
                 JoinOutcome.Joined
             } else {
@@ -151,12 +148,16 @@ internal class RoomLink(
 
     override suspend fun setMicrophoneMuted(muted: Boolean) {
         val room: Room = joined?.room ?: return
-        try {
-            room.localParticipant.setMicrophoneEnabled(!muted)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            log.warning(message = "The mute of the microphone failed: $error")
+        mute(room = room, muted = muted)
+    }
+
+    /** Mutes the published track itself. It does not publish a track. */
+    private fun mute(room: Room, muted: Boolean) {
+        val publication: LocalTrackPublication? = room.localParticipant.getTrackPublicationByName(MICROPHONE_TRACK)
+        if (publication == null) {
+            log.warning(message = "The room has no microphone track: no mute")
+        } else {
+            publication.muted = muted
         }
     }
 
@@ -179,27 +180,28 @@ internal class RoomLink(
         if (joined?.room !== room) {
             return
         }
-        when (event) {
-            is RoomEvent.Reconnecting -> eventQueue.trySend(LinkEvent.Reconnecting)
-            is RoomEvent.Reconnected -> eventQueue.trySend(LinkEvent.Reconnected)
-            is RoomEvent.Disconnected -> {
-                val reason: DisconnectReason = if (event.reason == RoomDisconnectReason.DUPLICATE_IDENTITY) {
-                    DisconnectReason.DuplicateIdentity
-                } else {
-                    DisconnectReason.Other(text = event.reason.name)
-                }
-                eventQueue.trySend(LinkEvent.Disconnected(reason = reason))
-            }
-            is RoomEvent.TrackSubscribed -> if (isSpeech(event.participant.identity, event.track)) {
-                eventQueue.trySend(LinkEvent.ServiceTrack(playing = true))
-            }
-            is RoomEvent.TrackUnsubscribed -> if (isSpeech(event.participant.identity, event.track)) {
-                eventQueue.trySend(LinkEvent.ServiceTrack(playing = false))
-            }
-            else -> Unit
+        val change: RoomChange = when (event) {
+            is RoomEvent.Reconnecting -> RoomChange.Reconnecting
+            is RoomEvent.Reconnected -> RoomChange.Reconnected
+            is RoomEvent.Disconnected -> RoomChange.Disconnected(reason = event.reason.name)
+            is RoomEvent.ParticipantDisconnected -> RoomChange.ParticipantLeft(identity = event.participant.identity?.value)
+            is RoomEvent.TrackSubscribed -> RoomChange.Track(
+                identity = event.participant.identity?.value,
+                name = event.track.name,
+                subscribed = true,
+            )
+            is RoomEvent.TrackUnsubscribed -> RoomChange.Track(
+                identity = event.participant.identity?.value,
+                name = event.track.name,
+                subscribed = false,
+            )
+            else -> return
         }
+        val linkEvent: LinkEvent = linkEvent(change = change) ?: return
+        if (change is RoomChange.ParticipantLeft) {
+            // Nobody listens: the microphone goes off at once, before the session ends the connection.
+            mute(room = room, muted = true)
+        }
+        eventQueue.trySend(linkEvent)
     }
-
-    private fun isSpeech(identity: Participant.Identity?, track: Track): Boolean =
-        identity?.value == SERVICE_IDENTITY && track.name == SPEECH_TRACK
 }

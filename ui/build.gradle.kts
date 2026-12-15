@@ -48,7 +48,21 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
 }
 
+// The Android runtime of the view tests is a dependency of the build. A test itself opens no connection.
+val robolectricRuntime: Configuration by configurations.creating
+val copyRobolectricRuntime = tasks.register<Copy>("copyRobolectricRuntime") {
+    from(robolectricRuntime)
+    into(layout.buildDirectory.dir("robolectric-runtime"))
+}
+
+dependencies {
+    robolectricRuntime(libs.robolectric.android.all) { isTransitive = false }
+}
+
 tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricRuntime)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-runtime").get().asFile.absolutePath)
     // The tests write a picture of each view.
     systemProperty("roborazzi.test.record", "true")
 }

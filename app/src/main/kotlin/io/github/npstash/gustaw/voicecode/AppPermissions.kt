@@ -5,16 +5,31 @@ import android.content.Context
 import android.content.pm.PackageManager
 import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.Permissions
+import kotlinx.coroutines.CompletableDeferred
 
-/** The runtime permissions of the app. The activity on the screen asks the user. */
+/**
+ * The runtime permissions of the app. The activity on the screen shows the dialog of the system.
+ * The wait for the answer is here, not in the activity: the system can make the activity again during the dialog.
+ */
 class AppPermissions(private val context: Context) : Permissions {
-    /** Asks the user for the permissions and returns after the answer. Null without an activity on the screen. */
-    var ask: (suspend (List<String>) -> Unit)? = null
+    /** Shows the dialog for the permissions. Null without an activity on the screen. */
+    var show: ((List<String>) -> Unit)? = null
+
+    private var answer: CompletableDeferred<Unit>? = null
+
+    /** The dialog ended. The activity that is on the screen then calls it. */
+    fun answered() {
+        answer?.complete(Unit)
+        answer = null
+    }
 
     override suspend fun request(): PermissionAnswer {
         val missing: List<String> = needed.filter { !granted(permission = it) }
-        if (missing.isNotEmpty()) {
-            ask?.invoke(missing)
+        val dialog: ((List<String>) -> Unit)? = show
+        if (missing.isNotEmpty() && dialog != null) {
+            val pending: CompletableDeferred<Unit> = answer ?: CompletableDeferred<Unit>().also { answer = it }
+            dialog(missing)
+            pending.await()
         }
         return PermissionAnswer(
             recordAudio = granted(permission = Manifest.permission.RECORD_AUDIO),

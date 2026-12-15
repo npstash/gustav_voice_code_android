@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode.core
 
+import io.github.npstash.gustaw.voicecode.core.model.BrokenSpeech
 import io.github.npstash.gustaw.voicecode.core.model.Parsed
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackEvent
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackReport
@@ -9,7 +10,9 @@ import io.github.npstash.gustaw.voicecode.core.model.SpeechTopicItem
 import io.github.npstash.gustaw.voicecode.core.model.Wire
 import io.github.npstash.gustaw.voicecode.core.speech.SpeechPlayer
 import kotlin.test.Test
+import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -27,7 +30,13 @@ class SpeechPlayerTest {
     private val trace: MutableList<String> = mutableListOf()
 
     private fun player(scope: TestScope): SpeechPlayer {
-        val player = SpeechPlayer(engine = engine, sounds = sounds, scope = scope.backgroundScope, log = log)
+        val player = SpeechPlayer(
+            engine = engine,
+            sounds = sounds,
+            clock = TestClock(scheduler = scope.testScheduler),
+            scope = scope.backgroundScope,
+            log = log,
+        )
         player.start(onReport = { report: PlaybackReport -> record(report = report) })
         return player
     }
@@ -144,5 +153,110 @@ class SpeechPlayerTest {
         runCurrent()
         assertEquals(expected = listOf("en:One.", "stop"), actual = engine.spoken)
         assertEquals(expected = listOf("report o1/0 started"), actual = trace)
+    }
+
+    @Test
+    fun itemsThatComeOutOfOrderPlayByOutputAndIndex() = runTest {
+        val player: SpeechPlayer = player(scope = this)
+        engine.speakTime = 10.milliseconds
+        val random = Random(seed = 11)
+        val expected: MutableList<String> = mutableListOf()
+        // 40 outputs of 5 sentences. The first item of each output comes first; the others in a random order,
+        // mixed with the items of the next output.
+        val arrival: MutableList<SpeechItem> = mutableListOf()
+        var before: List<SpeechItem> = emptyList()
+        for (output in 0 until 40) {
+            val items: List<SpeechItem> = (0 until 5).map { index ->
+                expected += "en:Output $output sentence $index."
+                speech(
+                    json = Examples.speech(
+                        output = "o$output",
+                        index = index,
+                        last = index == 4,
+                        text = "Output $output sentence $index.",
+                    ),
+                )
+            }
+            arrival += (before + items.first()).shuffled(random = random).sortedBy { it === items.first() }
+            before = items.drop(1)
+        }
+        arrival += before.shuffled(random = random)
+        // The first item of an output comes after the other items of the output before it, as a worst case.
+        arrival.forEach { player.enqueue(item = it) }
+        advanceTimeBy(delayTime = 10.seconds)
+        runCurrent()
+        assertEquals(expected = 200, actual = engine.spoken.size)
+        assertEquals(expected = emptyList(), actual = expected.indices.filter { expected[it] != engine.spoken[it] })
+        assertEquals(expected = emptyList(), actual = log.warnings)
+        assertEquals(expected = 400, actual = trace.count { it.startsWith("report ") })
+    }
+
+    @Test
+    fun aMissingItemIsSkippedAfterTheOrderWait() = runTest {
+        val player: SpeechPlayer = player(scope = this)
+        engine.speakTime = 10.milliseconds
+        // Item 1 of the first output never comes. A second output waits behind it.
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "Zero.")))
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 2, last = true, text = "Two.")))
+        player.enqueue(item = speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Next.")))
+        advanceTimeBy(delayTime = 1900.milliseconds)
+        runCurrent()
+        assertEquals(expected = listOf("en:Zero."), actual = engine.spoken)
+        advanceTimeBy(delayTime = 300.milliseconds)
+        runCurrent()
+        assertEquals(expected = listOf("en:Zero.", "en:Two.", "en:Next."), actual = engine.spoken)
+        assertEquals(expected = 1, actual = log.warnings.size)
+
+        // An item of an ended output, and an item that came before, are dropped.
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 1, last = false, text = "Late.")))
+        // An output whose last item never comes ends after the wait, when another output waits.
+        player.enqueue(item = speech(json = Examples.speech(output = "o3", index = 0, last = false, text = "Open.")))
+        player.enqueue(item = speech(json = Examples.speech(output = "o3", index = 0, last = false, text = "Again.")))
+        player.enqueue(item = speech(json = Examples.speech(output = "o4", index = 0, last = true, text = "After.")))
+        advanceTimeBy(delayTime = 1.seconds)
+        runCurrent()
+        assertEquals(expected = "en:Open.", actual = engine.spoken.last())
+        advanceTimeBy(delayTime = 1500.milliseconds)
+        runCurrent()
+        assertEquals(expected = "en:After.", actual = engine.spoken.last())
+        assertFalse(actual = "en:Late." in engine.spoken)
+        assertFalse(actual = "en:Again." in engine.spoken)
+    }
+
+    @Test
+    fun anItemThatTheAppCannotPlayGetsTheReportFailedAtItsPlace() = runTest {
+        val player: SpeechPlayer = player(scope = this)
+        player.enqueueBroken(item = BrokenSpeech(output = "o1", index = 1, last = true))
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "Zero.")))
+        // An item of a kind that the app does not know is spoken as text.
+        player.enqueue(
+            item = speech(
+                json = Examples.speech(output = "o2", index = 0, last = true, text = "New kind.")
+                    .replace("\"reply\"", "\"status\""),
+            ),
+        )
+        advanceTimeBy(delayTime = 1.seconds)
+        runCurrent()
+        assertEquals(
+            expected = listOf(
+                "report o1/0 started",
+                "en:Zero.",
+                "report o1/0 ended",
+                "report o1/1 failed",
+                "report o2/0 started",
+                "en:New kind.",
+                "report o2/0 ended",
+            ),
+            actual = trace,
+        )
+    }
+
+    @Test
+    fun theShutdownEndsTheSpeechEngine() = runTest {
+        val player: SpeechPlayer = player(scope = this)
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 0, last = true, text = "One.")))
+        runCurrent()
+        player.shutdown()
+        assertEquals(expected = listOf("en:One.", "stop", "shutdown"), actual = engine.spoken)
     }
 }

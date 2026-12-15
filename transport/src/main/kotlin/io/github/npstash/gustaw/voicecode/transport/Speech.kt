@@ -102,6 +102,14 @@ internal class AndroidSpeechEngine(private val context: Context, private val log
     override fun stop() {
         started?.stop()
     }
+
+    override fun shutdown() {
+        val tts: TextToSpeech? = started
+        started = null
+        engine = null
+        waiting.clear()
+        tts?.shutdown()
+    }
 }
 
 /** The PCM audio of one WAV file. */

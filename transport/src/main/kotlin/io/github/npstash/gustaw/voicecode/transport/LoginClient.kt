@@ -47,7 +47,7 @@ private const val BODY_MAX: Int = 65536
 internal class LoginClient {
     suspend fun login(serviceUrl: String, request: LoginRequest, timeout: Duration): LoginOutcome {
         if (!serviceUrl.startsWith("https://")) {
-            return LoginOutcome.Unavailable(message = "The address of the service is not an https:// address")
+            return LoginOutcome.NotPossible(message = "The address of the service is not an https:// address")
         }
         return try {
             runInterruptible(Dispatchers.IO) {

@@ -95,12 +95,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Quality attribute:** Testability
 - **Source of stimulus:** CI
 - **Stimulus:** Runs the tests of the logic of the app.
-- **Environment:** GitHub Actions, on the JVM, with no device and no emulator. The network gives only the build tools and the libraries.
+- **Environment:** GitHub Actions, on the JVM, with no device, no emulator and no network.
 - **Artifact:** The module `core`
 - **Response:** The tests run with fakes of the ports of `core`.
 - **Response measure:** Tests of the logic that need a device, an emulator or the network = 0
 - **Related ADR:** —. Decision: `core` has no Android UI and no dependency on the transport.
-- **Verification (test):** the workflow `tests.yml` with `run.sh test`; the Gradle task `moduleChecks`.
+- **Verification (test):** the workflow `tests.yml` with `run.sh test`; the Gradle task `moduleChecks`. The build downloads the build tools and each library, also the Android runtime of the view tests, before the tests run; a test opens no connection.
 
 ## Scenario register
 

@@ -1,16 +1,21 @@
 package io.github.npstash.gustaw.voicecode.core.speech
 
+import io.github.npstash.gustaw.voicecode.core.ITEM_ORDER_WAIT
+import io.github.npstash.gustaw.voicecode.core.QUEUE_MAX
+import io.github.npstash.gustaw.voicecode.core.model.BrokenSpeech
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackEvent
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackReport
 import io.github.npstash.gustaw.voicecode.core.model.SoundsItem
 import io.github.npstash.gustaw.voicecode.core.model.SpeechItem
 import io.github.npstash.gustaw.voicecode.core.model.SpeechKind
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
+import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.PlayResult
 import io.github.npstash.gustaw.voicecode.core.ports.SoundData
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
 import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
 import java.util.Base64
+import java.util.TreeMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -19,36 +24,83 @@ import kotlinx.coroutines.launch
 /**
  * Plays the speech items in their order: one item at a time, each part in its language, and the sounds.
  * It gives a report for the start and the end of each item.
+ *
+ * The carrier does not keep the order of the items. The player puts them in order: the outputs in the
+ * order of their first item, the items of an output by their index. It waits a limited time for a missing item.
  */
 class SpeechPlayer(
     private val engine: SpeechEngine,
     private val sounds: SoundPlayer,
+    private val clock: Clock,
     private val scope: CoroutineScope,
     private val log: AppLog,
 ) {
-    private var queue: Channel<SpeechItem> = Channel(capacity = Channel.UNLIMITED)
+    /** One item in the order of the playback: an item to play, or an item that the app can only report. */
+    private sealed interface Step {
+        val index: Int
+        val last: Boolean
+
+        class Play(val item: SpeechItem) : Step {
+            override val index: Int = item.index
+            override val last: Boolean = item.last
+        }
+
+        class Broken(val item: BrokenSpeech) : Step {
+            override val index: Int = item.index
+            override val last: Boolean = item.last
+        }
+    }
+
+    /** The items of one output that wait for their turn. */
+    private class Output(val id: String) {
+        var next: Int = 0
+        val held: TreeMap<Int, Step> = TreeMap()
+    }
+
+    private var queue: Channel<Step> = Channel(capacity = QUEUE_MAX)
     private var worker: Job? = null
+    private var orderWait: Job? = null
+    private val outputs: ArrayDeque<Output> = ArrayDeque()
+
+    /** The last outputs that ended. A late item of one of them is dropped. */
+    private val ended: ArrayDeque<String> = ArrayDeque()
 
     /** Starts a new playback. Each report goes to the function. */
     fun start(onReport: (PlaybackReport) -> Unit) {
         stop()
-        val items: Channel<SpeechItem> = Channel(capacity = Channel.UNLIMITED)
-        queue = items
+        val steps: Channel<Step> = Channel(capacity = QUEUE_MAX)
+        queue = steps
         worker = scope.launch {
-            for (item in items) {
-                play(item = item, onReport = onReport)
+            for (step in steps) {
+                when (step) {
+                    is Step.Play -> play(item = step.item, onReport = onReport)
+                    is Step.Broken -> {
+                        log.warning(message = "Item ${step.item.index} of output ${step.item.output} is not valid: failed")
+                        onReport(report(output = step.item.output, index = step.item.index, event = PlaybackEvent.Failed))
+                    }
+                }
             }
         }
     }
 
     /** Ends the playback and drops each item that waits. */
     fun stop() {
+        orderWait?.cancel()
+        orderWait = null
+        outputs.clear()
+        ended.clear()
         val job: Job = worker ?: return
         worker = null
         queue.close()
         job.cancel()
         engine.stop()
         sounds.stop()
+    }
+
+    /** Ends the playback and the speech engine. */
+    fun shutdown() {
+        stop()
+        engine.shutdown()
     }
 
     /** Keeps the sounds of the connect. */
@@ -65,17 +117,94 @@ class SpeechPlayer(
     }
 
     fun enqueue(item: SpeechItem) {
-        queue.trySend(item)
+        accept(output = item.output, step = Step.Play(item = item))
     }
 
+    /** Takes an item that is not valid: the app reports it as failed at its place in the order. */
+    fun enqueueBroken(item: BrokenSpeech) {
+        accept(output = item.output, step = Step.Broken(item = item))
+    }
+
+    private fun accept(output: String, step: Step) {
+        if (worker == null) {
+            return
+        }
+        val known: Output? = outputs.firstOrNull { it.id == output }
+        if (known == null && output in ended) {
+            log.warning(message = "Item ${step.index} of output $output came after the end of the output and is dropped")
+            return
+        }
+        val target: Output = known ?: Output(id = output).also { outputs.addLast(it) }
+        if (step.index < target.next || step.index in target.held) {
+            log.warning(message = "Item ${step.index} of output $output came again or too late and is dropped")
+            return
+        }
+        target.held[step.index] = step
+        release()
+    }
+
+    /** Gives each item whose turn came to the playback. Starts the wait for a missing item. */
+    private fun release() {
+        var progress = false
+        while (outputs.isNotEmpty()) {
+            val head: Output = outputs.first()
+            val step: Step = head.held.remove(head.next) ?: break
+            progress = true
+            head.next += 1
+            if (queue.trySend(step).isFailure) {
+                log.warning(message = "The queue of the speech is full: item ${step.index} of output ${head.id} is dropped")
+            }
+            if (step.last) {
+                end(output = head)
+            }
+        }
+        // An item waits behind a missing one: an item of the first output, or an item of a later output.
+        val blocked: Boolean = outputs.any { it.held.isNotEmpty() }
+        if (progress || !blocked) {
+            orderWait?.cancel()
+            orderWait = null
+        }
+        if (blocked && orderWait == null) {
+            orderWait = scope.launch {
+                clock.wait(duration = ITEM_ORDER_WAIT)
+                orderWait = null
+                skipMissing()
+            }
+        }
+    }
+
+    private fun end(output: Output) {
+        outputs.remove(output)
+        ended.addLast(output.id)
+        while (ended.size > ENDED_OUTPUTS_MAX) {
+            ended.removeFirst()
+        }
+    }
+
+    private fun skipMissing() {
+        val head: Output = outputs.firstOrNull() ?: return
+        val first: Int? = head.held.keys.firstOrNull()
+        if (first == null) {
+            log.warning(message = "Output ${head.id}: no item ${head.next} came in ${ITEM_ORDER_WAIT.inWholeSeconds} s; the output ends")
+            end(output = head)
+        } else {
+            log.warning(message = "Output ${head.id}: item ${head.next} did not come in ${ITEM_ORDER_WAIT.inWholeSeconds} s; item $first follows")
+            head.next = first
+        }
+        release()
+    }
+
+    private fun report(output: String, index: Int, event: PlaybackEvent): PlaybackReport =
+        PlaybackReport(output = output, index = index, event = event)
+
     private suspend fun play(item: SpeechItem, onReport: (PlaybackReport) -> Unit) {
-        onReport(PlaybackReport(output = item.output, index = item.index, event = PlaybackEvent.Started))
+        onReport(report(output = item.output, index = item.index, event = PlaybackEvent.Started))
         val result: PlayResult = if (item.kind == SpeechKind.Sound) playSound(item = item) else speak(item = item)
         val event: PlaybackEvent = if (result == PlayResult.Done) PlaybackEvent.Ended else PlaybackEvent.Failed
         if (result == PlayResult.Failed) {
             log.warning(message = "The playback of item ${item.index} of output ${item.output} failed")
         }
-        onReport(PlaybackReport(output = item.output, index = item.index, event = event))
+        onReport(report(output = item.output, index = item.index, event = event))
     }
 
     private suspend fun playSound(item: SpeechItem): PlayResult {
@@ -95,5 +224,9 @@ class SpeechPlayer(
             }
         }
         return PlayResult.Done
+    }
+
+    private companion object {
+        const val ENDED_OUTPUTS_MAX: Int = 100
     }
 }

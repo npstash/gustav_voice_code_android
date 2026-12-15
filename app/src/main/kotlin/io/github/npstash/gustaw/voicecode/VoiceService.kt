@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.PowerManager
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
@@ -20,6 +22,7 @@ private const val ACTION_SHOW: String = "io.github.npstash.gustaw.voicecode.SHOW
 private const val ACTION_END: String = "io.github.npstash.gustaw.voicecode.END"
 private const val ACTION_DISCONNECT: String = "io.github.npstash.gustaw.voicecode.DISCONNECT"
 private const val EXTRA_STATE: String = "state"
+private const val WAKE_LOCK_TAG: String = "voicecode:connection"
 
 private fun stateText(context: Context, state: ConnectionState): String = context.getString(
     when (state) {
@@ -64,6 +67,8 @@ private fun notification(context: Context, state: ConnectionState): Notification
  * while the app is connected or reconnecting, also with the screen off.
  */
 class VoiceService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -71,16 +76,52 @@ class VoiceService : Service() {
             intent?.getStringExtra(EXTRA_STATE)?.let { name -> ConnectionState.entries.firstOrNull { it.name == name } }
                 ?: ConnectionState.Connecting
         // Each start of a foreground service must show its notification, also a start that ends the service.
-        startForeground(NOTIFICATION_ID, notification(context = this, state = state), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        try {
+            startForeground(
+                NOTIFICATION_ID,
+                notification(context = this, state = state),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            )
+        } catch (error: IllegalStateException) {
+            refused(error = error)
+            return START_NOT_STICKY
+        } catch (error: SecurityException) {
+            refused(error = error)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_END -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
-            ACTION_DISCONNECT ->
-                (application as VoiceCodeApp).graph.core.conversation.onAction(ConversationAction.Disconnect)
+            ACTION_DISCONNECT -> graph().core.conversation.onAction(ConversationAction.Disconnect)
+            else -> holdWakeLock()
         }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        super.onDestroy()
+    }
+
+    private fun graph(): AppGraph = (application as VoiceCodeApp).graph
+
+    /** The system did not allow the foreground service: the connection ends with the reason. */
+    private fun refused(error: RuntimeException) {
+        graph().core.session.fail(message = "The foreground service did not start: ${error.javaClass.simpleName}")
+        stopSelf()
+    }
+
+    /** Keeps the processor on with the screen off, on battery too, while the service runs. */
+    @SuppressLint("WakelockTimeout")
+    private fun holdWakeLock() {
+        if (wakeLock == null) {
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+                .also { it.acquire() }
+        }
     }
 }
 
@@ -88,7 +129,8 @@ class VoiceService : Service() {
 class ServiceForegroundControl(private val context: Context, private val log: AppLog) : ForegroundControl {
     private var started: Boolean = false
 
-    override fun start(state: ConnectionState) {
+    override fun start(state: ConnectionState): Boolean {
+        started = false
         try {
             context.startForegroundService(intent(action = ACTION_SHOW, state = state))
             started = true
@@ -98,6 +140,7 @@ class ServiceForegroundControl(private val context: Context, private val log: Ap
         } catch (error: SecurityException) {
             log.warning(message = "The foreground service did not start: $error")
         }
+        return started
     }
 
     override fun update(state: ConnectionState) {

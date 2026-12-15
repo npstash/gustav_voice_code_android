@@ -18,6 +18,9 @@ sealed interface Parsed<out T> {
     data class Invalid(val reason: String) : Parsed<Nothing>
 }
 
+/** What the app knows of a speech item that it cannot play. */
+data class BrokenSpeech(val output: String, val index: Int, val last: Boolean)
+
 /** Reads and writes the messages of the service as JSON. */
 object Wire {
     private val contentTypes: Set<String> =
@@ -36,6 +39,29 @@ object Wire {
 
     fun parseSpeech(text: String): Parsed<SpeechTopicItem> =
         parseTyped(text = text, types = speechTypes, strategy = SpeechTopicItem.serializer())
+
+    /**
+     * The output, the index and the mark `last` of a speech item that is not valid, if the text has them.
+     * The app reports such an item as failed, so that the service does not wait for it.
+     */
+    fun brokenSpeech(text: String): BrokenSpeech? {
+        val element: JsonObject = try {
+            json.parseToJsonElement(text) as? JsonObject
+        } catch (_: SerializationException) {
+            null
+        } ?: return null
+        val type: JsonPrimitive? = element["type"] as? JsonPrimitive
+        val output: JsonPrimitive? = element["output"] as? JsonPrimitive
+        val index: Int? = (element["index"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
+        if (type?.content != "speech" || output == null || !output.isString || index == null) {
+            return null
+        }
+        return BrokenSpeech(
+            output = output.content,
+            index = index,
+            last = (element["last"] as? JsonPrimitive)?.content == "true",
+        )
+    }
 
     fun content(item: ContentItem): String = json.encodeToString(ContentItem.serializer(), item)
 

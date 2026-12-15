@@ -10,13 +10,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import io.github.npstash.gustaw.voicecode.core.AppCore
 import io.github.npstash.gustaw.voicecode.ui.AppUi
-import kotlinx.coroutines.CompletableDeferred
 
 /** Shows the UI with the states of the view logics. The connection does not depend on it. */
 class MainActivity : ComponentActivity() {
-    private var answer: CompletableDeferred<Unit>? = null
+    // A new activity gets the result of a dialog that the activity before it started.
     private val launcher: ActivityResultLauncher<Array<String>> =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer?.complete(Unit) }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { graph.permissions.answered() }
 
     private val graph: AppGraph
         get() = (application as VoiceCodeApp).graph
@@ -48,18 +47,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        graph.permissions.ask = { permissions ->
-            val pending: CompletableDeferred<Unit> = CompletableDeferred()
-            answer = pending
-            launcher.launch(permissions.toTypedArray())
-            pending.await()
-        }
+        graph.permissions.show = { permissions -> launcher.launch(permissions.toTypedArray()) }
         // The owner can change the local file while the app is not on the screen.
         graph.core.settings.reload()
     }
 
     override fun onStop() {
-        graph.permissions.ask = null
+        graph.permissions.show = null
         super.onStop()
     }
 }

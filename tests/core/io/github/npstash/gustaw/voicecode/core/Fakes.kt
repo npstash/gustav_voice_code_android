@@ -188,6 +188,10 @@ class FakeSpeechEngine : SpeechEngine {
     override fun stop() {
         spoken += "stop"
     }
+
+    override fun shutdown() {
+        spoken += "shutdown"
+    }
 }
 
 class FakeSoundPlayer : SoundPlayer {
@@ -235,8 +239,14 @@ class FakeForeground : ForegroundControl {
     val running: Boolean
         get() = calls.lastIndexOf("start") > calls.lastIndexOf("stop")
 
-    override fun start(state: ConnectionState) {
-        calls += "start"
+    /** False: the system refuses the start. */
+    var startWorks: Boolean = true
+
+    override fun start(state: ConnectionState): Boolean {
+        if (startWorks) {
+            calls += "start"
+        }
+        return startWorks
     }
 
     override fun update(state: ConnectionState) {
@@ -251,7 +261,12 @@ class FakeForeground : ForegroundControl {
 class FakePermissions : Permissions {
     var answer: PermissionAnswer = PermissionAnswer(recordAudio = true, notifications = true, bluetooth = true)
 
-    override suspend fun request(): PermissionAnswer = answer
+    var requests: Int = 0
+
+    override suspend fun request(): PermissionAnswer {
+        requests += 1
+        return answer
+    }
 }
 
 /** The clock of the test scheduler. */

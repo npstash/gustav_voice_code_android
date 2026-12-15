@@ -4,7 +4,9 @@ import io.github.npstash.gustaw.voicecode.core.channel.toJson
 import io.github.npstash.gustaw.voicecode.core.config.ConfigKey
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ContentItem
+import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
+import io.github.npstash.gustaw.voicecode.core.view.CommandsAction
 import io.github.npstash.gustaw.voicecode.core.view.CommandsState
 import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
 import io.github.npstash.gustaw.voicecode.core.view.ConversationState
@@ -198,7 +200,8 @@ class FunctionalTest {
         app.core.conversation.onAction(ConversationAction.Disconnect)
         advanceTimeBy(delayTime = 10.seconds)
         runCurrent()
-        assertEquals(expected = "stop", actual = app.speechEngine.spoken.last())
+        // The disconnect stops the speech and ends the speech engine.
+        assertEquals(expected = listOf("stop", "shutdown"), actual = app.speechEngine.spoken.takeLast(2))
         assertFalse(actual = "en:Never spoken." in app.speechEngine.spoken)
     }
 
@@ -229,6 +232,86 @@ class FunctionalTest {
         assertEquals(
             expected = app.core.conversation.state.value.entries.map { it.text },
             actual = listOf("What is the date", "It is Monday", "A new reply"),
+        )
+    }
+
+    @Test
+    fun theAppAsksForThePermissionsAndConnectsWithoutAFunctionThatTheUserRefused() = runTest {
+        val refused = TestApp(scope = this)
+        refused.permissions.answer = PermissionAnswer(recordAudio = false, notifications = true, bluetooth = true)
+        refused.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertEquals(expected = 1, actual = refused.permissions.requests)
+        assertEquals(expected = ConnectionState.Failed, actual = refused.core.conversation.state.value.connection)
+        assertEquals(
+            expected = "No permission to record audio",
+            actual = refused.core.conversation.state.value.connectionMessage,
+        )
+        assertEquals(expected = emptyList(), actual = refused.link.calls)
+        assertFalse(actual = refused.foreground.running)
+
+        val partly = TestApp(scope = this)
+        partly.permissions.answer = PermissionAnswer(recordAudio = true, notifications = true, bluetooth = false)
+        connect(app = partly)
+        assertEquals(expected = 1, actual = partly.permissions.requests)
+        assertEquals(
+            expected = "No permission for Bluetooth devices",
+            actual = partly.core.conversation.state.value.connectionMessage,
+        )
+    }
+
+    @Test
+    fun theViewCommandsRunsACommandOfTheServiceAndShowsItsOutput() = runTest {
+        val app = TestApp(scope = this)
+        app.link.administrator = false
+        connect(app = app)
+        assertEquals(expected = emptyList(), actual = app.core.commands.state.value.commands)
+        startItems(app = app)
+        runCurrent()
+        // The user is not an administrator: no global command.
+        assertEquals(expected = listOf("Status", "Agent"), actual = app.core.commands.state.value.commands.map { it.title })
+
+        app.core.commands.onAction(CommandsAction.Run(commandId = "agent"))
+        runCurrent()
+        val request: String = app.core.commands.state.value.running.orEmpty()
+        app.link.content(json = Examples.commandOutput(seq = 6, request = request))
+        runCurrent()
+        val output = app.core.commands.state.value.output
+        assertEquals(expected = listOf("Current agent: claude"), actual = output?.lines)
+        assertEquals(expected = listOf("Back", "codex", "Model"), actual = output?.choices?.map { it.label })
+        assertEquals(expected = "Applies to a new chat", actual = output?.choices?.last()?.note)
+
+        app.core.commands.onAction(CommandsAction.Choose(number = 2, value = "fast"))
+        runCurrent()
+        val run = json(text = app.link.rpc(method = RpcMethod.Run).last()).jsonObject
+        assertEquals(expected = "\"agent\"", actual = run.getValue("command").toString())
+        assertEquals(expected = "2", actual = run.getValue("choice").toString())
+        assertEquals(expected = "\"fast\"", actual = run.getValue("value").toString())
+
+        // The view starts empty at each connect.
+        app.core.conversation.onAction(ConversationAction.Disconnect)
+        runCurrent()
+        connect(app = app)
+        assertEquals(expected = CommandsState(available = true), actual = app.core.commands.state.value)
+    }
+
+    @Test
+    fun aSpeechItemThatIsNotValidGetsTheReportFailed() = runTest {
+        val app = TestApp(scope = this)
+        app.core.settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "app"))
+        connect(app = app)
+        // The item has no parts: the app cannot play it. The service still waits for its report.
+        app.link.speech(json = """{"type": "speech", "output": "o1", "index": 0, "last": true, "kind": "reply"}""")
+        app.link.speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Next."))
+        advanceTimeBy(delayTime = 1.seconds)
+        runCurrent()
+        assertEquals(
+            expected = listOf(
+                """{"output":"o1","index":0,"event":"failed"}""",
+                """{"output":"o2","index":0,"event":"started"}""",
+                """{"output":"o2","index":0,"event":"ended"}""",
+            ),
+            actual = app.link.rpc(method = RpcMethod.Playback),
         )
     }
 }

@@ -26,6 +26,8 @@ data class ChoiceView(
     val number: Int,
     val label: String,
     val current: String?,
+    /** A text of the service about the choice, e.g. when its value applies. */
+    val note: String? = null,
     /** The choice needs a value from a field. */
     val needsValue: Boolean,
 )
@@ -128,6 +130,7 @@ class CommandsLogic(
                             number = it.number,
                             label = it.label,
                             current = it.current,
+                            note = it.note,
                             needsValue = it.input == ChoiceInput.Text,
                         )
                     },

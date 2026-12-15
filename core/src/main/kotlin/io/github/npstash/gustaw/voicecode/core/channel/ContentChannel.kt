@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode.core.channel
 
+import io.github.npstash.gustaw.voicecode.core.QUEUE_MAX
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionItem
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ContentItem
@@ -35,11 +36,13 @@ fun ContentItem.toJson(): String = Wire.content(item = this)
 /**
  * Gives each content item and each change of the connection state to each receiver, in order.
  * Each receiver has its own queue, so that a slow receiver does not stop the others.
+ * A queue has a maximum: the channel removes a receiver whose queue is full.
  */
 class ContentChannel(
     private val scope: CoroutineScope,
     private val log: AppLog,
     private val replayMax: Int = CHANNEL_REPLAY_MAX,
+    private val queueMax: Int = QUEUE_MAX,
 ) {
     private sealed interface Request {
         class Publish(val item: ContentItem) : Request
@@ -49,12 +52,12 @@ class ContentChannel(
         class Unregister(val entry: Entry) : Request
     }
 
-    private class Entry(val receiver: ContentReceiver) {
-        val queue: Channel<ContentItem> = Channel(capacity = Channel.UNLIMITED)
+    private class Entry(val receiver: ContentReceiver, queueMax: Int) {
+        val queue: Channel<ContentItem> = Channel(capacity = queueMax)
         var job: Job? = null
     }
 
-    private val requests: Channel<Request> = Channel(capacity = Channel.UNLIMITED)
+    private val requests: Channel<Request> = Channel(capacity = queueMax)
     private val entries: MutableList<Entry> = mutableListOf()
     private val replay: ArrayDeque<ContentItem> = ArrayDeque()
 
@@ -71,12 +74,14 @@ class ContentChannel(
     }
 
     fun publish(item: ContentItem) {
-        requests.trySend(Request.Publish(item = item))
+        if (requests.trySend(Request.Publish(item = item)).isFailure) {
+            log.warning(message = "The content channel is full: an item is dropped")
+        }
     }
 
     /** Registers a receiver. It gets the items of the current connection first, then each new item. */
     fun register(receiver: ContentReceiver): Registration {
-        val entry = Entry(receiver = receiver)
+        val entry = Entry(receiver = receiver, queueMax = queueMax)
         requests.trySend(Request.Register(entry = entry))
         return object : Registration {
             override fun unregister() {
@@ -99,8 +104,11 @@ class ContentChannel(
         while (replay.size > replayMax) {
             replay.removeFirst()
         }
-        for (entry in entries) {
-            entry.queue.trySend(item)
+        // A receiver that does not take its items in time must not make the app keep them without a limit.
+        val full: List<Entry> = entries.filter { it.queue.trySend(item).isFailure }
+        for (entry in full) {
+            log.warning(message = "A receiver of the content channel is too slow and is removed: its queue is full")
+            remove(entry = entry)
         }
     }
 

@@ -198,7 +198,7 @@ private fun EntryRow(entry: ConversationEntry) {
     val fromUser: Boolean =
         entry.kind == EntryKind.Spoken || entry.kind == EntryKind.Typed || entry.kind == EntryKind.NotSent
     val alignment: Alignment = when {
-        entry.kind == EntryKind.Notice -> Alignment.Center
+        entry.kind == EntryKind.Notice || entry.kind == EntryKind.Unknown -> Alignment.Center
         fromUser -> Alignment.CenterEnd
         else -> Alignment.CenterStart
     }
@@ -302,12 +302,14 @@ private fun phaseLabel(phase: ConversationPhase): String = when (phase) {
     ConversationPhase.Listening -> "Listening"
     ConversationPhase.Working -> "Working"
     ConversationPhase.Speaking -> "Speaking"
+    ConversationPhase.Unknown -> "Other state"
 }
 
 private fun agentStateLabel(state: AgentState): String = when (state) {
     AgentState.Idle -> "idle"
     AgentState.Working -> "working"
     AgentState.Stopped -> "stopped"
+    AgentState.Unknown -> "other state"
 }
 
 private fun entryLabel(kind: EntryKind): String = when (kind) {
@@ -316,6 +318,7 @@ private fun entryLabel(kind: EntryKind): String = when (kind) {
     EntryKind.Typed -> "typed"
     EntryKind.Reply -> "reply"
     EntryKind.Notice -> "notice"
+    EntryKind.Unknown -> "entry"
 }
 
 private fun clockTime(time: String?): String? {

@@ -25,63 +25,100 @@ enum class SpeechSide {
 }
 
 /** The state of the conversation at the service. */
-@Serializable
+@Serializable(with = ConversationPhaseSerializer::class)
 enum class ConversationPhase {
     Listening,
     Working,
     Speaking,
+
+    /** A value of the service that the app does not know. */
+    Unknown,
 }
 
-@Serializable
+internal object ConversationPhaseSerializer : FallbackEnumSerializer<ConversationPhase>(
+    name = "ConversationPhase",
+    values = mapOf(
+        "Listening" to ConversationPhase.Listening,
+        "Working" to ConversationPhase.Working,
+        "Speaking" to ConversationPhase.Speaking,
+    ),
+    fallback = ConversationPhase.Unknown,
+)
+
+@Serializable(with = AgentStateSerializer::class)
 enum class AgentState {
-    @SerialName("idle")
     Idle,
-
-    @SerialName("working")
     Working,
-
-    @SerialName("stopped")
     Stopped,
+
+    /** A value of the service that the app does not know. */
+    Unknown,
 }
 
-@Serializable
+internal object AgentStateSerializer : FallbackEnumSerializer<AgentState>(
+    name = "AgentState",
+    values = mapOf("idle" to AgentState.Idle, "working" to AgentState.Working, "stopped" to AgentState.Stopped),
+    fallback = AgentState.Unknown,
+)
+
+@Serializable(with = EntryKindSerializer::class)
 enum class EntryKind {
-    @SerialName("spoken")
     Spoken,
-
-    @SerialName("not_sent")
     NotSent,
-
-    @SerialName("typed")
     Typed,
-
-    @SerialName("reply")
     Reply,
-
-    @SerialName("notice")
     Notice,
+
+    /** A value of the service that the app does not know. */
+    Unknown,
 }
 
-@Serializable
+internal object EntryKindSerializer : FallbackEnumSerializer<EntryKind>(
+    name = "EntryKind",
+    values = mapOf(
+        "spoken" to EntryKind.Spoken,
+        "not_sent" to EntryKind.NotSent,
+        "typed" to EntryKind.Typed,
+        "reply" to EntryKind.Reply,
+        "notice" to EntryKind.Notice,
+    ),
+    fallback = EntryKind.Unknown,
+)
+
+@Serializable(with = DeliveryResultSerializer::class)
 enum class DeliveryResult {
-    @SerialName("waiting")
     Waiting,
-
-    @SerialName("accepted")
     Accepted,
-
-    @SerialName("failed")
     Failed,
+
+    /** A value of the service that the app does not know. */
+    Unknown,
 }
 
-@Serializable
+internal object DeliveryResultSerializer : FallbackEnumSerializer<DeliveryResult>(
+    name = "DeliveryResult",
+    values = mapOf(
+        "waiting" to DeliveryResult.Waiting,
+        "accepted" to DeliveryResult.Accepted,
+        "failed" to DeliveryResult.Failed,
+    ),
+    fallback = DeliveryResult.Unknown,
+)
+
+@Serializable(with = ChoiceInputSerializer::class)
 enum class ChoiceInput {
-    @SerialName("none")
     None,
-
-    @SerialName("text")
     Text,
+
+    /** A value of the service that the app does not know. */
+    Unknown,
 }
+
+internal object ChoiceInputSerializer : FallbackEnumSerializer<ChoiceInput>(
+    name = "ChoiceInput",
+    values = mapOf("none" to ChoiceInput.None, "text" to ChoiceInput.Text),
+    fallback = ChoiceInput.Unknown,
+)
 
 @Serializable
 data class AgentChat(
@@ -103,6 +140,7 @@ data class Choice(
     val number: Int,
     val label: String,
     val current: String? = null,
+    val note: String? = null,
     val input: ChoiceInput,
 )
 

@@ -154,3 +154,31 @@
 - 20261215-121 Fable-5.2 2cb0761ebd83 While the app waits for the next login, the view Conversation shows the button Try now, which sends the action Connect
 - 20261215-122 Fable-5.2 2cb0761ebd83 A change of the network during a try gives the next login with no wait; a Connect of the user outside of a wait starts nothing
 - 20261215-123 Fable-5.2 2cb0761ebd83 The text form of the action that sets a value in the view Settings does not have the value
+- 20261216-01 Nestor de98877d229b The user moves a headset with two hosts by hand: the action Release with the name of the device closes the voice link at once and uses the next device that is not a Bluetooth device; it is in the view Conversation and in the notification, it does not change the choice, and no timed try follows
+- 20261216-02 Nestor de98877d229b After a release the app uses the device again when it connects again, with the action Use, or with a selection in the view Devices
+- 20261216-03 Nestor de98877d229b An end of a voice link that belongs to an earlier link, or that comes before the new link was up, is not an action of the user; a link that does not open at a start of the audio gets a limited number of tries, as after a call
+- 20261216-04 Nestor de98877d229b The audio of the call, the voice link and the calls are state machines: a transition function with states, events and effects and with no Android type, no clock and no coroutine; timers are effects and events with an identity; one transition table; a thin executor runs the effects on one thread; the class of 20261215-77 becomes this machine and its executor
+- 20261216-05 Nestor de98877d229b A typed command shows only the captions waits and failed with the reason
+- 20261216-06 Nestor de98877d229b An entry of the history looks as a new entry
+- 20261216-07 Nestor de98877d229b The timed tries to join again stop after 5 minutes without a connection: the wake lock is released; a return or a change of the network, Try now and Connect give one round of tries; the view and the notification say that the app waits
+- 20261216-08 Nestor de98877d229b A change of a setting applies at the next login, also at an automatic one, and the view Settings says so
+- 20261216-09 Nestor de98877d229b Speech that comes during a call is spoken after the call: the app sends voice_code.hold when the voice gate closes and opens, and again after each Welcome during a call; the mute of the playback stays
+- 20261216-10 Fable-5.2 de98877d229b The call audio machine has three machines that share facts: the life of the audio, the call of the system, and the voice link of the wanted Bluetooth device
+- 20261216-11 Fable-5.2 de98877d229b The selection of the device switch, the timers, the list of the devices and the voice gate are made from the state in one place after each transition; a transition sends none of them itself
+- 20261216-12 Fable-5.2 de98877d229b The life machine of transport keeps the audio for AUDIO_KEEP_MAX after the end of a room; the session has no timer for the audio; this replaces the place of 20261215-118
+- 20261216-13 Fable-5.2 de98877d229b Each event of the system has the number of the start of the audio of its listener; the machine ignores an event of an earlier start and a timer that its state does not have
+- 20261216-14 Fable-5.2 de98877d229b The settle time is CALL_WINDOW (3 s) after the start of the audio, after the end of a call and after the app left a link that was open or opening; in it an end of an open link gives new tries, and a Bluetooth device that shows up gets new tries if its link does not open
+- 20261216-15 Fable-5.2 de98877d229b In the state Opening the report of an end of a voice link is ignored in the settle time: the timer LINK_OPEN_WAIT tells if the link opens
+- 20261216-16 Fable-5.2 de98877d229b The app does not read the route that the system has at the start of the audio; only a later event of the route shows a voice link
+- 20261216-17 Fable-5.2 de98877d229b A route of the system that shows a Bluetooth device does not take a device that the user released
+- 20261216-18 Fable-5.2 de98877d229b A link that the user asked for with Use or with a selection gets no new try, also in the settle time and during the tries after a call
+- 20261216-19 Fable-5.2 de98877d229b A release during a call, and a release during the tries, ends the restore of the device; a release of the user is kept across a call
+- 20261216-20 Fable-5.2 de98877d229b A microphone that is not published at the start of the audio leaves the audio as it was: off after a start from off, kept with its running time limit else
+- 20261216-21 Fable-5.2 de98877d229b The foreground service stays while the app makes no timed try, so that the change of the network and the notification can start a try; only the wake lock is released
+- 20261216-22 Fable-5.2 de98877d229b One round of tries after the end of the timed tries has REJOIN_ROUND_TIME (1 min), with the waits from REJOIN_INTERVAL
+- 20261216-23 Fable-5.2 de98877d229b The notification has the action Try now while the app makes no timed try
+- 20261216-24 Fable-5.2 de98877d229b A typed command whose call has no answer yet shows no caption
+- 20261216-25 Fable-5.2 de98877d229b The hold of the outputs goes out in the queue of the playback reports, before the speech player stops; with the speech side app the player drops its items with no playback report
+- 20261216-26 Fable-5.2 de98877d229b A hold that the service refuses with bad_request or with the RPC error 1400 gives one INFO line and no other effect
+- 20261216-27 Fable-5.2 de98877d229b A room without the microphone track after a full reconnect of the SDK still gives a new join; the app does not publish the track itself
+- 20261216-28 Fable-5.2 de98877d229b The measuring program of the audio round trip is a Python program in tests/roundtrip with its own runtime in .local_assets; it reads the key and the secret of the LiveKit server only from the environment

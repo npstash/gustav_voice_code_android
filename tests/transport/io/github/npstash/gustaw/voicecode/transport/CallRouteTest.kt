@@ -9,15 +9,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.DurationUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -33,11 +30,6 @@ private class WarningLog : AppLog {
     override fun warning(message: String) {
         warnings += message
     }
-}
-
-private class SchedulerTime(private val scheduler: TestCoroutineScheduler) :
-    AbstractLongTimeSource(unit = DurationUnit.MILLISECONDS) {
-    override fun read(): Long = scheduler.currentTime
 }
 
 private val SPEAKER: AudioDevice = AudioDevice(id = "Speaker:Speakerphone", name = "Speakerphone", kind = AudioDeviceKind.Speaker)
@@ -79,14 +71,52 @@ private class FakeSystem(private val scope: TestScope) {
     var devices: List<AudioDevice> = listOf(SPEAKER, EARPIECE)
     private var selected: String = SPEAKER.id
 
-    val route: CallRoute = CallRoute(
+    /** The numbers of the starts of the device switch, and the number of its stops. */
+    val starts: MutableList<Int> = mutableListOf()
+    var stops: Int = 0
+
+    /** The number of the start of the audio whose listeners give the events of the system. */
+    private var audio: Int = 0
+    private var gateOpen: Boolean = true
+    val machine: CallRoute = CallRoute(
         scope = scope.backgroundScope,
         log = log,
-        time = SchedulerTime(scheduler = scope.testScheduler),
+        switchOn = {
+            audio = it
+            starts += it
+        },
+        switchOff = { stops += 1 },
         select = { deviceId -> onSelect(deviceId = deviceId) },
-        publish = { lists += it },
-        onCall = { calls += it },
+        show = { view ->
+            lists += view.list
+            if (view.gateOpen != gateOpen) {
+                gateOpen = view.gateOpen
+                calls += !gateOpen
+            }
+        },
     )
+
+    /** The events of the system and of the user, as the audio devices of the app give them to the machine. */
+    inner class Events {
+        fun onDevices(devices: List<AudioDevice>, selectedId: String?) =
+            machine.send(event = AudioEvent.Devices(audio = audio, devices = devices, selectedId = selectedId))
+
+        fun onRoute(kind: AudioDeviceKind?) = machine.send(event = AudioEvent.Route(audio = audio, kind = kind))
+
+        fun onLinkClosed() = machine.send(event = AudioEvent.LinkClosed(audio = audio))
+
+        fun onModeCall(active: Boolean) = machine.send(event = AudioEvent.ModeCall(audio = audio, active = active))
+
+        fun onFocusCall(active: Boolean) = machine.send(event = AudioEvent.FocusCall(audio = audio, active = active))
+
+        fun use() = machine.send(event = AudioEvent.Use)
+
+        fun release() = machine.send(event = AudioEvent.Release)
+
+        fun choose(deviceId: String?) = machine.send(event = AudioEvent.Choose(deviceId = deviceId))
+    }
+
+    val route: Events = Events()
 
     val list: AudioDeviceList
         get() = lists.last()
@@ -98,6 +128,7 @@ private class FakeSystem(private val scope: TestScope) {
     fun newSelections(): List<String> = selections.map { it.second }.also { selections.clear() }
 
     fun start() {
+        machine.send(event = AudioEvent.Start)
         route.onModeCall(active = false)
         route.onRoute(kind = AudioDeviceKind.Speaker)
         route.onDevices(devices = devices, selectedId = selected)
@@ -156,11 +187,11 @@ class CallRouteTest {
         return system
     }
 
-    /** A system with the headset in use. */
+    /** A system with the headset in use, some time after the start of the audio. */
     private fun TestScope.withHeadset(): FakeSystem {
         val system: FakeSystem = started()
         system.connect(device = HEADSET)
-        advanceTimeBy(delayTime = 2.seconds)
+        advanceTimeBy(delayTime = 5.seconds)
         assertEquals(expected = HEADSET.id, actual = system.list.selectedId)
         assertNull(actual = system.list.waitingId)
         system.newSelections()
@@ -309,6 +340,7 @@ class CallRouteTest {
     @Test
     fun aCarKitWhoseVoiceLinkDoesNotOpenGivesTheSpeakerAndWaitsForTheUser() = runTest {
         val system: FakeSystem = started()
+        advanceTimeBy(delayTime = 5.seconds)
         // The car connects its hands-free profile, and it refuses the voice link.
         system.headset = FakeSystem.Headset.Refuses
         system.connect(device = CAR)
@@ -501,9 +533,9 @@ class CallRouteTest {
         runCurrent()
         assertEquals(expected = listOf(EARPIECE.id), actual = system.newSelections())
 
-        // The end of the room during a call ends the call for the app.
+        // The end of the audio during a call ends the call for the app.
         system.route.onFocusCall(active = true)
-        system.route.close()
+        system.machine.send(event = AudioEvent.Stop)
         assertFalse(actual = system.calls.last())
     }
 
@@ -524,5 +556,223 @@ class CallRouteTest {
         assertEquals(expected = listOf(HEADSET.id), actual = system.newSelections())
         advanceTimeBy(delayTime = 1.seconds)
         assertEquals(expected = HEADSET.id, actual = system.list.selectedId)
+    }
+
+    @Test
+    fun theOrderOfTheLogOfTheVersion013AtARejoinKeepsTheHeadset() = runTest {
+        // The log of the S23 of 23:20: the audio starts again 0.4 s after the end of the audio before. The end
+        // of the old voice link comes 378 ms after the start, the devices 25 ms later, and 57 ms after them the
+        // next event. The user did not move the headphones.
+        val before = FakeSystem(scope = this)
+        before.start()
+        advanceTimeBy(delayTime = 378.milliseconds)
+        before.route.onLinkClosed()
+        advanceTimeBy(delayTime = 25.milliseconds)
+        before.connect(device = HEADSET)
+        advanceTimeBy(delayTime = 57.milliseconds)
+        // A second end of the old link directly after the selection of the headset.
+        before.route.onLinkClosed()
+        advanceTimeBy(delayTime = 2.seconds)
+        assertEquals(expected = emptyList(), actual = before.selections)
+        assertEquals(expected = emptyList(), actual = before.log.warnings)
+        assertInUse(system = before)
+
+        // The same order, and the system shows the route of the old link before its end.
+        val after = FakeSystem(scope = this)
+        after.start()
+        advanceTimeBy(delayTime = 378.milliseconds)
+        after.route.onLinkClosed()
+        advanceTimeBy(delayTime = 25.milliseconds)
+        after.connect(device = HEADSET)
+        advanceTimeBy(delayTime = 57.milliseconds)
+        after.route.onRoute(kind = AudioDeviceKind.Bluetooth)
+        val closed: Double = after.now
+        after.route.onRoute(kind = AudioDeviceKind.Speaker)
+        after.route.onLinkClosed()
+        advanceTimeBy(delayTime = 3.seconds)
+        // The app does not leave the headset alone: a try is planned. The link that the device switch asked for
+        // at the start opens 0.6 s after its selection, before the try: the app uses the headset from then.
+        assertEquals(expected = listOf(closed to SPEAKER.id, closed + 0.543 to HEADSET.id), actual = after.selections)
+        assertEquals(expected = 1, actual = after.log.warnings.size)
+        assertTrue(actual = after.log.warnings.single().contains(other = "A try follows in 1 s"))
+        assertInUse(system = after)
+    }
+
+    @Test
+    fun aLinkThatDoesNotOpenAtTheStartOfTheAudioGetsThreeNewTries() = runTest {
+        val away: FakeSystem = started()
+        away.headset = FakeSystem.Headset.Away
+        away.connect(device = HEADSET)
+        advanceTimeBy(delayTime = 30.minutes)
+        // The device switch selected the headset at the start. Each try waits 4 s; the waits are 1 s, 3 s and 6 s.
+        assertEquals(
+            expected = listOf(5.0, 12.0, 22.0),
+            actual = away.selections.filter { it.second == HEADSET.id }.map { it.first },
+        )
+        assertEquals(
+            expected = listOf(4.0, 9.0, 16.0, 26.0),
+            actual = away.selections.filter { it.second == SPEAKER.id }.map { it.first },
+        )
+        assertEquals(expected = SPEAKER.id, actual = away.list.selectedId)
+        assertEquals(expected = HEADSET.id, actual = away.list.waitingId)
+        assertTrue(actual = away.log.warnings.last().contains(other = "until the user asks"))
+
+        // A headset that refuses the link at the start and takes it at the second try.
+        val late: FakeSystem = started()
+        val start: Double = late.now
+        late.headset = FakeSystem.Headset.Refuses
+        late.connect(device = HEADSET)
+        advanceTimeBy(delayTime = 4500.milliseconds)
+        assertEquals(expected = listOf(start + 4.0 to SPEAKER.id), actual = late.selections)
+        late.headset = FakeSystem.Headset.Here
+        advanceTimeBy(delayTime = 2.seconds)
+        assertEquals(expected = listOf(start + 4.0 to SPEAKER.id, start + 5.0 to HEADSET.id), actual = late.selections)
+        assertInUse(system = late)
+    }
+
+    @Test
+    fun theAudioStaysForALimitedTimeWithoutARoomAndStartsAgainAfterIt() = runTest {
+        val system: FakeSystem = withHeadset()
+        // The app left the room and joins again in time: the device switch and the voice link stay.
+        system.machine.send(event = AudioEvent.RoomLeft)
+        advanceTimeBy(delayTime = 59.seconds)
+        assertTrue(actual = system.list.active)
+        assertEquals(expected = HEADSET.id, actual = system.list.selectedId)
+        system.machine.send(event = AudioEvent.Start)
+        advanceTimeBy(delayTime = 10.minutes)
+        assertEquals(expected = listOf(1), actual = system.starts)
+        assertEquals(expected = 0, actual = system.stops)
+        assertEquals(expected = emptyList(), actual = system.newSelections())
+        assertEquals(expected = HEADSET.id, actual = system.list.selectedId)
+
+        // No room comes in AUDIO_KEEP_MAX (60 s): the audio goes off.
+        system.machine.send(event = AudioEvent.RoomLeft)
+        system.machine.send(event = AudioEvent.RoomLeft)
+        advanceTimeBy(delayTime = 59.seconds)
+        assertTrue(actual = system.list.active)
+        advanceTimeBy(delayTime = 2.seconds)
+        assertFalse(actual = system.list.active)
+        assertEquals(expected = 1, actual = system.stops)
+        assertTrue(actual = system.log.warnings.single().contains(other = "the audio of the call goes off"))
+        // A late event of the audio that ended changes nothing.
+        val lists: Int = system.lists.size
+        system.route.onLinkClosed()
+        system.route.onRoute(kind = AudioDeviceKind.Bluetooth)
+        system.route.use()
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = lists, actual = system.lists.size)
+        assertEquals(expected = emptyList(), actual = system.newSelections())
+
+        // The next room starts the audio again. The end of the old link comes then: the headset is used.
+        system.devices = listOf(SPEAKER, EARPIECE)
+        system.start()
+        assertEquals(expected = listOf(1, 2), actual = system.starts)
+        advanceTimeBy(delayTime = 100.milliseconds)
+        system.connect(device = HEADSET)
+        system.route.onLinkClosed()
+        advanceTimeBy(delayTime = 2.seconds)
+        assertEquals(expected = 1, actual = system.log.warnings.size)
+        assertInUse(system = system)
+
+        // The end of the connection switches the audio off at once.
+        system.machine.send(event = AudioEvent.Stop)
+        assertFalse(actual = system.list.active)
+        assertEquals(expected = 2, actual = system.stops)
+    }
+
+    @Test
+    fun theUserReleasesTheHeadsetAndTheAppLeavesItAloneUntilTheUserAsks() = runTest {
+        val system: FakeSystem = withHeadset()
+        assertEquals(expected = HEADSET.id, actual = system.list.releaseId)
+        val released: Double = system.now
+        system.route.release()
+        runCurrent()
+        // The speaker at once: the voice link closes, and the headphones can go to the other host.
+        assertEquals(expected = listOf(released to SPEAKER.id), actual = system.selections)
+        assertEquals(expected = SPEAKER.id, actual = system.list.selectedId)
+        assertEquals(expected = HEADSET.id, actual = system.list.waitingId)
+        assertNull(actual = system.list.releaseId)
+        assertEquals(expected = emptyList(), actual = system.log.warnings)
+        // The end of the link, a route of the system and a call do not take the headphones back. No try follows.
+        system.route.onLinkClosed()
+        system.route.onRoute(kind = AudioDeviceKind.Bluetooth)
+        system.route.onRoute(kind = AudioDeviceKind.Speaker)
+        advanceTimeBy(delayTime = 1.seconds)
+        system.route.onModeCall(active = true)
+        advanceTimeBy(delayTime = 1.minutes)
+        system.route.onModeCall(active = false)
+        advanceTimeBy(delayTime = 30.minutes)
+        assertEquals(expected = 1, actual = system.selections.size)
+        assertEquals(expected = HEADSET.id, actual = system.list.waitingId)
+
+        // The action Use takes the headphones again.
+        system.newSelections()
+        system.route.use()
+        advanceTimeBy(delayTime = 1.seconds)
+        assertInUse(system = system)
+
+        // A release, then a selection in the view Devices.
+        system.route.release()
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = HEADSET.id, actual = system.list.waitingId)
+        system.route.choose(deviceId = HEADSET.id)
+        advanceTimeBy(delayTime = 1.seconds)
+        assertInUse(system = system)
+
+        // A release, then the headphones disconnect and connect again.
+        system.route.release()
+        advanceTimeBy(delayTime = 10.seconds)
+        system.disconnect(device = HEADSET)
+        advanceTimeBy(delayTime = 10.seconds)
+        assertNull(actual = system.list.waitingId)
+        system.connect(device = HEADSET)
+        advanceTimeBy(delayTime = 2.seconds)
+        assertInUse(system = system)
+
+        // A release during the tries after a call ends the tries.
+        system.route.onModeCall(active = true)
+        system.headset = FakeSystem.Headset.Away
+        system.closeLink()
+        advanceTimeBy(delayTime = 1.minutes)
+        system.route.onModeCall(active = false)
+        advanceTimeBy(delayTime = 500.milliseconds)
+        system.newSelections()
+        system.route.release()
+        advanceTimeBy(delayTime = 30.minutes)
+        assertEquals(expected = emptyList(), actual = system.newSelections())
+        assertEquals(expected = HEADSET.id, actual = system.list.waitingId)
+    }
+
+    @Test
+    fun theOrderOfTheLogOfTheVersion013WithASelectionOfTheSpeakerKeepsTheSpeaker() = runTest {
+        // The log of the S23 of 23:23 to 23:25: the user selects the headphones that wait, then the speaker,
+        // then moves the headphones to the other host with their button and back.
+        val system: FakeSystem = withHeadset()
+        system.headset = FakeSystem.Headset.Away
+        system.closeLink()
+        advanceTimeBy(delayTime = 1.minutes)
+        system.newSelections()
+        val warnings: Int = system.log.warnings.size
+        system.headset = FakeSystem.Headset.Here
+        val asked: Double = system.now
+        system.route.choose(deviceId = HEADSET.id)
+        advanceTimeBy(delayTime = 2134.milliseconds)
+        assertEquals(expected = HEADSET.id, actual = system.list.selectedId)
+        advanceTimeBy(delayTime = 51124.milliseconds - 2134.milliseconds)
+        system.route.choose(deviceId = SPEAKER.id)
+        advanceTimeBy(delayTime = 48.milliseconds)
+        system.route.onLinkClosed()
+        advanceTimeBy(delayTime = 8672.milliseconds)
+        // The button of the headphones works now: they leave the phone, and come back 24 s later.
+        system.disconnect(device = HEADSET)
+        advanceTimeBy(delayTime = 23782.milliseconds)
+        system.devices = system.devices + HEADSET
+        system.route.onDevices(devices = system.devices, selectedId = SPEAKER.id)
+        advanceTimeBy(delayTime = 10.minutes)
+        assertEquals(expected = listOf(asked to HEADSET.id, asked + 51.124 to SPEAKER.id), actual = system.selections)
+        assertEquals(expected = SPEAKER.id, actual = system.list.selectedId)
+        assertNull(actual = system.list.waitingId)
+        assertNull(actual = system.list.releaseId)
+        assertEquals(expected = warnings, actual = system.log.warnings.size)
     }
 }

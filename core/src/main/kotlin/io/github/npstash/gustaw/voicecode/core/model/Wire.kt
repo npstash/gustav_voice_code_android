@@ -124,6 +124,8 @@ object Wire {
 
     fun playbackReport(report: PlaybackReport): String = json.encodeToString(PlaybackReport.serializer(), report)
 
+    fun hold(hold: Hold): String = json.encodeToString(Hold.serializer(), hold)
+
     private fun <T> parseOrNull(text: String, strategy: DeserializationStrategy<T>): T? =
         try {
             json.decodeFromString(strategy, text)

@@ -38,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -140,6 +139,14 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                 )
                 OutlinedButton(onClick = { onAction(ConversationAction.OpenDevices) }) {
                     Text(text = state.device ?: "Audio device", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            state.releaseAction?.let { label ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { onAction(ConversationAction.ReleaseDevice) }) {
+                        Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             state.deviceNote?.let { note ->
@@ -251,7 +258,7 @@ private fun EntryRow(entry: ConversationEntry) {
         fromUser -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
-    Box(modifier = Modifier.fillMaxWidth().alpha(if (entry.history) 0.7f else 1f), contentAlignment = alignment) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Column(
             modifier = Modifier
                 .widthIn(max = 320.dp)
@@ -277,28 +284,26 @@ private fun EntryRow(entry: ConversationEntry) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            entry.delivery?.let { delivery -> DeliveryLine(delivery = delivery) }
+            entry.delivery?.let { delivery -> deliveryCaption(delivery = delivery) }?.let { caption ->
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (entry.delivery?.stage == DeliveryStage.Failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        signalColors.caution
+                    },
+                )
+            }
         }
     }
 }
 
-@Composable
-private fun DeliveryLine(delivery: EntryDelivery) {
-    val reason: String = delivery.reason?.let { ": $it" }.orEmpty()
-    Text(
-        text = when (delivery.stage) {
-            DeliveryStage.Sending -> "sending"
-            DeliveryStage.Waiting -> "waits"
-            DeliveryStage.Accepted -> "accepted"
-            DeliveryStage.Failed -> "failed$reason"
-        },
-        style = MaterialTheme.typography.labelMedium,
-        color = when (delivery.stage) {
-            DeliveryStage.Accepted -> signalColors.positive
-            DeliveryStage.Failed -> MaterialTheme.colorScheme.error
-            else -> signalColors.caution
-        },
-    )
+/** The caption of a typed command: only a command that waits or that failed has one. */
+private fun deliveryCaption(delivery: EntryDelivery): String? = when (delivery.stage) {
+    DeliveryStage.Waiting -> "waits"
+    DeliveryStage.Failed -> "failed" + delivery.reason?.let { ": $it" }.orEmpty()
+    DeliveryStage.Sending, DeliveryStage.Accepted -> null
 }
 
 @Composable

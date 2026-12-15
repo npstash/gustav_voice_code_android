@@ -7,4 +7,6 @@
     <string name="state_connected">Connected</string>
     <string name="state_reconnecting">Reconnecting</string>
     <string name="state_other">Not connected</string>
+    <string name="state_idle">No connection. Waits for the network or a tap</string>
+    <string name="notification_retry">Try now</string>
 </resources>

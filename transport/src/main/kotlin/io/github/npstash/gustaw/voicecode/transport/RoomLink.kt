@@ -158,10 +158,20 @@ internal class RoomLink(
 
     override suspend fun startAudio(): JoinOutcome {
         val active: Joined = joined ?: return JoinOutcome.Failed(message = "Not in the room")
-        audio.start()
-        if (active.microphone != null) {
-            return JoinOutcome.Joined
+        // Audio that the app kept from the room before stays as it is until the microphone is in the new room.
+        val wasOff: Boolean = !audio.on.value
+        if (wasOff) {
+            audio.start()
         }
+        val outcome: JoinOutcome = if (active.microphone != null) JoinOutcome.Joined else publishMicrophone(active = active)
+        when {
+            outcome is JoinOutcome.Joined -> audio.start()
+            wasOff -> audio.release()
+        }
+        return outcome
+    }
+
+    private suspend fun publishMicrophone(active: Joined): JoinOutcome {
         val room: Room = active.room
         return try {
             val track: LocalAudioTrack = room.localParticipant.createAudioTrack(name = MICROPHONE_TRACK)
@@ -209,6 +219,7 @@ internal class RoomLink(
         active.texts.close()
         active.room.disconnect()
         active.room.release()
+        audio.roomLeft()
         log.info(message = "Left the room")
     }
 

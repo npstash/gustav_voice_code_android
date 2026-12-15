@@ -18,46 +18,40 @@ import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import io.livekit.android.audio.AudioHandler
 import io.livekit.android.audio.AudioSwitchHandler
 import java.util.concurrent.Executor
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The audio of the call: the audio mode for calls, the device selection and the voice link. It lives across
- * the rooms: the app switches it on after the answer of the service, and off when the connection ends for good.
- * The SDK gets a handler that does nothing, so that a join does not switch the audio on. The list of the devices
- * is active while the audio is on.
+ * the rooms: the app switches it on after the answer of the service, keeps it while the app joins again, and
+ * switches it off when the connection ends for good. The SDK gets a handler that does nothing, so that a join
+ * does not switch the audio on. The list of the devices is active while the audio is on.
  *
- * This class only connects the events of the system to [CallRoute], which selects the device and finds a call
- * of the system. Each event goes to the main thread.
+ * This class only connects the system to [CallRoute]: it gives the events of the system, and it switches the
+ * device switch on and off and selects a device when the machine says so. Each event goes to the main thread.
  */
 internal class CallAudio(
     private val context: Context,
     private val log: AppLog,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
 ) : AudioDevices {
-    /** The device switch with its route and the listeners of the system, while the audio is on. */
-    private inner class Active(val handler: AudioSwitchHandler) {
-        val route: CallRoute = CallRoute(
-            scope = scope,
-            log = log,
-            time = TimeSource.Monotonic,
-            select = { deviceId -> selectInSwitch(deviceId = deviceId) },
-            publish = { list -> if (active === this) mutableList.value = list },
-            onCall = { call -> if (active === this) mutableGate.value = !call },
-        )
+    /** The device switch and the listeners of the system of one start of the audio. */
+    private inner class Active(val audio: Int, val handler: AudioSwitchHandler) {
         val onRoute: AudioManager.OnCommunicationDeviceChangedListener =
-            AudioManager.OnCommunicationDeviceChangedListener { device -> route.onRoute(kind = kind(info = device)) }
-        val onMode: AudioManager.OnModeChangedListener =
-            AudioManager.OnModeChangedListener { mode -> route.onModeCall(active = isPhoneCall(mode = mode)) }
+            AudioManager.OnCommunicationDeviceChangedListener { device ->
+                route.send(event = AudioEvent.Route(audio = audio, kind = kind(info = device)))
+            }
+        val onMode: AudioManager.OnModeChangedListener = AudioManager.OnModeChangedListener { mode ->
+            route.send(event = AudioEvent.ModeCall(audio = audio, active = isPhoneCall(mode = mode)))
+        }
 
         /** A loss of the focus for a time is a call of another app. A loss with no end is not: no event ends it. */
         val onFocus: AudioManager.OnAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
             main.post {
-                if (active === this) {
-                    route.onFocusCall(active = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-                }
+                route.send(
+                    event = AudioEvent.FocusCall(audio = audio, active = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT),
+                )
             }
         }
         val onVoiceLink: BroadcastReceiver = object : BroadcastReceiver() {
@@ -67,14 +61,9 @@ internal class CallAudio(
                 val closed: Boolean =
                     state == AudioManager.SCO_AUDIO_STATE_DISCONNECTED || state == AudioManager.SCO_AUDIO_STATE_ERROR
                 if (closed && !isInitialStickyBroadcast) {
-                    route.onLinkClosed()
+                    route.send(event = AudioEvent.LinkClosed(audio = audio))
                 }
             }
-        }
-
-        private fun selectInSwitch(deviceId: String) {
-            val device: SwitchDevice = handler.availableAudioDevices.firstOrNull { id(device = it) == deviceId } ?: return
-            handler.selectDevice(device)
         }
     }
 
@@ -87,6 +76,19 @@ internal class CallAudio(
 
     private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
     private val mutableOn: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    private val route: CallRoute = CallRoute(
+        scope = scope,
+        log = log,
+        switchOn = { audio -> switchOn(audio = audio) },
+        switchOff = { switchOff() },
+        select = { deviceId -> selectInSwitch(deviceId = deviceId) },
+        show = { view ->
+            mutableList.value = view.list
+            mutableGate.value = view.gateOpen
+            mutableOn.value = view.list.active
+        },
+    )
 
     override val list: StateFlow<AudioDeviceList> = mutableList
 
@@ -105,12 +107,22 @@ internal class CallAudio(
     /** True while the audio is on. */
     val on: StateFlow<Boolean> = mutableOn
 
-    /** Switches the audio on, if it is off: the audio mode for calls and the device selection. */
+    /** Switches the audio on for a room, if it is off: the audio mode for calls and the device selection. */
     fun start() {
-        if (active != null) {
-            return
-        }
-        log.info(message = "The audio of the call is on")
+        route.send(event = AudioEvent.Start)
+    }
+
+    /** The app left the room and joins again: the audio stays on for a limited time. */
+    fun roomLeft() {
+        route.send(event = AudioEvent.RoomLeft)
+    }
+
+    /** Switches the audio off: the audio mode, the device selection and the voice link end. */
+    fun release() {
+        route.send(event = AudioEvent.Stop)
+    }
+
+    private fun switchOn(audio: Int) {
         val created = AudioSwitchHandler(context)
         created.preferredDeviceList = listOf(
             SwitchDevice.BluetoothHeadset::class.java,
@@ -118,54 +130,57 @@ internal class CallAudio(
             SwitchDevice.Speakerphone::class.java,
             SwitchDevice.Earpiece::class.java,
         )
-        val room = Active(handler = created)
-        active = room
+        val started = Active(audio = audio, handler = created)
+        active = started
         created.registerAudioDeviceChangeListener { devices, selected ->
             val list: List<AudioDevice> =
                 devices.map { AudioDevice(id = id(device = it), name = it.name, kind = kind(device = it)) }
             val selectedId: String? = selected?.let { id(device = it) }
-            main.post { if (active === room) room.route.onDevices(devices = list, selectedId = selectedId) }
+            main.post { route.send(event = AudioEvent.Devices(audio = audio, devices = list, selectedId = selectedId)) }
         }
-        audioManager.addOnCommunicationDeviceChangedListener(mainExecutor, room.onRoute)
-        audioManager.addOnModeChangedListener(mainExecutor, room.onMode)
-        created.registerOnAudioFocusChangeListener(room.onFocus)
+        audioManager.addOnCommunicationDeviceChangedListener(mainExecutor, started.onRoute)
+        audioManager.addOnModeChangedListener(mainExecutor, started.onMode)
+        created.registerOnAudioFocusChangeListener(started.onFocus)
         context.registerReceiver(
-            room.onVoiceLink,
+            started.onVoiceLink,
             IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED),
             Context.RECEIVER_NOT_EXPORTED,
         )
-        room.route.onModeCall(active = isPhoneCall(mode = audioManager.mode))
-        room.route.onRoute(kind = kind(info = audioManager.communicationDevice))
+        // The route of the system at this time is from before the start: only a later event shows a voice link.
+        route.send(event = AudioEvent.ModeCall(audio = audio, active = isPhoneCall(mode = audioManager.mode)))
         created.start()
-        mutableOn.value = true
     }
 
-    /** Switches the audio off: the audio mode, the device selection and the voice link end. */
-    fun release() {
-        val room: Active = active ?: return
+    private fun switchOff() {
+        val ended: Active = active ?: return
         active = null
-        log.info(message = "The audio of the call is off")
-        room.handler.stop()
-        mutableOn.value = false
-        audioManager.removeOnCommunicationDeviceChangedListener(room.onRoute)
-        audioManager.removeOnModeChangedListener(room.onMode)
-        room.handler.unregisterOnAudioFocusChangeListener(room.onFocus)
-        context.unregisterReceiver(room.onVoiceLink)
-        room.route.close()
-        mutableList.value = inactive
-        mutableGate.value = true
+        ended.handler.stop()
+        audioManager.removeOnCommunicationDeviceChangedListener(ended.onRoute)
+        audioManager.removeOnModeChangedListener(ended.onMode)
+        ended.handler.unregisterOnAudioFocusChangeListener(ended.onFocus)
+        context.unregisterReceiver(ended.onVoiceLink)
+    }
+
+    private fun selectInSwitch(deviceId: String) {
+        val handler: AudioSwitchHandler = active?.handler ?: return
+        val device: SwitchDevice = handler.availableAudioDevices.firstOrNull { id(device = it) == deviceId } ?: return
+        handler.selectDevice(device)
     }
 
     override fun select(deviceId: String) {
-        active?.route?.choose(deviceId = deviceId)
+        route.send(event = AudioEvent.Choose(deviceId = deviceId))
     }
 
     override fun selectAutomatic() {
-        active?.route?.choose(deviceId = null)
+        route.send(event = AudioEvent.Choose(deviceId = null))
     }
 
     override fun useWaiting() {
-        active?.route?.use()
+        route.send(event = AudioEvent.Use)
+    }
+
+    override fun releaseBluetooth() {
+        route.send(event = AudioEvent.Release)
     }
 
     private fun id(device: SwitchDevice): String = "${kind(device = device).name}:${device.name}"

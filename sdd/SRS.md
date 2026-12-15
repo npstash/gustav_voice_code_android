@@ -56,11 +56,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The connection ends without a request of the user, e.g. after a change of the network.
 - **Basic Flow:**
   1. The app shall show the state "reconnecting". The LiveKit SDK tries to resume the connection.
-  2. The connection ends for good → the app shall log in and join again, with no limit. The wait between two logins starts at REJOIN_INTERVAL (5 s) and doubles after each try that fails, up to REJOIN_WAIT_MAX (30 s). The tries end at a connect or at Disconnect.
+  2. The connection ends for good → the app shall log in and join again. The wait between two logins starts at REJOIN_INTERVAL (5 s) and doubles after each try that fails, up to REJOIN_WAIT_MAX (30 s). The tries end at a connect or at Disconnect.
   3. A connection that worked for REJOIN_STABLE_TIME (30 s) or more → the next login comes at once, and the waits start again at REJOIN_INTERVAL (5 s).
   4. The network of the phone returns or changes, or the user selects "Try now" (UI-01) → the next login comes at once.
   5. While the app joins again, the audio mode for calls, the audio device and the voice link of a Bluetooth device shall stay as they are. The app sends no audio of the microphone, and the recording and the microphone sign of Android are off until the next connect. No connection comes back in AUDIO_KEEP_MAX (60 s) → the app switches the audio off; the next connect switches it on as REQ-001 says.
   6. After each join, the app shall send Hello. It shall replace the content of the views with the content of the start.
+  7. No connection comes in REJOIN_TIME_MAX (5 min) → the app shall make no more timed try, and shall let the processor sleep. It shall say in the view Conversation and in the notification that it waits for the network or for the user. When the network of the phone returns or changes, or the user selects "Try now" or Connect, the app shall try again for REJOIN_ROUND_TIME (1 min).
 - **Alternative Flow:** A login fails or the user is blocked → the app stops the tries and shows the reason (REQ-001).
 
 #### REQ-005 — Replaced by a second device
@@ -73,7 +74,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-006 — Background operation
 
 - **Pre-condition:** The app is connected or reconnecting.
-- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the action Disconnect. It shows the action "Use" with the name of a Bluetooth device without a voice link (REQ-010).
+- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the action Disconnect. It shows the action "Use" with the name of a Bluetooth device without a voice link, and the action "Release" with the name of the Bluetooth device in use (REQ-010). It shows the action "Try now" while the app makes no timed try to connect (REQ-004).
 
 ## 2. Audio
 
@@ -99,7 +100,9 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - The selected device disconnects → the app uses the automatic order and shows the new device.
   - A Bluetooth device stays connected and loses its voice link while no call is active, e.g. the user moved a headset to another host → the app shall use the next device of the automatic order and show the device that it uses, the line "No voice link to" with the name of the Bluetooth device, and the action "Use" with this name. It shall make no try to open the link by itself.
   - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; the user selects the device or Automatic in the view Devices; or the user selects the action "Use" in the view Conversation or in the notification (REQ-006).
-  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), or a call of another app that takes the audio focus for a time → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The microphone switch of the user does not change.
+  - The user selects the action "Release" with the name of the Bluetooth device in use, in the view Conversation or in the notification → the app shall close the voice link at once and use the next device of the automatic order that is not a Bluetooth device, so that the user can move the device to another host. The choice of the user does not change. The app then shows the line and the action "Use" as for a lost voice link. It shall use the device again only when the device connects again, or when the user selects "Use", the device or Automatic.
+  - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall try again by itself, with a limited number of tries (CALL_RESTORE_WAITS).
+  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), or a call of another app that takes the audio focus for a time → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The microphone switch of the user does not change. The app shall tell the service the start and the end of the call (service REQ-191): the service speaks after the call what came during it. With the speech side `app`, the app shall stop its speech at the start of the call.
   - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a limited number of tries (CALL_RESTORE_WAITS, section 12 of [DESIGN.md](DESIGN.md#12-default-values)). The device is gone → the app uses the automatic order.
 
 #### REQ-011 — Speech of the service
@@ -140,13 +143,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-017 — Conversation entries
 
-- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall show a spoken command that the service did not send (service REQ-161) with the title "Not sent: too short to be sure" and the text "Heard:" with each different text of the models one time, in quotes, with "or" between two texts. It shall show no original text for it. It shall keep the last CHAT_ENTRIES_MAX (500) entries.
+- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall show a spoken command that the service did not send (service REQ-161) with the title "Not sent: too short to be sure" and the text "Heard:" with each different text of the models one time, in quotes, with "or" between two texts. It shall show no original text for it. It shall keep the last CHAT_ENTRIES_MAX (500) entries. An entry of the history looks as a new entry.
 - **Alternative Flow:** The entries of the history come after a connect → the app replaces the entries of the view with them, then adds each new entry.
 
 #### REQ-018 — Typed command
 
 - **Trigger:** The user sends a text in the view Conversation (UI-01).
-- **Basic Flow:** The app shall send the text as a typed command (service REQ-177). It shall show the result of the delivery at the entry: waits, accepted or failed.
+- **Basic Flow:** The app shall send the text as a typed command (service REQ-177). It shall show the result of the delivery at the entry only for a command that waits, and for a command that failed, with the reason. A command that the service accepted has no caption.
 - **Alternative Flow:** No connection → the app does not send the text and keeps it in the field.
 
 #### REQ-019 — State
@@ -183,7 +186,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-025 — Settings
 
 - **Trigger:** The user changes a value in the view Settings (UI-04).
-- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next connect" until the next Connect of the user. The view shows for each value if it is a default value or a local value.
+- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. The view shows for each value if it is a default value or a local value.
 - **Exception Flow:** A value is not valid → the app shows the reason and keeps the old value.
 
 #### REQ-026 — Configuration not valid
@@ -204,16 +207,17 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
-- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The audio device in use, and a Bluetooth device that has no voice link (REQ-010).
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The audio device in use, and a Bluetooth device that has no voice link (REQ-010). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
 - **Actions:**
   - Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184).
   - Disconnect → the connection ends (REQ-002).
   - Microphone switch → mute or unmute (REQ-007; service REQ-175).
   - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
-  - Try now, while the app waits for the next login → the login comes at once (REQ-004).
+  - Try now, while the app waits for the next login or makes no timed try → the login comes at once (REQ-004).
   - Audio device → opens the view Devices (UI-03).
   - Use, with the name of a Bluetooth device without a voice link → a try to open the link at once (REQ-010).
-- **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of each typed command. An error tells its reason in one short sentence.
+  - Release, with the name of the Bluetooth device in use → the voice link closes at once, and the app uses the next device (REQ-010).
+- **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
 - **Realization:** The first screen of the app.
 
 ### UI-02 — Commands
@@ -240,7 +244,7 @@ The views follow the principles of the user interface of the SRS of the project 
 - **Purpose:** Show and change the local configuration.
 - **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid (REQ-026).
 - **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies.
-- **Feedback:** "Applies at the next connect" after a change. The reason of a value that is not valid.
+- **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid.
 - **Realization:** A screen of the app.
 
 ---
@@ -255,6 +259,8 @@ The views follow the principles of the user interface of the SRS of the project 
 | REJOIN_INTERVAL | 5 | s | `rejoin_interval_s` | First wait between two tries to log in and join again |
 | REJOIN_WAIT_MAX | 30 | s | — | Maximum wait between two tries to log in and join again; REJOIN_INTERVAL if it is longer |
 | REJOIN_STABLE_TIME | 30 | s | — | Time that a connection must work so that the waits start again at REJOIN_INTERVAL |
+| REJOIN_TIME_MAX | 5 | min | — | Maximum time without a connection in which the app makes timed tries to log in and join again |
+| REJOIN_ROUND_TIME | 1 | min | — | Time of the tries after a change of the network or a request of the user, when the timed tries ended |
 | AUDIO_KEEP_MAX | 60 | s | — | Maximum time without a connection in which the audio of the call stays on |
 | CHAT_ENTRIES_MAX | 500 | entries | `chat_entries_max` | Conversation entries that the view Conversation keeps |
 | CHANNEL_REPLAY_MAX | 2000 | items | — | Items of the current connection that a new receiver of the content channel gets first |

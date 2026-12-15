@@ -5,9 +5,10 @@ import io.github.npstash.gustaw.voicecode.core.HELLO_TRIES
 import io.github.npstash.gustaw.voicecode.core.ITEM_ORDER_WAIT
 import io.github.npstash.gustaw.voicecode.core.LOAD_START_WAIT
 import io.github.npstash.gustaw.voicecode.core.LOAD_TRIES
-import io.github.npstash.gustaw.voicecode.core.AUDIO_KEEP_MAX
 import io.github.npstash.gustaw.voicecode.core.QUEUE_MAX
+import io.github.npstash.gustaw.voicecode.core.REJOIN_ROUND_TIME
 import io.github.npstash.gustaw.voicecode.core.REJOIN_STABLE_TIME
+import io.github.npstash.gustaw.voicecode.core.REJOIN_TIME_MAX
 import io.github.npstash.gustaw.voicecode.core.REJOIN_WAIT_MAX
 import io.github.npstash.gustaw.voicecode.core.SDK_RECONNECT_MAX
 import io.github.npstash.gustaw.voicecode.core.SERVICE_RETURN_WAIT
@@ -23,6 +24,7 @@ import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ContentItem
 import io.github.npstash.gustaw.voicecode.core.model.ContentPlace
 import io.github.npstash.gustaw.voicecode.core.model.Hello
+import io.github.npstash.gustaw.voicecode.core.model.Hold
 import io.github.npstash.gustaw.voicecode.core.model.LoginRequest
 import io.github.npstash.gustaw.voicecode.core.model.Parsed
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackReport
@@ -83,6 +85,9 @@ data class SessionState(
     /** The app waits for the next login: a connect of the user gives the login at once. */
     val waiting: Boolean = false,
 )
+
+/** The message of the state while the app makes no timed try to connect. */
+const val IDLE_TEXT: String = "No connection. The app waits for the network or for Try now."
 
 sealed interface ConnectStart {
     data object Started : ConnectStart
@@ -162,6 +167,14 @@ class Session(
         data object Ended : HelloResult
     }
 
+    /** A call that the session sends in the order of its queue. */
+    private sealed interface Outgoing {
+        data class Report(val report: PlaybackReport) : Outgoing
+
+        /** The voice gate closed or opened: the service holds its outputs, or ends the hold. */
+        data class HoldChange(val active: Boolean) : Outgoing
+    }
+
     /** A content item that came, or only its place if the app cannot use the item. */
     private class Received(val item: ContentItem?)
 
@@ -180,6 +193,12 @@ class Session(
 
     /** Takes the playback reports while the session handles the events of the room. */
     private var reportSink: ((PlaybackReport) -> Unit)? = null
+
+    /** The service refused a hold: the log has the line about it. */
+    private var holdRefused: Boolean = false
+
+    /** Takes a change of the hold of the service while the session handles the events of the room. */
+    private var holdSink: ((Boolean) -> Unit)? = null
     private var expectedSeq: Long = FIRST_SEQ
 
     /** The content items that came before an item with a lower `seq`. */
@@ -220,8 +239,8 @@ class Session(
     /** The wait before the next login after a try that failed or a connection that ended early. */
     private var rejoinWait: Duration = Duration.ZERO
 
-    /** Switches the audio of the call off when no connection comes back in time. */
-    private var audioRelease: Job? = null
+    /** The time at which the timed tries to connect end, or null while a connection works. */
+    private var triesEnd: Duration? = null
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
@@ -377,6 +396,7 @@ class Session(
             when (val attempt: Attempt = attempt(config = config, answer = answer)) {
                 is Attempt.Connected -> {
                     val connected: Duration = clock.elapsed()
+                    triesEnd = null
                     when (val end: End = serve()) {
                         is End.Replaced -> {
                             finish(connection = ConnectionState.Replaced, message = "Replaced by another device")
@@ -386,7 +406,7 @@ class Session(
                             log.warning(message = "The connection ended: ${end.reason}")
                             speech.stop()
                             link.leave()
-                            keepAudio()
+                            triesEnd = clock.elapsed() + REJOIN_TIME_MAX
                             currentLoad = null
                             pendingItems.clear()
                             publish(
@@ -417,10 +437,51 @@ class Session(
                             message = attempt.message,
                         ),
                     )
-                    pause(duration = nextWait(config = config))
+                    rest(config = config)
                 }
             }
         }
+    }
+
+    /**
+     * The wait after a try that failed. After the time of the timed tries, the app makes no timed try: it waits
+     * for a change of the network or for the user, and the processor can sleep.
+     */
+    private suspend fun rest(config: AppConfig) {
+        val now: Duration = clock.elapsed()
+        val end: Duration = triesEnd ?: (now + REJOIN_TIME_MAX).also { triesEnd = it }
+        if (now < end) {
+            pause(duration = nextWait(config = config))
+            return
+        }
+        val change: Duration? = networkChange
+        val last: Duration? = lastLogin
+        networkChange = null
+        while (wake.tryReceive().isSuccess) {
+            // A connect of the user outside of a wait starts nothing.
+        }
+        if (change == null || last == null || change < last) {
+            log.warning(message = "The timed tries to connect end: the app waits for the network or for the user")
+            publish(
+                state = mutableState.value.copy(
+                    connection = ConnectionState.Reconnecting,
+                    message = IDLE_TEXT,
+                    waiting = true,
+                ),
+            )
+            foreground.setIdle(idle = true)
+            try {
+                wake.receive()
+            } finally {
+                foreground.setIdle(idle = false)
+                networkChange = null
+                mutableState.value = mutableState.value.copy(waiting = false)
+            }
+        }
+        log.info(message = "The tries to connect start again")
+        triesEnd = clock.elapsed() + REJOIN_ROUND_TIME
+        rejoinWait = config.rejoinInterval
+        publish(state = mutableState.value.copy(connection = ConnectionState.Reconnecting, message = null))
     }
 
     /** The wait before the next login. The waits grow from the rejoin interval to the maximum. */
@@ -428,22 +489,6 @@ class Session(
         val wait: Duration = rejoinWait
         rejoinWait = minOf(wait * 2, maxOf(REJOIN_WAIT_MAX, config.rejoinInterval))
         return wait
-    }
-
-    /**
-     * The connection ended and the app joins again: the audio mode, the device and the voice link stay as they
-     * are for a limited time. The recording ended with the room.
-     */
-    private fun keepAudio() {
-        if (audioRelease != null) {
-            return
-        }
-        audioRelease = scope.launch {
-            clock.wait(duration = AUDIO_KEEP_MAX)
-            log.warning(message = "No connection for ${AUDIO_KEEP_MAX.inWholeSeconds} s: the audio of the call goes off")
-            link.stopAudio()
-            audioRelease = null
-        }
     }
 
     /**
@@ -493,8 +538,6 @@ class Session(
     }
 
     private suspend fun release() {
-        audioRelease?.cancel()
-        audioRelease = null
         link.stopAudio()
         currentLoad = null
         pendingItems.clear()
@@ -543,9 +586,6 @@ class Session(
                 val audio: JoinOutcome = link.startAudio()
                 if (audio !is JoinOutcome.Joined) {
                     link.leave()
-                    if (audioRelease == null) {
-                        link.stopAudio()
-                    }
                     val reason: String = when (audio) {
                         is JoinOutcome.Failed -> audio.message
                         is JoinOutcome.NotPossible -> audio.message
@@ -553,8 +593,6 @@ class Session(
                     }
                     return Attempt.Retry(message = "The audio did not start: $reason")
                 }
-                audioRelease?.cancel()
-                audioRelease = null
                 connectedNote = permissionNote(answer = answer)
                 if (hello is HelloResult.Welcomed) {
                     enterLoad(welcome = hello.welcome)
@@ -664,6 +702,10 @@ class Session(
             if (welcome.speechSide == SpeechSide.App) speech.start(onReport = sink) else speech.stop()
             applyMic()
         }
+        // The service starts each load without a hold: a call that is active now needs the hold again.
+        if (!gate.open.value) {
+            holdSink?.invoke(true)
+        }
         val waiting: List<LinkEvent.TextItem> = pendingItems.toList()
         pendingItems.clear()
         // An item that is not of the new load is of no load that the app can get: it is dropped.
@@ -714,21 +756,36 @@ class Session(
 
     /** Handles the events of the room until the connection ends. */
     private suspend fun serve(): End = coroutineScope {
-        val reports: Channel<PlaybackReport> = Channel(capacity = QUEUE_MAX)
+        val outgoing: Channel<Outgoing> = Channel(capacity = QUEUE_MAX)
         val reporter: Job = launch {
-            for (report in reports) {
-                val outcome: RpcOutcome =
-                    callAfterHello(method = RpcMethod.Playback, payload = Wire.playbackReport(report = report))
-                if (outcome is RpcOutcome.Error) {
-                    log.warning(message = "A playback report failed: ${outcome.message}")
-                }
+            for (item in outgoing) {
+                send(item = item)
             }
         }
-        // Applies the microphone switch and the gate at the start, then at each change of the gate.
-        val gateWatch: Job = launch { gate.open.collect { applyMic() } }
         val onReport: (PlaybackReport) -> Unit = { report ->
-            if (reports.trySend(report).isFailure) {
+            if (outgoing.trySend(Outgoing.Report(report = report)).isFailure) {
                 log.warning(message = "The queue of the playback reports is full: a report is dropped")
+            }
+        }
+        val onHold: (Boolean) -> Unit = { active ->
+            if (outgoing.trySend(Outgoing.HoldChange(active = active)).isFailure) {
+                log.warning(message = "The queue of the playback reports is full: a hold change is dropped")
+            }
+        }
+        // Applies the microphone switch and the gate at the start, then at each change of the gate. While the
+        // gate is closed, the service holds its outputs. The hold goes into the queue before the player stops.
+        val gateWatch: Job = launch {
+            var start = true
+            gate.open.collect { open ->
+                applyMic()
+                if (open) {
+                    speech.resume()
+                    if (!start) onHold(false)
+                } else {
+                    onHold(true)
+                    speech.hold()
+                }
+                start = false
             }
         }
         if (mutableState.value.speechSide == SpeechSide.App) {
@@ -736,6 +793,7 @@ class Session(
         }
         serving = this
         reportSink = onReport
+        holdSink = onHold
         while (timeouts.tryReceive().isSuccess) {
             // The end of a wait of the connection before is not valid.
         }
@@ -752,6 +810,7 @@ class Session(
         } finally {
             serving = null
             reportSink = null
+            holdSink = null
             orderWait?.cancel()
             orderWait = null
             loadWait?.cancel()
@@ -762,6 +821,32 @@ class Session(
             reconnectWait = null
             reporter.cancel()
             gateWatch.cancel()
+        }
+    }
+
+    private suspend fun send(item: Outgoing) {
+        when (item) {
+            is Outgoing.Report -> {
+                val outcome: RpcOutcome =
+                    callAfterHello(method = RpcMethod.Playback, payload = Wire.playbackReport(report = item.report))
+                if (outcome is RpcOutcome.Error) {
+                    log.warning(message = "A playback report failed: ${outcome.message}")
+                }
+            }
+            is Outgoing.HoldChange -> {
+                val outcome: RpcOutcome =
+                    callAfterHello(method = RpcMethod.Hold, payload = Wire.hold(hold = Hold(active = item.active)))
+                when {
+                    outcome !is RpcOutcome.Error -> Unit
+                    // A service of an earlier version has no hold: it refuses the call, or it has no such method.
+                    outcome.code == ServiceErrorCode.BAD_REQUEST || outcome.code == RpcErrorCode.METHOD_NOT_SUPPORTED ->
+                        if (!holdRefused) {
+                            holdRefused = true
+                            log.info(message = "The service has no hold of its outputs: ${outcome.message}")
+                        }
+                    else -> log.warning(message = "The hold of the outputs (active=${item.active}) failed: ${outcome.message}")
+                }
+            }
         }
     }
 

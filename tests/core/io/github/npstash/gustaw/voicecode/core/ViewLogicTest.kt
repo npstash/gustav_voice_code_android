@@ -691,6 +691,19 @@ class ViewLogicTest {
         assertNull(actual = app.core.conversation.state.value.deviceWaiting)
         assertNull(actual = app.core.conversation.state.value.deviceNote)
         assertNull(actual = app.core.conversation.state.value.deviceAction)
+        assertNull(actual = app.core.conversation.state.value.releaseAction)
+
+        // The call uses the Bluetooth device: the view offers the action that releases it. The choice stays.
+        app.audioDevices.set(devices = all, selectedId = "bt", releaseId = "bt")
+        runCurrent()
+        assertEquals(expected = "Release Car", actual = app.core.conversation.state.value.releaseAction)
+        app.core.conversation.onAction(ConversationAction.ReleaseDevice)
+        assertEquals(expected = "release", actual = app.audioDevices.selections.last())
+        assertEquals(expected = "bt", actual = app.core.devices.state.value.selectedByUser)
+        app.audioDevices.set(devices = all, selectedId = "speaker", waitingId = "bt")
+        runCurrent()
+        assertNull(actual = app.core.conversation.state.value.releaseAction)
+        assertEquals(expected = "Use Car", actual = app.core.conversation.state.value.deviceAction)
     }
 
     @Test

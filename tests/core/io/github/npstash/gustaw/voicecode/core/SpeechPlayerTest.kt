@@ -288,4 +288,34 @@ class SpeechPlayerTest {
         runCurrent()
         assertEquals(expected = "report s2/0 failed", actual = trace.last())
     }
+
+    @Test
+    fun aHoldStopsThePlaybackAndDropsEachItemUntilItsEnd() = runTest {
+        val player: SpeechPlayer = player(scope = this)
+        engine.speakTime = 1.seconds
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "One.")))
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 1, last = false, text = "Two.")))
+        // The item 3 waits for the item 2, which did not come.
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 3, last = true, text = "Four.")))
+        advanceTimeBy(delayTime = 500.milliseconds)
+        player.hold()
+        player.hold()
+        advanceTimeBy(delayTime = 5.seconds)
+        // The item that played is cut. No item gets a report after the start of the hold.
+        assertEquals(expected = listOf("report o1/0 started"), actual = trace)
+        assertEquals(expected = listOf("en:One.", "stop"), actual = engine.spoken)
+
+        // An item that comes during the hold is dropped, also a late item of the cut output.
+        player.enqueue(item = speech(json = Examples.speech(output = "o1", index = 2, last = false, text = "Three.")))
+        player.enqueue(item = speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Five.")))
+        advanceTimeBy(delayTime = 5.seconds)
+        assertEquals(expected = listOf("report o1/0 started"), actual = trace)
+        assertEquals(expected = listOf("en:One.", "stop"), actual = engine.spoken)
+
+        // After the hold, a new output plays from its start.
+        player.resume()
+        player.enqueue(item = speech(json = Examples.speech(output = "o3", index = 0, last = true, text = "One.")))
+        advanceTimeBy(delayTime = 2.seconds)
+        assertEquals(expected = listOf("en:One.", "report o3/0 started", "en:One.", "report o3/0 ended"), actual = trace.drop(n = 1))
+    }
 }

@@ -12,6 +12,8 @@
 #   run.sh logcat [seconds]   print the logcat lines of the app
 #   run.sh screenshot NAME    save a screenshot as .local_assets/device/NAME.png
 #   run.sh gradle ARGS        run the Gradle wrapper with the toolchain
+#   run.sh roundtrip ROOM URL [--clicks N] [--verbose]   measure the audio round trip of the app;
+#                             the environment gives LIVEKIT_API_KEY and LIVEKIT_API_SECRET
 # Variables, also from the optional file .local_assets/local.env:
 #   ADB                       the adb program (default: adb.exe, then adb)
 #   ANDROID_SERIAL            the serial number of the device
@@ -110,6 +112,19 @@ gradle() {
         "-Dorg.gradle.jvmargs=-Xmx3g $jvm" "-Pkotlin.project.persistent.dir=$assets/kotlin" "$@"
 }
 
+# Makes the Python runtime of the measuring program of the audio round trip.
+setup_roundtrip() {
+    local venv="$assets/roundtrip/venv" requirements="$dir/tests/roundtrip/requirements.txt"
+    if [[ ! -x "$venv/bin/python" ]]; then
+        python3 -m venv "$venv"
+    fi
+    if ! cmp --silent "$requirements" "$venv/requirements.txt"; then
+        PIP_CACHE_DIR="$assets/roundtrip/pip-cache" "$venv/bin/python" -m pip install --quiet --requirement "$requirements"
+        cp "$requirements" "$venv/requirements.txt"
+    fi
+    roundtrip_python="$venv/bin/python"
+}
+
 adb() {
     local program="${ADB:-}"
     if [[ -z "$program" ]]; then
@@ -142,6 +157,9 @@ case "$command" in
         status=0
         gradle --continue staticAnalysis unitTests moduleChecks "$@" || status=$?
         gradle --continue secondUiCheck -PuiModule=:ui_minimal "$@" || status=$?
+        # The static analysis of the measuring program of the audio round trip.
+        setup_roundtrip || status=$?
+        (cd "$dir" && "$roundtrip_python" -m mypy --config-file tests/roundtrip/mypy.ini) || status=$?
         exit "$status" ;;
     lint)
         setup
@@ -153,6 +171,9 @@ case "$command" in
     gradle)
         setup
         gradle "$@" ;;
+    roundtrip)
+        setup_roundtrip
+        "$roundtrip_python" "$dir/tests/roundtrip/roundtrip.py" "$@" ;;
     install)
         adb install -r "$(host_path "$apk")" ;;
     grant)
@@ -203,5 +224,5 @@ for key, value in values.items():
         adb exec-out screencap -p >"$assets/device/$name.png"
         echo "$assets/device/$name.png" ;;
     *)
-        sed -n '2,19p' "${BASH_SOURCE[0]}" ;;
+        sed -n '2,21p' "${BASH_SOURCE[0]}" ;;
 esac

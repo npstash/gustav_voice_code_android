@@ -53,7 +53,9 @@ class AppGraph(context: Context) {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val transport: Transport = Transport(context = context, log = log, scope = scope)
 
-    private val foreground: ServiceForegroundControl = ServiceForegroundControl(context = context, log = log)
+    val wakeLock: ConnectionWakeLock = ConnectionWakeLock(context = context)
+    val foreground: ServiceForegroundControl =
+        ServiceForegroundControl(context = context, wakeLock = wakeLock, log = log)
 
     val permissions: AppPermissions = AppPermissions(context = context)
     val core: AppCore = AppCore(
@@ -76,8 +78,8 @@ class AppGraph(context: Context) {
 
     init {
         scope.launch {
-            core.conversation.state.map { it.deviceAction }.distinctUntilChanged()
-                .collect { label -> foreground.showDeviceAction(label = label) }
+            core.conversation.state.map { it.deviceAction to it.releaseAction }.distinctUntilChanged()
+                .collect { (use, release) -> foreground.showDeviceActions(use = use, release = release) }
         }
         val loaded: LoadedConfig = core.configuration.load()
         log.info(message = "Version ${BuildConfig.VERSION_NAME}. Configuration: ${loaded.config}")

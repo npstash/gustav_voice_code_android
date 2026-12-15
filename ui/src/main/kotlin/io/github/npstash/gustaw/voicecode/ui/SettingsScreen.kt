@@ -48,7 +48,7 @@ internal fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> 
         Text(text = "Settings", style = MaterialTheme.typography.titleLarge)
         if (state.pendingConnect) {
             Text(
-                text = "Applies at the next connect",
+                text = "Applies at the next login, also at an automatic one",
                 style = MaterialTheme.typography.labelLarge,
                 color = signalColors.caution,
             )

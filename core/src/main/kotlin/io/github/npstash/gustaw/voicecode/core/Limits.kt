@@ -1,6 +1,7 @@
 package io.github.npstash.gustaw.voicecode.core
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** The maximum wait for an item that is missing in the order of the items, before the app accepts the gap. */
@@ -33,5 +34,8 @@ val REJOIN_WAIT_MAX: Duration = 30.seconds
 /** The time that a connection must work so that the waits between two logins start again at the rejoin interval. */
 val REJOIN_STABLE_TIME: Duration = 30.seconds
 
-/** The maximum time without a connection in which the audio of the call stays on. */
-val AUDIO_KEEP_MAX: Duration = 60.seconds
+/** The maximum time without a connection in which the app tries to join again with timed waits. */
+val REJOIN_TIME_MAX: Duration = 5.minutes
+
+/** The time of the tries after a change of the network or a request of the user, when the timed tries stopped. */
+val REJOIN_ROUND_TIME: Duration = 1.minutes

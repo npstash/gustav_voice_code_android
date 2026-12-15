@@ -176,9 +176,14 @@ class FakeAudioDevices : AudioDevices {
     /** The selections of the logic: a device ID, or `automatic`. */
     val selections: MutableList<String> = mutableListOf()
 
-    fun set(devices: List<AudioDevice>, selectedId: String?, waitingId: String? = null) {
-        mutableList.value =
-            AudioDeviceList(active = true, devices = devices, selectedId = selectedId, waitingId = waitingId)
+    fun set(devices: List<AudioDevice>, selectedId: String?, waitingId: String? = null, releaseId: String? = null) {
+        mutableList.value = AudioDeviceList(
+            active = true,
+            devices = devices,
+            selectedId = selectedId,
+            waitingId = waitingId,
+            releaseId = releaseId,
+        )
     }
 
     override fun select(deviceId: String) {
@@ -192,6 +197,10 @@ class FakeAudioDevices : AudioDevices {
 
     override fun useWaiting() {
         selections += "use"
+    }
+
+    override fun releaseBluetooth() {
+        selections += "release"
     }
 
     companion object {
@@ -295,6 +304,10 @@ class FakeForeground : ForegroundControl {
 
     override fun update(state: ConnectionState) {
         calls += "update:$state"
+    }
+
+    override fun setIdle(idle: Boolean) {
+        calls += "idle:$idle"
     }
 
     override fun stop() {

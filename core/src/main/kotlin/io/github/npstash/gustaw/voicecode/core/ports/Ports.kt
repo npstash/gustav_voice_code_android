@@ -22,13 +22,15 @@ data class AudioDevice(
 /**
  * The audio devices of the call. `active` is false while the audio mode for calls is off.
  * `selectedId` is the device that the call uses now. `waitingId` is the Bluetooth device of the choice while it
- * has no voice link: the call then uses another device.
+ * has no voice link: the call then uses another device. `releaseId` is the Bluetooth device that the call uses
+ * and that the user can release.
  */
 data class AudioDeviceList(
     val active: Boolean,
     val devices: List<AudioDevice>,
     val selectedId: String?,
     val waitingId: String? = null,
+    val releaseId: String? = null,
 )
 
 interface AudioDevices {
@@ -39,6 +41,13 @@ interface AudioDevices {
 
     /** Tries at once to open the voice link of the device that waits. The choice does not change. */
     fun useWaiting()
+
+    /**
+     * Closes the voice link of the Bluetooth device in use at once, and uses the next device that is not a
+     * Bluetooth device. The choice does not change. The device is used again when the user asks, or when it
+     * connects again.
+     */
+    fun releaseBluetooth()
 
     /** Selects the automatic order: Bluetooth, then a wired headset, then the speaker. */
     fun selectAutomatic()
@@ -99,6 +108,12 @@ interface ForegroundControl {
     fun start(state: ConnectionState): Boolean
 
     fun update(state: ConnectionState)
+
+    /**
+     * Idle: the app makes no timed try to connect. The processor can sleep, and the notification says that the
+     * app waits for the network or for the user.
+     */
+    fun setIdle(idle: Boolean)
 
     fun stop()
 }

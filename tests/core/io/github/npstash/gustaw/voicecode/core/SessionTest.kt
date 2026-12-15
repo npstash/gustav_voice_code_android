@@ -1163,24 +1163,19 @@ class SessionTest {
         runCurrent()
         assertEquals(expected = 1, actual = back.app.link.count(call = "stopAudio"))
 
-        // The connection does not come back in AUDIO_KEEP_MAX (60 s): the audio goes off, and on again later.
+        // The link owns the time limit of the kept audio: the session sends no stop while it joins again.
         val late: Setup = connected()
         late.app.link.content(json = Examples.catalog(seq = 1))
         advanceTimeBy(delayTime = 40.seconds)
         late.app.link.joinOutcome = JoinOutcome.Failed(message = "no answer")
         late.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
-        advanceTimeBy(delayTime = 59.seconds)
-        assertTrue(actual = late.app.link.audioOn)
-        advanceTimeBy(delayTime = 2.seconds)
-        assertFalse(actual = late.app.link.audioOn)
-        assertEquals(expected = 1, actual = late.app.link.count(call = "stopAudio"))
-        assertTrue(actual = late.app.log.warnings.any { it.contains(other = "the audio of the call goes off") })
+        advanceTimeBy(delayTime = 3.minutes)
+        assertEquals(expected = 0, actual = late.app.link.count(call = "stopAudio"))
         assertEquals(expected = ConnectionState.Reconnecting, actual = late.state.connection)
         assertTrue(actual = late.app.foreground.running)
         late.app.link.joinOutcome = JoinOutcome.Joined
-        advanceTimeBy(delayTime = 5.seconds)
+        advanceTimeBy(delayTime = 6.seconds)
         assertEquals(expected = ConnectionState.Connected, actual = late.state.connection)
-        assertTrue(actual = late.app.link.audioOn)
         assertEquals(expected = 2, actual = late.app.link.count(call = "startAudio"))
     }
 
@@ -1270,5 +1265,167 @@ class SessionTest {
         advanceTimeBy(delayTime = 1.minutes)
         assertEquals(expected = 6, actual = logins())
         assertFalse(actual = setup.state.waiting)
+    }
+
+    @Test
+    fun theTimedTriesStopAfterFiveMinutesAndANetworkChangeOrTheUserStartsOneRound() = runTest {
+        val setup = Setup(scope = this)
+        fun logins(): Int = setup.app.link.count(call = "login")
+        repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
+        setup.app.core.session.connect()
+        // REJOIN_TIME_MAX (5 min): the tries come at 0, 5, 15, 35 s, then each 30 s, until 4 min 35 s.
+        advanceTimeBy(delayTime = 5.minutes - 1.seconds)
+        assertEquals(expected = 12, actual = logins())
+        assertFalse(actual = setup.app.foreground.calls.contains("idle:true"))
+        // The wait that started before the end of the time gives the last try, at 5 min 5 s.
+        advanceTimeBy(delayTime = 10.seconds)
+        assertEquals(expected = 13, actual = logins())
+        assertEquals(expected = "idle:true", actual = setup.app.foreground.calls.last())
+        assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
+        assertEquals(expected = "No connection. The app waits for the network or for Try now.", actual = setup.state.message)
+        assertTrue(actual = setup.state.waiting)
+        assertTrue(actual = setup.app.foreground.running)
+        advanceTimeBy(delayTime = 2.hours)
+        assertEquals(expected = 13, actual = logins())
+        runCurrent()
+        assertEquals(
+            expected = "No connection. The app waits for the network or for Try now.",
+            actual = setup.app.core.conversation.state.value.connectionMessage,
+        )
+        assertTrue(actual = setup.app.core.conversation.state.value.canRetry)
+
+        // The network returns: one round of REJOIN_ROUND_TIME (1 min) with the waits from 5 s, then no try again.
+        setup.app.network.change()
+        runCurrent()
+        assertEquals(expected = 14, actual = logins())
+        assertEquals(expected = "idle:false", actual = setup.app.foreground.calls.last { it.startsWith("idle") })
+        assertEquals(expected = "The service is not available: no network", actual = setup.state.message)
+        advanceTimeBy(delayTime = 2.hours)
+        // The tries of the round: 0, 5, 15, 35 and 65 s after the change.
+        assertEquals(expected = 18, actual = logins())
+        assertEquals(expected = "idle:true", actual = setup.app.foreground.calls.last { it.startsWith("idle") })
+
+        // The user selects Try now: the next round. A try that works ends it.
+        setup.app.link.loginAnswers.clear()
+        setup.app.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertEquals(expected = 19, actual = logins())
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertEquals(expected = "idle:false", actual = setup.app.foreground.calls.last { it.startsWith("idle") })
+
+        // A connection that is lost has the full time of the timed tries again.
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        advanceTimeBy(delayTime = 1.minutes)
+        repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
+        val lost: Int = logins()
+        setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
+        advanceTimeBy(delayTime = 4.minutes)
+        assertFalse(actual = setup.state.waiting && setup.state.message == "No connection. The app waits for the network or for Try now.")
+        assertTrue(actual = logins() - lost >= 10)
+        advanceTimeBy(delayTime = 2.hours)
+        val stopped: Int = logins()
+        advanceTimeBy(delayTime = 2.hours)
+        assertEquals(expected = stopped, actual = logins())
+
+        // Disconnect during the idle time ends the foreground service.
+        setup.app.core.session.disconnect()
+        runCurrent()
+        assertFalse(actual = setup.app.foreground.running)
+        assertEquals(expected = ConnectionState.Disconnected, actual = setup.state.connection)
+    }
+
+    @Test
+    fun theServiceHoldsItsOutputsWhileTheVoiceGateIsClosed() = runTest {
+        val setup: Setup = connected()
+        fun holds(): List<String> = setup.app.link.rpc(method = RpcMethod.Hold)
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        // No hold goes out at a connect with an open gate.
+        assertEquals(expected = emptyList(), actual = holds())
+
+        // A call of the system starts and ends.
+        setup.app.gate.open.value = false
+        runCurrent()
+        assertEquals(expected = listOf("""{"active":true}"""), actual = holds())
+        setup.app.gate.open.value = true
+        runCurrent()
+        assertEquals(expected = listOf("""{"active":true}""", """{"active":false}"""), actual = holds())
+
+        // A new Welcome during a call: the service starts the load without a hold, so the app sends it again.
+        setup.app.gate.open.value = false
+        runCurrent()
+        assertEquals(expected = 3, actual = holds().size)
+        setup.app.link.emit(event = LinkEvent.ServiceLeft)
+        setup.app.link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertEquals(expected = """{"active":true}""", actual = holds().last())
+        assertEquals(expected = 4, actual = holds().size)
+
+        // The connection ends for good during the call, and the app joins again: the hold goes out after the Welcome.
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = setup.app.link.load))
+        advanceTimeBy(delayTime = 1.minutes)
+        setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertEquals(expected = 5, actual = holds().size)
+        assertEquals(expected = """{"active":true}""", actual = holds().last())
+        assertEquals(expected = "call:voice_code.hold", actual = setup.app.link.calls.last { it.startsWith("call:") })
+
+        // A service of an earlier version refuses the hold with bad_request: one line of the log, and no other effect.
+        val warnings: Int = setup.app.log.warnings.size
+        setup.app.link.rpcAnswer = { call ->
+            if (call.method == RpcMethod.Hold) RpcOutcome.Error(code = 2001, message = "The request is not valid") else null
+        }
+        setup.app.gate.open.value = true
+        runCurrent()
+        setup.app.gate.open.value = false
+        runCurrent()
+        assertEquals(expected = 7, actual = holds().size)
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertEquals(expected = warnings, actual = setup.app.log.warnings.size)
+        assertEquals(expected = 1, actual = setup.app.log.infos.count { it.contains(other = "The service has no hold") })
+    }
+
+    @Test
+    fun withTheSpeechSideAppAHoldGoesOutBeforeThePlayerStopsAndDropsItsItems() = runTest {
+        val setup = Setup(scope = this)
+        setup.app.configStore.local =
+            """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password",
+                "speech_side": "app"}"""
+        setup.app.core.session.connect()
+        runCurrent()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        setup.app.speechEngine.speakTime = 1.seconds
+        setup.app.link.speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "One."))
+        setup.app.link.speech(json = Examples.speech(output = "o1", index = 1, last = true, text = "Two."))
+        advanceTimeBy(delayTime = 500.milliseconds)
+        setup.app.gate.open.value = false
+        advanceTimeBy(delayTime = 2.seconds)
+        // The hold is the next call after the start of the first item. No report comes for the dropped items.
+        val calls: List<String> = setup.app.link.rpcCalls
+            .filter { it.method == RpcMethod.Hold || it.method == RpcMethod.Playback }
+            .map { call ->
+                val json: JsonObject = Json.parseToJsonElement(call.payload).jsonObject
+                if (call.method == RpcMethod.Hold) "hold ${json["active"]}" else "${json["index"]} ${json["event"]}"
+            }
+        assertEquals(expected = listOf("0 \"started\"", "hold true"), actual = calls)
+        assertEquals(expected = listOf("en:One.", "stop"), actual = setup.app.speechEngine.spoken)
+
+        // An item that comes during the hold is dropped.
+        setup.app.link.speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Three."))
+        advanceTimeBy(delayTime = 2.seconds)
+        assertEquals(expected = listOf("en:One.", "stop"), actual = setup.app.speechEngine.spoken)
+        assertEquals(expected = 1, actual = setup.app.link.rpc(method = RpcMethod.Playback).size)
+
+        // After the hold, the service sends the output again as a new output: the app speaks it.
+        setup.app.gate.open.value = true
+        runCurrent()
+        assertEquals(expected = """{"active":false}""", actual = setup.app.link.rpc(method = RpcMethod.Hold).last())
+        setup.app.link.speech(json = Examples.speech(output = "o3", index = 0, last = false, text = "One."))
+        setup.app.link.speech(json = Examples.speech(output = "o3", index = 1, last = true, text = "Two."))
+        advanceTimeBy(delayTime = 3.seconds)
+        assertEquals(expected = listOf("en:One.", "stop", "en:One.", "en:Two."), actual = setup.app.speechEngine.spoken)
+        assertEquals(expected = 5, actual = setup.app.link.rpc(method = RpcMethod.Playback).size)
     }
 }

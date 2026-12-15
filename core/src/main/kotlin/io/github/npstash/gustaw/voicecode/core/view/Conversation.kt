@@ -100,6 +100,8 @@ data class ConversationState(
     val device: String? = null,
     /** The name of the selected Bluetooth device while it has no voice link, or null. */
     val deviceWaiting: String? = null,
+    /** The name of the Bluetooth device that the call uses and that the user can release, or null. */
+    val deviceRelease: String? = null,
     val canSend: Boolean = false,
     /** The load of the content: the load of the last item `Connected`. */
     val load: Int = 0,
@@ -123,6 +125,10 @@ data class ConversationState(
     /** The label of the action that asks for this device, or null. */
     val deviceAction: String?
         get() = deviceWaiting?.let { "Use $it" }
+
+    /** The label of the action that releases the Bluetooth device in use, or null. */
+    val releaseAction: String?
+        get() = deviceRelease?.let { "Release $it" }
 }
 
 sealed interface ConversationAction {
@@ -138,6 +144,9 @@ sealed interface ConversationAction {
 
     /** Asks for the Bluetooth device that has no voice link. */
     data object UseDevice : ConversationAction
+
+    /** Closes the voice link of the Bluetooth device in use, so that the user can move the device. */
+    data object ReleaseDevice : ConversationAction
 }
 
 /** The logic of the view Conversation: turns the actions and the content items into states. */
@@ -166,7 +175,8 @@ class ConversationLogic(
             devices.list.collect { list: AudioDeviceList ->
                 val name: String? = list.devices.firstOrNull { it.id == list.selectedId }?.name
                 val waiting: String? = list.devices.firstOrNull { it.id == list.waitingId }?.name
-                mutableState.update { it.copy(device = name, deviceWaiting = waiting) }
+                val release: String? = list.devices.firstOrNull { it.id == list.releaseId }?.name
+                mutableState.update { it.copy(device = name, deviceWaiting = waiting, deviceRelease = release) }
             }
         }
     }
@@ -179,6 +189,7 @@ class ConversationLogic(
             is ConversationAction.SendTyped -> sendTyped(text = action.text.trim())
             is ConversationAction.OpenDevices -> navigation.onAction(NavigationAction.Open(view = AppView.Devices))
             is ConversationAction.UseDevice -> devices.useWaiting()
+            is ConversationAction.ReleaseDevice -> devices.releaseBluetooth()
         }
     }
 

@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -43,6 +44,7 @@ import io.github.npstash.gustaw.voicecode.core.view.SettingsState
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -310,12 +312,90 @@ class ScreensTest {
     @Test
     fun settingsDrawTheValuesAndSendAChange() {
         show(view = AppView.Settings)
-        for (text in listOf("Applies at the next connect", "https://voice-code.example.org", "not set", "A connect needs this value")) {
+        for (text in listOf("Applies at the next login, also at an automatic one", "https://voice-code.example.org", "not set", "A connect needs this value")) {
             rule.onNodeWithText(text = text).assertIsDisplayed()
         }
         picture(name = "settings")
         rule.onNodeWithText(text = "later_key", substring = true).assertExists()
         rule.onNodeWithText(text = "Must be from 1 to 300").assertExists()
         assertEquals(expected = emptyList(), actual = actions)
+    }
+
+    @Test
+    fun aTypedCommandShowsOnlyTheCaptionsWaitsAndFailed() {
+        fun typed(id: Long, text: String, stage: DeliveryStage, reason: String? = null): ConversationEntry = ConversationEntry(
+            id = id,
+            kind = EntryKind.Typed,
+            text = text,
+            request = "r-$id",
+            delivery = EntryDelivery(stage = stage, reason = reason),
+        )
+        show(
+            view = AppView.Conversation,
+            conversation = connected.copy(
+                entries = listOf(
+                    typed(id = 1, text = "first command", stage = DeliveryStage.Sending),
+                    typed(id = 2, text = "second command", stage = DeliveryStage.Waiting),
+                    typed(id = 3, text = "third command", stage = DeliveryStage.Accepted),
+                    typed(id = 4, text = "fourth command", stage = DeliveryStage.Failed, reason = "busy"),
+                ),
+            ),
+        )
+        for (text in listOf("first command", "second command", "third command", "fourth command", "waits", "failed: busy")) {
+            rule.onNodeWithText(text = text).assertIsDisplayed()
+        }
+        rule.onNodeWithText(text = "accepted").assertDoesNotExist()
+        rule.onNodeWithText(text = "sending").assertDoesNotExist()
+        picture(name = "conversation_delivery")
+    }
+
+    @Test
+    fun anEntryOfTheHistoryLooksAsANewEntry() {
+        show(
+            view = AppView.Conversation,
+            conversation = connected.copy(
+                entries = listOf(
+                    ConversationEntry(id = 1, kind = EntryKind.Reply, text = "The same text.", history = true),
+                    ConversationEntry(id = 2, kind = EntryKind.Reply, text = "The same text.", history = false),
+                ),
+            ),
+        )
+        val entries = rule.onAllNodesWithText(text = "The same text.")
+        entries.assertCountEquals(expectedSize = 2)
+        pictures.mkdirs()
+        val files: List<File> = listOf(File(pictures, "entry_history.png"), File(pictures, "entry_new.png"))
+        entries[0].captureRoboImage(file = files[0])
+        entries[1].captureRoboImage(file = files[1])
+        val old = BitmapFactory.decodeFile(files[0].path)
+        val new = BitmapFactory.decodeFile(files[1].path)
+        assertTrue(actual = old.sameAs(new), message = "an entry of the history has other colours than a new entry")
+    }
+
+    @Test
+    fun conversationOffersTheReleaseOfTheBluetoothDeviceInUse() {
+        show(
+            view = AppView.Conversation,
+            conversation = connected.copy(device = "Headphones (BT)", deviceRelease = "Headphones (BT)"),
+        )
+        rule.onNodeWithText(text = "Headphones (BT)").assertIsDisplayed()
+        rule.onNodeWithText(text = "No voice link", substring = true).assertDoesNotExist()
+        picture(name = "conversation_release")
+        rule.onNodeWithText(text = "Release Headphones (BT)").performClick()
+        assertEquals(expected = listOf(ConversationAction.ReleaseDevice.toString()), actual = actions)
+    }
+
+    @Test
+    fun conversationWithoutTimedTriesSaysThatTheAppWaits() {
+        show(
+            view = AppView.Conversation,
+            conversation = ConversationState(
+                connection = ConnectionState.Reconnecting,
+                connectionMessage = "No connection. The app waits for the network or for Try now.",
+                canRetry = true,
+            ),
+        )
+        rule.onNodeWithText(text = "No connection. The app waits for the network or for Try now.").assertIsDisplayed()
+        rule.onNodeWithText(text = "Try now").performClick()
+        assertEquals(expected = listOf(ConversationAction.Connect.toString()), actual = actions)
     }
 }

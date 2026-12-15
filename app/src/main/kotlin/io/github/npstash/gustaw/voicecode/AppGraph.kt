@@ -1,0 +1,83 @@
+package io.github.npstash.gustaw.voicecode
+
+import android.app.Application
+import android.content.Context
+import android.util.Log
+import io.github.npstash.gustaw.voicecode.core.AppCore
+import io.github.npstash.gustaw.voicecode.core.CorePorts
+import io.github.npstash.gustaw.voicecode.core.config.LoadedConfig
+import io.github.npstash.gustaw.voicecode.core.ports.AppLog
+import io.github.npstash.gustaw.voicecode.core.ports.Clock
+import io.github.npstash.gustaw.voicecode.transport.Transport
+import java.time.Instant
+import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+
+private const val LOG_TAG: String = "VoiceCode"
+
+private class LogcatLog : AppLog {
+    override fun info(message: String) {
+        Log.i(LOG_TAG, message)
+    }
+
+    override fun warning(message: String) {
+        Log.w(LOG_TAG, message)
+    }
+}
+
+private class SystemClock : Clock {
+    override fun now(): Instant = Instant.now()
+
+    override suspend fun wait(duration: Duration) {
+        delay(duration = duration)
+    }
+}
+
+/** One object of each part for the process. It connects the ports of `core` to their implementations. */
+class AppGraph(context: Context) {
+    private val log: AppLog = LogcatLog()
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val transport: Transport = Transport(context = context, log = log, scope = scope)
+
+    val permissions: AppPermissions = AppPermissions(context = context)
+    val core: AppCore = AppCore(
+        ports = CorePorts(
+            serviceLink = transport.serviceLink,
+            audioDevices = transport.audioDevices,
+            speechEngine = transport.speechEngine,
+            soundPlayer = transport.soundPlayer,
+            voiceGate = transport.voiceGate,
+            configStore = transport.configStore,
+            foregroundControl = ServiceForegroundControl(context = context, log = log),
+            permissions = permissions,
+            clock = SystemClock(),
+            log = log,
+        ),
+        scope = scope,
+        appVersion = BuildConfig.VERSION_NAME,
+    )
+
+    init {
+        val loaded: LoadedConfig = core.configuration.load()
+        log.info(message = "Version ${BuildConfig.VERSION_NAME}. Configuration: ${loaded.config}")
+        for (problem in loaded.problems) {
+            log.warning(message = "Configuration: ${problem.key?.wireName ?: "local file"}: ${problem.reason}")
+        }
+        if (loaded.unknownKeys.isNotEmpty()) {
+            log.warning(message = "Configuration: keys that are not used: ${loaded.unknownKeys.joinToString()}")
+        }
+    }
+}
+
+class VoiceCodeApp : Application() {
+    lateinit var graph: AppGraph
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = AppGraph(context = this)
+    }
+}

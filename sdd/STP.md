@@ -1,10 +1,10 @@
 # Software Test Plan (STP) — gustaw_voice_code_android
 
-The tests of the Android app. `run.sh test` runs the tests of the module `core` on the JVM. CI runs it. The tests of `core` use fakes of the ports of section 6.2.1 of [DESIGN.md](DESIGN.md).
+The tests of the Android app. `run.sh test` runs each test that needs no device: the static analysis, the tests of the modules `core` and `transport` on the JVM, the checks of the module dependencies and the check of a second UI module. CI runs it. The tests of `core` use fakes of the ports of section 6.2.1 of [DESIGN.md](DESIGN.md). The tests write only into `.local_assets/`.
 
 ## 1. Unit tests
 
-The tests are in `tests/core/`. Each name is `<class>.<function>`.
+The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<function>`.
 
 | Test | Description | API |
 | --- | --- | --- |
@@ -50,12 +50,19 @@ The tests are in `tests/core/`. Each name is `<class>.<function>`.
 | `ConfigurationTest.eachKeyChecksItsValue` | Sets valid values and values that are not valid for each key. Expected: the limits of section 8.1 of the DESIGN: an `https://` address without a path, a user ID, the two speech sides, the number ranges. | configuration |
 | `ConfigurationTest.theLocalFileGetsOnlyTheKeysThatDiffer` | Sets a value, sets it back to its default, and resets a key. Expected: the written file has only the keys that differ from the defaults and the unknown keys; a value that is not valid writes nothing. | configuration |
 | `ConfigurationTest.aWriteReplacesALocalFileThatIsNotJson` | Sets a value while the local file is broken JSON. Expected: the new file is valid and has only the new key. | configuration |
+| `LoginOutcomeTest.eachAnswerOfTheLoginEndpointGivesItsOutcome` | Gives the answers `200`, `400`, `401`, `429` and `503` of the login endpoint with their bodies to the login client. Expected: `LoginResult` with its fields and no token in its text; "bad request", "login failed", "blocked" with `retry_after_s` of the body or else of the header `Retry-After`, and "not available", each with the message of the service. | login client of `transport` |
+| `LoginOutcomeTest.anAnswerThatIsNotOfTheServiceGivesNotAvailable` | Gives a `502` with HTML, a `404`, a `200` with missing fields and a `401` without a body. Expected: "not available" with the HTTP status or a reason; the `401` is "login failed". | login client of `transport` |
+| `WavTest.aWavFileWith16BitPcmGivesItsSamples` | Reads a WAV file with 16-bit PCM and an added chunk before the data. Expected: the sample rate, the channels, the samples and the time of the sound. | sound player of `transport` |
+| `WavTest.anotherFileGivesNothing` | Reads files with 8-bit samples, with a format that is not PCM, without samples, without a header, and a cut file. Expected: no sound for each one. | sound player of `transport` |
 
 ## 2. Component tests
 
+The tests are in `tests/transport/`.
+
 | Test | Description | API |
 | --- | --- | --- |
-| **MISSING:** a component test of the config files | Reads `defaults.json` of the APK and a local `config.json` in a test folder, and writes a change. Expected: the values of both files; the write replaces the file in one step and keeps only the local keys. | config files of `transport` |
+| `ConfigFilesTest.theDefaultFileOfTheApkIsValidAndNamesNoHostAndNoUser` | Reads `defaults.json` of the APK through the config files, without a local file. Expected: each key of section 8.1 of the DESIGN and no other; each value is valid; no address, no user and no password. | config files of `transport` |
+| `ConfigFilesTest.aWriteReplacesTheLocalFileInOneStepAndKeepsOnlyTheLocalKeys` | Reads a local `config.json` in a test folder and writes a change through the configuration. Expected: the values of both files; the written file has only the keys that differ; no temporary file stays; a write makes a missing folder. | config files of `transport` |
 
 ## 3. Functional tests
 
@@ -80,9 +87,10 @@ The tests are in `tests/core/`, class `FunctionalTest`. They use the logic of `c
 
 | Test | Description | QAS |
 | --- | --- | --- |
-| **MISSING:** a test of a second UI module | Builds the app with a test UI module that implements `AppUi` with other screens. Expected: the build passes; the change touches no file of `core` and `transport`. | QAS-006 |
-| **MISSING:** a test of the content channel with two receivers | See the unit test of the content channel with two receivers. | QAS-007 |
-| **MISSING:** a check of the tests of `core` in CI | Runs the tests of `core` in CI with no device, no emulator and no network. Expected: all tests pass; `core` has no dependency on Android, Compose or LiveKit. | QAS-008 |
+| Gradle task `secondUiCheck` with `-PuiModule=:ui_minimal` | Compiles the module `app` with the test UI module `tests/ui_minimal` in place of the module `ui`. The test module implements `AppUi` with one other screen on the same states and actions. Expected: the build passes; the test module is outside of `core` and `transport`, and the only change of the build is the value of `uiModule`. | QAS-006 |
+| Gradle task `moduleChecks` | Reads the resolved dependencies of each module. Expected: `core` has no module and no Android, Compose or LiveKit library; `ui` and the test UI module use only `core` and `theme` and no LiveKit library; `transport` uses only `core` and no Compose library; `theme` uses no module. | QAS-006, QAS-008 |
+| `ContentChannelTest.twoReceiversGetEachItemInTheSameOrder` | See section 1. | QAS-007 |
+| Workflow `tests.yml` | Runs `run.sh test` in GitHub Actions on each pull request and on `main`, with no device and no emulator. The network gives only the build tools and the libraries. Expected: all tests pass. | QAS-008 |
 | **MISSING:** a test program of the audio round trip | A participant of the room that plays a click and finds its return in the audio of the app. It measures the time. It is the tool of M-07. | QAS-001 |
 
 ## 6. Manual tests
@@ -104,4 +112,6 @@ The tests are in `tests/core/`, class `FunctionalTest`. They use the logic of `c
 
 | Test | Description |
 | --- | --- |
-| **MISSING:** the static analysis | Runs the Kotlin compiler with warnings as errors and the Android lint of the debug build. Expected: no error. |
+| Gradle task `staticAnalysis` | Compiles each module with the warnings of the Kotlin compiler as errors, and runs the Android lint of the debug build of `app` with its modules. Expected: no error. |
+| `SourceRulesTest.noSourceUsesTheTypeWithoutAStaticCheck` | Reads each Kotlin file of the modules, the build files and the tests. Expected: no file uses the top type of Kotlin as a type. |
+| `SourceRulesTest.coreImportsNoAndroidAndNoTransportLibrary` | Reads each Kotlin file of `core`. Expected: no import of Android, AndroidX or the LiveKit SDK. |

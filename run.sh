@@ -30,7 +30,7 @@ jdk_url="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17
 jdk_sha256="0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
 cmdline_url="https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip"
 cmdline_sha256="7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee"
-sdk_packages=("platforms;android-36" "build-tools;36.1.0")
+sdk_packages=("platforms;android-36" "build-tools;36.1.0" "platform-tools")
 
 if [[ -f "$assets/local.env" ]]; then
     # shellcheck disable=SC1091

@@ -1,0 +1,9 @@
+{
+  "service_url": "",
+  "user": "",
+  "password": "",
+  "speech_side": "service",
+  "login_timeout_s": 10,
+  "rejoin_interval_s": 5,
+  "chat_entries_max": 500
+}

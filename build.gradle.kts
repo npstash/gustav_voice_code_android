@@ -96,7 +96,27 @@ subprojects {
     }
 }
 
+tasks.register("staticAnalysis") {
+    description = "Compiles each module with warnings as errors and runs the Android lint of the debug build."
+    dependsOn(":app:lintDebug", ":ui_minimal:compileDebugKotlin")
+}
+
 tasks.register("unitTests") {
     description = "Runs each test that needs no device."
-    dependsOn(":core:test")
+    dependsOn(":core:test", ":transport:testDebugUnitTest")
+}
+
+tasks.register("moduleChecks") {
+    description = "Checks the dependencies of each module."
+    dependsOn(moduleRules.keys.map { "$it:moduleCheck" })
+}
+
+tasks.register("secondUiCheck") {
+    description = "Compiles the module app with a second UI module in place of the default one."
+    dependsOn(":app:compileDebugKotlin")
+    doFirst {
+        if (uiModule == defaultUiModule) {
+            throw GradleException("Give a second UI module, e.g. -PuiModule=:ui_minimal")
+        }
+    }
 }

@@ -173,6 +173,7 @@ class ScreensTest {
         rule.onNodeWithText(text = "not sent").assertDoesNotExist()
         rule.onNodeWithText(text = "Microphone on").assertIsDisplayed()
         rule.onNodeWithText(text = "Microphone off").assertDoesNotExist()
+        rule.onNodeWithText(text = "Try now").assertDoesNotExist()
         picture(name = "conversation")
         rule.onNodeWithText(text = "Disconnect").performClick()
         rule.onNodeWithText(text = "Speakerphone").performClick()
@@ -197,14 +198,20 @@ class ScreensTest {
             conversation = ConversationState(
                 connection = ConnectionState.Reconnecting,
                 connectionMessage = "The service is not available: HTTP 502",
+                canRetry = true,
             ),
         )
         rule.onNodeWithText(text = "Reconnecting").assertIsDisplayed()
         rule.onNodeWithText(text = "The service is not available: HTTP 502").assertIsDisplayed()
         rule.onNodeWithContentDescription(label = "Send").assertIsNotEnabled()
         picture(name = "conversation_reconnecting")
+        // While the app waits for the next login, the view offers the login at once.
+        rule.onNodeWithText(text = "Try now").performClick()
         rule.onNodeWithText(text = "Disconnect").performClick()
-        assertEquals(expected = listOf(ConversationAction.Disconnect.toString()), actual = actions)
+        assertEquals(
+            expected = listOf(ConversationAction.Connect.toString(), ConversationAction.Disconnect.toString()),
+            actual = actions,
+        )
     }
 
     @Test

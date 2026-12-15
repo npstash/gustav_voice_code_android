@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
+import io.github.npstash.gustaw.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
 import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
@@ -20,5 +21,6 @@ class Transport(context: Context, log: AppLog, scope: CoroutineScope) {
     val speechEngine: SpeechEngine = AndroidSpeechEngine(context = context.applicationContext, log = log)
     val soundPlayer: SoundPlayer = AndroidSoundPlayer(log = log)
     val voiceGate: VoiceGate = callAudio.gate
+    val networkWatch: NetworkWatch = AndroidNetwork(context = context.applicationContext)
     val configStore: ConfigStore = configFiles(context = context.applicationContext)
 }

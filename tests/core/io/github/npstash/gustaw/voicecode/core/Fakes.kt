@@ -17,6 +17,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.LoginOutcome
+import io.github.npstash.gustaw.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.Permissions
 import io.github.npstash.gustaw.voicecode.core.ports.PlayResult
@@ -35,6 +36,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -62,6 +64,10 @@ class FakeServiceLink : ServiceLink {
     /** The answers of the next logins. An empty list gives a successful login. */
     val loginAnswers: ArrayDeque<LoginOutcome?> = ArrayDeque()
     var joinOutcome: JoinOutcome = JoinOutcome.Joined
+    var audioOutcome: JoinOutcome = JoinOutcome.Joined
+
+    /** The audio of the call is on. The call `stopAudio` is in the list only if it switched the audio off. */
+    var audioOn: Boolean = false
     var welcomeSpeechSide: SpeechSide? = null
     var administrator: Boolean = true
     var rpcAnswer: (RpcCall) -> RpcOutcome? = { null }
@@ -111,8 +117,23 @@ class FakeServiceLink : ServiceLink {
         return joinOutcome
     }
 
+    override suspend fun startAudio(): JoinOutcome {
+        calls += "startAudio"
+        if (audioOutcome is JoinOutcome.Joined) {
+            audioOn = true
+        }
+        return audioOutcome
+    }
+
     override suspend fun leave() {
         calls += "leave"
+    }
+
+    override suspend fun stopAudio() {
+        if (audioOn) {
+            calls += "stopAudio"
+        }
+        audioOn = false
     }
 
     override suspend fun setMicrophoneMuted(muted: Boolean) {
@@ -229,6 +250,16 @@ class FakeSoundPlayer : SoundPlayer {
     override fun stop() = Unit
 }
 
+class FakeNetwork : NetworkWatch {
+    private val mutableChanges: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
+    override val changes: Flow<Unit> = mutableChanges
+
+    /** The network of the phone returns or changes. */
+    fun change() {
+        mutableChanges.tryEmit(Unit)
+    }
+}
+
 class FakeGate : VoiceGate {
     override val open: MutableStateFlow<Boolean> = MutableStateFlow(true)
 }
@@ -330,6 +361,7 @@ class TestApp(scope: TestScope) {
     val speechEngine: FakeSpeechEngine = FakeSpeechEngine()
     val soundPlayer: FakeSoundPlayer = FakeSoundPlayer()
     val gate: FakeGate = FakeGate()
+    val network: FakeNetwork = FakeNetwork()
     val configStore: FakeConfigStore = FakeConfigStore()
     val foreground: FakeForeground = FakeForeground()
     val permissions: FakePermissions = FakePermissions()
@@ -343,6 +375,7 @@ class TestApp(scope: TestScope) {
                 speechEngine = speechEngine,
                 soundPlayer = soundPlayer,
                 voiceGate = gate,
+                networkWatch = network,
                 configStore = configStore,
                 foregroundControl = foreground,
                 permissions = permissions,

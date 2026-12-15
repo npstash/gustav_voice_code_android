@@ -26,3 +26,12 @@ val HELLO_RETRY_WAIT: Duration = 1.seconds
 
 /** The maximum time of a full reconnect of the SDK with no event after it, before the app joins again. */
 val SDK_RECONNECT_MAX: Duration = 90.seconds
+
+/** The maximum wait between two logins. The waits grow from the rejoin interval up to this time. */
+val REJOIN_WAIT_MAX: Duration = 30.seconds
+
+/** The time that a connection must work so that the waits between two logins start again at the rejoin interval. */
+val REJOIN_STABLE_TIME: Duration = 30.seconds
+
+/** The maximum time without a connection in which the audio of the call stays on. */
+val AUDIO_KEEP_MAX: Duration = 60.seconds

@@ -15,6 +15,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
+import io.livekit.android.audio.AudioHandler
 import io.livekit.android.audio.AudioSwitchHandler
 import java.util.concurrent.Executor
 import kotlin.time.TimeSource
@@ -23,8 +24,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * The audio devices of the call. The device selection works only in the audio mode for calls:
- * the list is active while a room has the handler.
+ * The audio of the call: the audio mode for calls, the device selection and the voice link. It lives across
+ * the rooms: the app switches it on after the answer of the service, and off when the connection ends for good.
+ * The SDK gets a handler that does nothing, so that a join does not switch the audio on. The list of the devices
+ * is active while the audio is on.
  *
  * This class only connects the events of the system to [CallRoute], which selects the device and finds a call
  * of the system. Each event goes to the main thread.
@@ -34,7 +37,7 @@ internal class CallAudio(
     private val log: AppLog,
     private val scope: CoroutineScope,
 ) : AudioDevices {
-    /** The handler of one room with its route and the listeners of the system. */
+    /** The device switch with its route and the listeners of the system, while the audio is on. */
     private inner class Active(val handler: AudioSwitchHandler) {
         val route: CallRoute = CallRoute(
             scope = scope,
@@ -83,6 +86,7 @@ internal class CallAudio(
     private var active: Active? = null
 
     private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
+    private val mutableOn: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     override val list: StateFlow<AudioDeviceList> = mutableList
 
@@ -91,9 +95,22 @@ internal class CallAudio(
         override val open: StateFlow<Boolean> = mutableGate
     }
 
-    /** Makes the handler of a new room. The route of the room selects each device of the handler. */
-    fun newHandler(): AudioSwitchHandler {
-        release()
+    /** The SDK calls this handler at each join and at each leave. The audio does not follow the rooms. */
+    val sdkHandler: AudioHandler = object : AudioHandler {
+        override fun start() = Unit
+
+        override fun stop() = Unit
+    }
+
+    /** True while the audio is on. */
+    val on: StateFlow<Boolean> = mutableOn
+
+    /** Switches the audio on, if it is off: the audio mode for calls and the device selection. */
+    fun start() {
+        if (active != null) {
+            return
+        }
+        log.info(message = "The audio of the call is on")
         val created = AudioSwitchHandler(context)
         created.preferredDeviceList = listOf(
             SwitchDevice.BluetoothHeadset::class.java,
@@ -119,13 +136,17 @@ internal class CallAudio(
         )
         room.route.onModeCall(active = isPhoneCall(mode = audioManager.mode))
         room.route.onRoute(kind = kind(info = audioManager.communicationDevice))
-        return created
+        created.start()
+        mutableOn.value = true
     }
 
-    /** The room of the handler ended. */
+    /** Switches the audio off: the audio mode, the device selection and the voice link end. */
     fun release() {
         val room: Active = active ?: return
         active = null
+        log.info(message = "The audio of the call is off")
+        room.handler.stop()
+        mutableOn.value = false
         audioManager.removeOnCommunicationDeviceChangedListener(room.onRoute)
         audioManager.removeOnModeChangedListener(room.onMode)
         room.handler.unregisterOnAudioFocusChangeListener(room.onFocus)

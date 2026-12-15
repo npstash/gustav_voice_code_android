@@ -46,6 +46,9 @@ const val NOT_SENT_TITLE: String = "Not sent: too short to be sure"
 const val MICROPHONE_OFF_TEXT: String = "Microphone off"
 const val MICROPHONE_ON_TEXT: String = "Microphone on"
 
+/** The label of the action that starts the next login at once, while the app waits for it. */
+const val RETRY_TEXT: String = "Try now"
+
 /** The separator that the service puts between the texts of its models in an entry that it did not send. */
 private const val MODEL_TEXT_SEPARATOR: String = " / "
 
@@ -84,6 +87,8 @@ data class ConversationState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionMessage: String? = null,
     val micOn: Boolean = true,
+    /** The app waits for the next login: Connect gives the login at once. */
+    val canRetry: Boolean = false,
     val conversationState: ConversationPhase? = null,
     val agent: String? = null,
     val agentState: AgentState? = null,
@@ -153,7 +158,9 @@ class ConversationLogic(
     init {
         // The session is the only owner of the microphone choice of the user.
         scope.launch {
-            session.state.collect { current: SessionState -> mutableState.update { it.copy(micOn = current.micOn) } }
+            session.state.collect { current: SessionState ->
+                mutableState.update { it.copy(micOn = current.micOn, canRetry = current.waiting) }
+            }
         }
         scope.launch {
             devices.list.collect { list: AudioDeviceList ->

@@ -54,6 +54,7 @@ import io.github.npstash.gustaw.voicecode.core.view.ConversationState
 import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
 import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
 import io.github.npstash.gustaw.voicecode.core.view.MICROPHONE_OFF_TEXT
+import io.github.npstash.gustaw.voicecode.core.view.RETRY_TEXT
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
 import java.time.Instant
@@ -97,16 +98,23 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                     OutlinedButton(onClick = { onAction(ConversationAction.Disconnect) }) { Text(text = "Disconnect") }
                 }
             }
-            state.connectionMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.connection == ConnectionState.Connected) {
-                        signalColors.caution
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                )
+            if (state.connectionMessage != null || state.canRetry) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = state.connectionMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.connection == ConnectionState.Connected) {
+                            signalColors.caution
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.canRetry) {
+                        Spacer(modifier = Modifier.width(Spacing.s))
+                        Button(onClick = { onAction(ConversationAction.Connect) }) { Text(text = RETRY_TEXT) }
+                    }
+                }
             }
             if (state.conversationState != null || state.agent != null || state.microphoneOff) {
                 ConversationLine(state = state)

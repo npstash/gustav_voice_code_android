@@ -63,6 +63,7 @@ class AppGraph(context: Context) {
             speechEngine = transport.speechEngine,
             soundPlayer = transport.soundPlayer,
             voiceGate = transport.voiceGate,
+            networkWatch = transport.networkWatch,
             configStore = transport.configStore,
             foregroundControl = foreground,
             permissions = permissions,

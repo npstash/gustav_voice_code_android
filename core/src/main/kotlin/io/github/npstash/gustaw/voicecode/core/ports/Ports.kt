@@ -3,6 +3,7 @@ package io.github.npstash.gustaw.voicecode.core.ports
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import java.time.Instant
 import kotlin.time.Duration
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class AudioDeviceKind {
@@ -75,6 +76,12 @@ interface SoundPlayer {
 /** Decides if the audio of the microphone goes out. */
 interface VoiceGate {
     val open: StateFlow<Boolean>
+}
+
+/** The network of the phone. */
+interface NetworkWatch {
+    /** One item each time the network of the phone returns or changes. */
+    val changes: Flow<Unit>
 }
 
 interface ConfigStore {

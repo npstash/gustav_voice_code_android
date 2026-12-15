@@ -141,3 +141,16 @@
 - 20261215-108 Fable-5.2 948466dd6341 The action Use does not change the choice of the user
 - 20261215-109 Fable-5.2 948466dd6341 The list of the audio devices gives a Bluetooth device as waiting only while its link is down, not while the link opens
 - 20261215-110 Opus-5.5 2dbbc7512969 The room link repeats a request that did not leave the phone because the data channel of the room is not open, for up to 10 s
+- 20261215-111 Nestor 2cb0761ebd83 The app switches the audio on (call mode, device selection, voice link, recording) only after the Welcome of the service; a try that fails before it touches no audio
+- 20261215-112 Nestor 2cb0761ebd83 When a connection that worked is lost, the audio mode, the device and the voice link stay as they are while the app joins again, and the microphone sends nothing
+- 20261215-113 Nestor 2cb0761ebd83 The waits between two logins grow from REJOIN_INTERVAL up to 30 s; a try comes at once when the network returns or changes and when the user selects it; a connection that worked for some time starts the waits again
+- 20261215-114 Fable-5.2 2cb0761ebd83 The audio devices of transport own the device switch of the SDK across the rooms; the SDK gets an audio handler that does nothing
+- 20261215-115 Fable-5.2 2cb0761ebd83 The room link makes and publishes the microphone track only when the session starts the audio after the Welcome
+- 20261215-116 Fable-5.2 2cb0761ebd83 The playback of the SDK is muted while the audio is off
+- 20261215-117 Fable-5.2 2cb0761ebd83 The recording ends with the room at a rejoin: the microphone sign of Android is off until the next Welcome
+- 20261215-118 Fable-5.2 2cb0761ebd83 The audio goes off when no Welcome comes in AUDIO_KEEP_MAX (60 s) after the app left the room, and on again at the next Welcome
+- 20261215-119 Fable-5.2 2cb0761ebd83 The wait between two logins doubles after each try that fails; a connection of REJOIN_STABLE_TIME (30 s) or more starts the waits again
+- 20261215-120 Fable-5.2 2cb0761ebd83 The port NetworkWatch gives the changes of the default network of Android to the session
+- 20261215-121 Fable-5.2 2cb0761ebd83 While the app waits for the next login, the view Conversation shows the button Try now, which sends the action Connect
+- 20261215-122 Fable-5.2 2cb0761ebd83 A change of the network during a try gives the next login with no wait; a Connect of the user outside of a wait starts nothing
+- 20261215-123 Fable-5.2 2cb0761ebd83 The text form of the action that sets a value in the view Settings does not have the value

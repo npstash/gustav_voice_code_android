@@ -692,4 +692,11 @@ class ViewLogicTest {
         assertNull(actual = app.core.conversation.state.value.deviceNote)
         assertNull(actual = app.core.conversation.state.value.deviceAction)
     }
+
+    @Test
+    fun theTextFormOfASettingsActionDoesNotHaveItsValue() {
+        val action = SettingsAction.Set(key = ConfigKey.Password, value = "example-password")
+        assertFalse(actual = action.toString().contains(other = "example-password"))
+        assertTrue(actual = action.toString().contains(other = "Password"))
+    }
 }

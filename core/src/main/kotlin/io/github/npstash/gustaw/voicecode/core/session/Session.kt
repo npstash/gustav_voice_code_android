@@ -5,7 +5,10 @@ import io.github.npstash.gustaw.voicecode.core.HELLO_TRIES
 import io.github.npstash.gustaw.voicecode.core.ITEM_ORDER_WAIT
 import io.github.npstash.gustaw.voicecode.core.LOAD_START_WAIT
 import io.github.npstash.gustaw.voicecode.core.LOAD_TRIES
+import io.github.npstash.gustaw.voicecode.core.AUDIO_KEEP_MAX
 import io.github.npstash.gustaw.voicecode.core.QUEUE_MAX
+import io.github.npstash.gustaw.voicecode.core.REJOIN_STABLE_TIME
+import io.github.npstash.gustaw.voicecode.core.REJOIN_WAIT_MAX
 import io.github.npstash.gustaw.voicecode.core.SDK_RECONNECT_MAX
 import io.github.npstash.gustaw.voicecode.core.SERVICE_RETURN_WAIT
 import io.github.npstash.gustaw.voicecode.core.channel.ContentChannel
@@ -40,6 +43,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.LoginOutcome
+import io.github.npstash.gustaw.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.Permissions
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
@@ -76,6 +80,8 @@ data class SessionState(
     val administrator: Boolean? = null,
     val speechSide: SpeechSide? = null,
     val micOn: Boolean = true,
+    /** The app waits for the next login: a connect of the user gives the login at once. */
+    val waiting: Boolean = false,
 )
 
 sealed interface ConnectStart {
@@ -106,6 +112,7 @@ class Session(
     private val foreground: ForegroundControl,
     private val permissions: Permissions,
     private val gate: VoiceGate,
+    private val network: NetworkWatch,
     private val clock: Clock,
     private val log: AppLog,
     private val scope: CoroutineScope,
@@ -204,6 +211,18 @@ class Session(
     private var requestCount: Int = 0
     private var lastLogin: Duration? = null
 
+    /** Ends a wait for the next login: the network changed, or the user selected Connect. */
+    private val wake: Channel<Unit> = Channel(capacity = Channel.CONFLATED)
+
+    /** The time of a change of the network that no wait used yet. */
+    private var networkChange: Duration? = null
+
+    /** The wait before the next login after a try that failed or a connection that ended early. */
+    private var rejoinWait: Duration = Duration.ZERO
+
+    /** Switches the audio of the call off when no connection comes back in time. */
+    private var audioRelease: Job? = null
+
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
     /** The load of the last Welcome of this connection, or null without one. */
@@ -212,6 +231,12 @@ class Session(
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            launch {
+                network.changes.collect {
+                    networkChange = clock.elapsed()
+                    wake.trySend(Unit)
+                }
+            }
             link.events.collect { event ->
                 if (linkEvents.trySend(event).isFailure) {
                     log.warning(message = "The queue of the room events is full: an event is dropped")
@@ -225,9 +250,13 @@ class Session(
         }
     }
 
-    /** Starts a connect, if the configuration has each value that a connect needs. */
+    /**
+     * Starts a connect, if the configuration has each value that a connect needs.
+     * While the app waits for the next login, the login starts at once.
+     */
     fun connect(): ConnectStart {
         if (job?.isActive == true) {
+            wake.trySend(Unit)
             return ConnectStart.Active
         }
         val missing: List<ConfigKey> = configuration.load().config.missingForConnect
@@ -341,27 +370,39 @@ class Session(
             return
         }
         lastLogin = null
+        networkChange = null
+        rejoinWait = configuration.load().config.rejoinInterval
         while (true) {
             val config: AppConfig = configuration.load().config
-            waitForLogin(interval = config.rejoinInterval)
             when (val attempt: Attempt = attempt(config = config, answer = answer)) {
-                is Attempt.Connected -> when (val end: End = serve()) {
-                    is End.Replaced -> {
-                        finish(connection = ConnectionState.Replaced, message = "Replaced by another device")
-                        return
-                    }
-                    is End.Lost -> {
-                        log.warning(message = "The connection ended: ${end.reason}")
-                        speech.stop()
-                        link.leave()
-                        currentLoad = null
-                        pendingItems.clear()
-                        publish(
-                            state = mutableState.value.copy(
-                                connection = ConnectionState.Reconnecting,
-                                message = "The connection ended: ${end.reason}",
-                            ),
-                        )
+                is Attempt.Connected -> {
+                    val connected: Duration = clock.elapsed()
+                    when (val end: End = serve()) {
+                        is End.Replaced -> {
+                            finish(connection = ConnectionState.Replaced, message = "Replaced by another device")
+                            return
+                        }
+                        is End.Lost -> {
+                            log.warning(message = "The connection ended: ${end.reason}")
+                            speech.stop()
+                            link.leave()
+                            keepAudio()
+                            currentLoad = null
+                            pendingItems.clear()
+                            publish(
+                                state = mutableState.value.copy(
+                                    connection = ConnectionState.Reconnecting,
+                                    message = "The connection ended: ${end.reason}",
+                                ),
+                            )
+                            if (clock.elapsed() - connected >= REJOIN_STABLE_TIME) {
+                                // The connection worked for some time: the login comes at once, and the
+                                // waits start again at the rejoin interval.
+                                rejoinWait = config.rejoinInterval
+                            } else {
+                                waitForLogin(interval = nextWait(config = config))
+                            }
+                        }
                     }
                 }
                 is Attempt.Stop -> {
@@ -376,9 +417,64 @@ class Session(
                             message = attempt.message,
                         ),
                     )
-                    clock.wait(duration = config.rejoinInterval)
+                    pause(duration = nextWait(config = config))
                 }
             }
+        }
+    }
+
+    /** The wait before the next login. The waits grow from the rejoin interval to the maximum. */
+    private fun nextWait(config: AppConfig): Duration {
+        val wait: Duration = rejoinWait
+        rejoinWait = minOf(wait * 2, maxOf(REJOIN_WAIT_MAX, config.rejoinInterval))
+        return wait
+    }
+
+    /**
+     * The connection ended and the app joins again: the audio mode, the device and the voice link stay as they
+     * are for a limited time. The recording ended with the room.
+     */
+    private fun keepAudio() {
+        if (audioRelease != null) {
+            return
+        }
+        audioRelease = scope.launch {
+            clock.wait(duration = AUDIO_KEEP_MAX)
+            log.warning(message = "No connection for ${AUDIO_KEEP_MAX.inWholeSeconds} s: the audio of the call goes off")
+            link.stopAudio()
+            audioRelease = null
+        }
+    }
+
+    /**
+     * Waits for the next login. A change of the network and a connect of the user end the wait. A change of the
+     * network during the try before gives no wait.
+     */
+    private suspend fun pause(duration: Duration) {
+        val change: Duration? = networkChange
+        val last: Duration? = lastLogin
+        networkChange = null
+        while (wake.tryReceive().isSuccess) {
+            // A connect of the user outside of a wait starts nothing.
+        }
+        if (change != null && last != null && change >= last) {
+            return
+        }
+        mutableState.value = mutableState.value.copy(waiting = true)
+        try {
+            coroutineScope {
+                val timer: Job = launch { clock.wait(duration = duration) }
+                val woken: Job = launch { wake.receive() }
+                select {
+                    timer.onJoin { }
+                    woken.onJoin { log.info(message = "The next login starts at once") }
+                }
+                timer.cancel()
+                woken.cancel()
+            }
+        } finally {
+            networkChange = null
+            mutableState.value = mutableState.value.copy(waiting = false)
         }
     }
 
@@ -387,7 +483,7 @@ class Session(
         val before: Duration = lastLogin ?: return
         val since: Duration = clock.elapsed() - before
         if (since < interval) {
-            clock.wait(duration = interval - since)
+            pause(duration = interval - since)
         }
     }
 
@@ -397,6 +493,9 @@ class Session(
     }
 
     private suspend fun release() {
+        audioRelease?.cancel()
+        audioRelease = null
+        link.stopAudio()
         currentLoad = null
         pendingItems.clear()
         speech.shutdown()
@@ -440,6 +539,22 @@ class Session(
             Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, speechSide = config.speechSide, appVersion = appVersion))
         return when (val hello: HelloResult = hello()) {
             is HelloResult.Welcomed, is HelloResult.Done -> {
+                // The service answered: only now the app switches the audio on and publishes the microphone.
+                val audio: JoinOutcome = link.startAudio()
+                if (audio !is JoinOutcome.Joined) {
+                    link.leave()
+                    if (audioRelease == null) {
+                        link.stopAudio()
+                    }
+                    val reason: String = when (audio) {
+                        is JoinOutcome.Failed -> audio.message
+                        is JoinOutcome.NotPossible -> audio.message
+                        is JoinOutcome.Joined -> ""
+                    }
+                    return Attempt.Retry(message = "The audio did not start: $reason")
+                }
+                audioRelease?.cancel()
+                audioRelease = null
                 connectedNote = permissionNote(answer = answer)
                 if (hello is HelloResult.Welcomed) {
                     enterLoad(welcome = hello.welcome)

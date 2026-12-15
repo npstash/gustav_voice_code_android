@@ -8,6 +8,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
 import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
+import io.github.npstash.gustaw.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustaw.voicecode.core.ports.Permissions
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
@@ -29,6 +30,7 @@ class CorePorts(
     val speechEngine: SpeechEngine,
     val soundPlayer: SoundPlayer,
     val voiceGate: VoiceGate,
+    val networkWatch: NetworkWatch,
     val configStore: ConfigStore,
     val foregroundControl: ForegroundControl,
     val permissions: Permissions,
@@ -58,6 +60,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         foreground = ports.foregroundControl,
         permissions = ports.permissions,
         gate = ports.voiceGate,
+        network = ports.networkWatch,
         clock = ports.clock,
         log = ports.log,
         scope = scope,

@@ -31,7 +31,10 @@ data class SettingsState(
 )
 
 sealed interface SettingsAction {
-    data class Set(val key: ConfigKey, val value: String) : SettingsAction
+    data class Set(val key: ConfigKey, val value: String) : SettingsAction {
+        /** The value can be the password: the text form does not have it. */
+        override fun toString(): String = "Set(key=$key)"
+    }
 
     data class Reset(val key: ConfigKey) : SettingsAction
 }

@@ -34,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -99,7 +100,7 @@ internal class RoomLink(
                 ),
             ),
             overrides = LiveKitOverrides(
-                audioOptions = AudioOptions(audioOutputType = AudioType.CallAudioType(), audioHandler = audio.newHandler()),
+                audioOptions = AudioOptions(audioOutputType = AudioType.CallAudioType(), audioHandler = audio.sdkHandler),
             ),
         )
         // A text stream is read in its own coroutine. The queue keeps the order in which the SDK gave the
@@ -134,13 +135,35 @@ internal class RoomLink(
                 }
             },
             scope.launch { room.events.collect { event -> onRoomEvent(room = room, event = event) } },
-            // During a call of the system, the speech of the service does not play into the call.
-            scope.launch { audio.gate.open.collect { open -> room.setSpeakerMute(!open) } },
+            // The speech of the service plays only while the audio is on and no call of the system has it.
+            scope.launch {
+                audio.gate.open.combine(audio.on) { open, on -> open && on }
+                    .collect { playing -> room.setSpeakerMute(!playing) }
+            },
         )
         val active = Joined(room = room, jobs = jobs, texts = texts)
         joined = active
         return try {
             room.connect(login.url, login.token)
+            log.info(message = "Joined the room ${login.room} as ${login.identity}")
+            JoinOutcome.Joined
+        } catch (error: CancellationException) {
+            leave()
+            throw error
+        } catch (error: Exception) {
+            leave()
+            JoinOutcome.Failed(message = error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    override suspend fun startAudio(): JoinOutcome {
+        val active: Joined = joined ?: return JoinOutcome.Failed(message = "Not in the room")
+        audio.start()
+        if (active.microphone != null) {
+            return JoinOutcome.Joined
+        }
+        val room: Room = active.room
+        return try {
             val track: LocalAudioTrack = room.localParticipant.createAudioTrack(name = MICROPHONE_TRACK)
             // The track is off before the publish: no audio of the microphone leaves the phone before the
             // session switches the microphone on.
@@ -159,22 +182,23 @@ internal class RoomLink(
             if (published) {
                 // The publication shows the mute to the other participants.
                 microphone.setMuted(muted = true)
-                jobs += scope.launch {
+                active.jobs += scope.launch {
                     room.localParticipant::trackPublications.flow.collect { microphone.onPublicationChanged() }
                 }
-                log.info(message = "Joined the room ${login.room} as ${login.identity}")
+                log.info(message = "The microphone track is in the room")
                 JoinOutcome.Joined
             } else {
-                leave()
                 JoinOutcome.Failed(message = "The microphone track was not published")
             }
         } catch (error: CancellationException) {
-            leave()
             throw error
         } catch (error: Exception) {
-            leave()
             JoinOutcome.Failed(message = error.message ?: error.javaClass.simpleName)
         }
+    }
+
+    override suspend fun stopAudio() {
+        audio.release()
     }
 
     override suspend fun leave() {
@@ -185,7 +209,6 @@ internal class RoomLink(
         active.texts.close()
         active.room.disconnect()
         active.room.release()
-        audio.release()
         log.info(message = "Left the room")
     }
 

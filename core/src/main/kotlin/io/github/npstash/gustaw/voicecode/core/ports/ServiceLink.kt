@@ -90,13 +90,21 @@ interface ServiceLink {
 
     suspend fun login(serviceUrl: String, request: LoginRequest, timeout: Duration): LoginOutcome
 
-    /**
-     * Joins the room in the audio mode for calls and publishes the microphone. The track starts muted:
-     * the audio goes out only after `setMicrophoneMuted(false)`.
-     */
+    /** Joins the room. A join switches no audio on: no audio mode, no device selection, no recording. */
     suspend fun join(login: LoginResult): JoinOutcome
 
+    /**
+     * Switches the audio of the call on, if it is off: the audio mode for calls, the device selection and the
+     * voice link. Publishes the microphone of the room, if the room does not have it. The track starts muted:
+     * the audio goes out only after `setMicrophoneMuted(false)`.
+     */
+    suspend fun startAudio(): JoinOutcome
+
+    /** Leaves the room. The recording ends with the room. The audio of the call stays as it is. */
     suspend fun leave()
+
+    /** Switches the audio of the call off. */
+    suspend fun stopAudio()
 
     suspend fun setMicrophoneMuted(muted: Boolean)
 

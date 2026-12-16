@@ -4,15 +4,14 @@ The program joins the room of a test user as a second participant. It plays shor
 The app plays them on its audio device, and its microphone sends them back. The program finds each
 click in the audio of the app and prints the time between the two.
 
-Use: `run.sh roundtrip ROOM URL [--clicks N] [--verbose]`. ROOM is the room of the test user, URL is the
-`wss://` address of the LiveKit server. The environment gives the key and the secret of the LiveKit server
-in LIVEKIT_API_KEY and LIVEKIT_API_SECRET. The app must be connected, with the microphone on.
+Use: `run.sh roundtrip --vault NAME --system NAME ROOM URL [--clicks N] [--verbose]`. ROOM is the room of the
+test user, URL is the `wss://` address of the LiveKit server. The system of the vault holds the key and the secret
+of the LiveKit server as `api_key` and `api_secret`. The app must be connected, with the microphone on.
 """
 
 import argparse
 import asyncio
 import datetime
-import os
 import statistics
 import time
 from dataclasses import dataclass
@@ -20,6 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 from livekit import api, rtc
+from maya_auth import CredentialStoreFactory
 
 RATE: int = 48000
 FRAME: int = RATE // 100
@@ -44,6 +44,8 @@ Samples = npt.NDArray[np.int16]
 
 @dataclass(frozen=True)
 class Arguments:
+    vault: str
+    system: str
     room: str
     url: str
     clicks: int
@@ -60,17 +62,33 @@ class Heard:
 
 def parse_arguments() -> Arguments:
     parser = argparse.ArgumentParser(description="Measures the audio round trip of the app.")
+    parser.add_argument("--vault", type=str, required=True, help="the name of the vault")
+    parser.add_argument("--system", type=str, required=True, help="the exact name of the system of the LiveKit server")
     parser.add_argument("room", type=str, help="the room of the test user")
     parser.add_argument("url", type=str, help="the wss:// address of the LiveKit server")
     parser.add_argument("--clicks", type=int, default=20, help="the number of clicks")
     parser.add_argument("--verbose", action="store_true", help="print the levels after each click")
     values = parser.parse_args()
-    return Arguments(room=str(values.room), url=str(values.url), clicks=int(values.clicks), verbose=bool(values.verbose))
+    return Arguments(
+        vault=str(values.vault),
+        system=str(values.system),
+        room=str(values.room),
+        url=str(values.url),
+        clicks=int(values.clicks),
+        verbose=bool(values.verbose),
+    )
 
 
-def make_token(room: str) -> str:
+def make_token(vault: str, system: str, room: str) -> str:
+    store = CredentialStoreFactory.default()
+    with store.preload() as preload:
+        preload.read(vault=vault, system=system, key="api_key")
+        preload.read(vault=vault, system=system, key="api_secret")
     grants = api.VideoGrants(room_join=True, room=room, can_publish=True, can_subscribe=True, can_publish_data=False)
-    token = api.AccessToken(api_key=os.environ["LIVEKIT_API_KEY"], api_secret=os.environ["LIVEKIT_API_SECRET"])
+    token = api.AccessToken(
+        api_key=store.get_secret(vault=vault, system=system, key="api_key"),
+        api_secret=store.get_secret(vault=vault, system=system, key="api_secret"),
+    )
     return (
         token.with_identity(identity=IDENTITY)
         .with_ttl(ttl=datetime.timedelta(minutes=5))
@@ -160,7 +178,8 @@ async def measure(arguments: Arguments) -> None:
             readers.append(asyncio.create_task(read_levels(track=track, heard=heard)))
 
     room.on("track_subscribed", on_track)
-    await room.connect(url=arguments.url, token=make_token(room=arguments.room))
+    token = make_token(vault=arguments.vault, system=arguments.system, room=arguments.room)
+    await room.connect(url=arguments.url, token=token)
     try:
         source = rtc.AudioSource(sample_rate=RATE, num_channels=1, queue_size_ms=100)
         track = rtc.LocalAudioTrack.create_audio_track(name="probe", source=source)

@@ -12,8 +12,9 @@
 #   run.sh logcat [seconds]   print the logcat lines of the app
 #   run.sh screenshot NAME    save a screenshot as .local_assets/device/NAME.png
 #   run.sh gradle ARGS        run the Gradle wrapper with the toolchain
-#   run.sh roundtrip ROOM URL [--clicks N] [--verbose]   measure the audio round trip of the app;
-#                             the environment gives LIVEKIT_API_KEY and LIVEKIT_API_SECRET
+#   run.sh phone COMMAND      operate the app on the device; "run.sh phone" prints the commands
+#   run.sh roundtrip --vault NAME --system NAME ROOM URL [--clicks N] [--verbose]   measure the audio round
+#                             trip of the app; the vault system holds the key and the secret of the LiveKit server
 # Variables, also from the optional file .local_assets/local.env:
 #   ADB                       the adb program (default: adb.exe, then adb)
 #   ANDROID_SERIAL            the serial number of the device
@@ -171,6 +172,10 @@ case "$command" in
     gradle)
         setup
         gradle "$@" ;;
+    phone)
+        # shellcheck source=utils/phone.sh
+        . "$dir/utils/phone.sh"
+        phone "$@" ;;
     roundtrip)
         setup_roundtrip
         "$roundtrip_python" "$dir/tests/roundtrip/roundtrip.py" "$@" ;;

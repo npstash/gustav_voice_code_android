@@ -1293,7 +1293,8 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `run.sh logcat [SECONDS]` | Prints the logcat lines of the process of the app: the lines until now; with SECONDS, these lines and then the new lines of the time. |
 | `run.sh gradle ARGS` | Runs the Gradle wrapper with the toolchain of the project. |
 | `run.sh screenshot NAME` | Saves a screenshot of the device as `.local_assets/device/NAME.png`. |
-| `run.sh roundtrip ROOM URL [--clicks N] [--verbose]` | Runs the measuring program of the audio round trip, `tests/roundtrip/roundtrip.py` (QAS-001). It makes a Python runtime in `.local_assets/roundtrip/` from the pinned `tests/roundtrip/requirements.txt`. ROOM is the room of the test user, URL is the `wss://` address of the LiveKit server. The environment gives the key and the secret of the LiveKit server in LIVEKIT_API_KEY and LIVEKIT_API_SECRET. |
+| `run.sh phone COMMAND` | Operates the app on the device for the manual tests: reads and taps its views, sets the microphone switch, shows the recordings and the audio mode, and turns Wi-Fi or the network off for a time. `run.sh phone` prints the commands. |
+| `run.sh roundtrip --vault NAME --system NAME ROOM URL [--clicks N] [--verbose]` | Runs the measuring program of the audio round trip, `tests/roundtrip/roundtrip.py` (QAS-001). It makes a Python runtime in `.local_assets/roundtrip/` from the pinned `tests/roundtrip/requirements.txt`. ROOM is the room of the test user, URL is the `wss://` address of the LiveKit server. The key and the secret of the LiveKit server come from the credential store of maya-auth: the system NAME of the vault NAME, secrets `api_key` and `api_secret`. Thus the program runs below the folder that holds the vault. |
 
 - `run.sh` reads the variables ADB (the adb program), ANDROID_SERIAL (the device) and ANDROID_LICENSES_DIR from the environment, or from the file `.local_assets/local.env`.
 - The build output, the Gradle home, the home of the Android tools and the temporary files are in `.local_assets/`.
@@ -1399,7 +1400,6 @@ Not verified on a device (version 0.1.5):
 - If the type of the communication device that Android reports without a voice link is a Bluetooth type. The log of the S23 does not tell it; the settle time covers the case.
 - The idle state: the release of the wake lock, the change of the network with a sleeping processor, and the action "Try now" of the notification.
 - The hold of the outputs with the service, with the two speech sides.
-- The measuring program `tests/roundtrip/roundtrip.py` in its typed form against a room.
 
 Limits of the rule of the microphone (section 5.1.5):
 

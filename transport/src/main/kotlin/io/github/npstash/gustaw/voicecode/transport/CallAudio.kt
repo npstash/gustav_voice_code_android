@@ -78,7 +78,7 @@ internal class CallAudio(
     private var silence: AudioTrack? = null
 
     /** The recorders of the SDK that run, as their state callbacks report it. A room is a key of the room link. */
-    private val ownRecorders: OwnRecorders<Any> = OwnRecorders()
+    private val ownRecorders: OwnRecorders = OwnRecorders()
 
     private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
     private val mutableOn: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -171,12 +171,12 @@ internal class CallAudio(
         configs.count { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION }
 
     /** A room starts: its recorder can report from now. */
-    fun onRoomStarted(room: Any) {
+    fun onRoomStarted(room: RoomKey) {
         ownRecorders.roomStarted(room = room)
     }
 
     /** A room ended: its recorder does not count any more, also if its stop comes later or never. */
-    fun onRoomEnded(room: Any) {
+    fun onRoomEnded(room: RoomKey) {
         ownRecorders.roomEnded(room = room)
         sendOwnRecordings()
     }
@@ -185,7 +185,7 @@ internal class CallAudio(
      * The recorder of the room started or stopped. Android does not tell which app has a recording: this
      * report takes the recordings of the app out of the count.
      */
-    fun onOwnRecording(room: Any, running: Boolean) {
+    fun onOwnRecording(room: RoomKey, running: Boolean) {
         ownRecorders.report(room = room, running = running)
         sendOwnRecordings()
     }

@@ -116,7 +116,7 @@ internal class RoomLink(
     private class Joined(
         val room: Room,
         /** The key of the recorder of this room for the audio devices. */
-        val recorder: Any,
+        val recorder: RoomKey,
         val jobs: MutableList<Job>,
         val texts: Channel<CompletableDeferred<LinkEvent?>>,
         var microphone: Microphone? = null,
@@ -125,7 +125,7 @@ internal class RoomLink(
     private val loginClient: LoginClient = LoginClient()
 
     /** The state callback of the recorder of one room. The recorder calls it on its own thread. */
-    private fun recorderState(key: Any): JavaAudioDeviceModule.AudioRecordStateCallback =
+    private fun recorderState(key: RoomKey): JavaAudioDeviceModule.AudioRecordStateCallback =
         object : JavaAudioDeviceModule.AudioRecordStateCallback {
             override fun onWebRtcAudioRecordStart() = report(running = true)
 
@@ -151,7 +151,7 @@ internal class RoomLink(
         if (!login.url.startsWith("wss://")) {
             return JoinOutcome.NotPossible(message = "The address of the room is not a wss:// address")
         }
-        val recorder = Any()
+        val recorder = RoomKey()
         audio.onRoomStarted(room = recorder)
         val room: Room = LiveKit.create(
             appContext = context,

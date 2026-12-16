@@ -2,6 +2,8 @@ package io.github.npstash.gustaw.voicecode.core.speech
 
 import io.github.npstash.gustaw.voicecode.core.ITEM_ORDER_WAIT
 import io.github.npstash.gustaw.voicecode.core.QUEUE_MAX
+import io.github.npstash.gustaw.voicecode.core.SPEECH_FAILURES_MAX
+import io.github.npstash.gustaw.voicecode.core.SPEECH_LANGUAGES
 import io.github.npstash.gustaw.voicecode.core.model.BrokenSpeech
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackEvent
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackReport
@@ -10,6 +12,7 @@ import io.github.npstash.gustaw.voicecode.core.model.SpeechItem
 import io.github.npstash.gustaw.voicecode.core.model.SpeechKind
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
+import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
 import io.github.npstash.gustaw.voicecode.core.ports.PlayResult
 import io.github.npstash.gustaw.voicecode.core.ports.SoundData
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
@@ -78,16 +81,30 @@ class SpeechPlayer(
     /** The number of holds until now. An item that plays when a hold starts is cut, and gets no more report. */
     private var holds: Int = 0
 
+    /** The number of speech items in sequence that the engine did not speak. */
+    private var engineFailures: Int = 0
+
+    private val engineDown: Boolean
+        get() = engineFailures >= SPEECH_FAILURES_MAX
+
+    /** Called one time in a playback when the engine did not speak SPEECH_FAILURES_MAX items in sequence. */
+    var onEngineFailed: () -> Unit = {}
+
+    /** Checks if the phone has a speech engine that the app can use, and starts it. */
+    suspend fun prepare(): EngineCheck = engine.prepare(languages = SPEECH_LANGUAGES)
+
     /** Starts a new playback. Each report goes to the function. */
     fun start(onReport: (PlaybackReport) -> Unit) {
         stop()
+        engineFailures = 0
         val steps: Channel<Step> = Channel(capacity = QUEUE_MAX)
         queue = steps
         worker = scope.launch {
             for (step in steps) {
                 when (step) {
-                    is Step.Play -> if (!held) play(item = step.item, onReport = onReport)
-                    is Step.Broken -> if (!held) {
+                    // After the engine failed, the items get no report: the service makes their output again.
+                    is Step.Play -> if (!held && !engineDown) play(item = step.item, onReport = onReport)
+                    is Step.Broken -> if (!held && !engineDown) {
                         log.warning(message = "Item ${step.item.index} of output ${step.item.output} is not valid: failed")
                         onReport(report(output = step.item.output, index = step.item.index, event = PlaybackEvent.Failed))
                     }
@@ -249,10 +266,17 @@ class SpeechPlayer(
             return
         }
         val event: PlaybackEvent = if (result == PlayResult.Done) PlaybackEvent.Ended else PlaybackEvent.Failed
+        if (item.kind != SpeechKind.Sound) {
+            engineFailures = if (result == PlayResult.Failed) engineFailures + 1 else 0
+        }
         if (result == PlayResult.Failed) {
             log.warning(message = "The playback of item ${item.index} of output ${item.output} failed")
         }
         onReport(report(output = item.output, index = item.index, event = event))
+        if (engineFailures == SPEECH_FAILURES_MAX) {
+            log.warning(message = "The speech engine did not speak $SPEECH_FAILURES_MAX items in sequence")
+            onEngineFailed()
+        }
     }
 
     private suspend fun playSound(item: SpeechItem): PlayResult {

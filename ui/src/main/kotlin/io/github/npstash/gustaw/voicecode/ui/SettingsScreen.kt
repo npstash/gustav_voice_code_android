@@ -112,6 +112,9 @@ private fun SettingCard(value: SettingValue, reasons: List<String>, onEdit: () -
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            value.note?.let { note ->
+                Text(text = note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             for (reason in reasons) {
                 Text(text = reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }

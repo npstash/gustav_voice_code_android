@@ -190,8 +190,18 @@ case "$command" in
             # The file goes through the input of the command: no copy of it stays in a shared folder of the device.
             adb shell "run-as $app_id sh -c 'mkdir -p files && cat > files/config.json'" <"$file"
         else
+            # The app writes the file itself: a file that the shell user pushes can have rights that the app
+            # cannot read. Without run-as, the file is pushed.
+            target="/sdcard/Android/data/$app_id/files/config.json"
             adb shell mkdir -p "/sdcard/Android/data/$app_id/files"
-            adb push "$(host_path "$file")" "/sdcard/Android/data/$app_id/files/config.json"
+            if ! adb shell "run-as $app_id sh -c 'cat > $target'" <"$file"; then
+                adb push "$(host_path "$file")" "$target"
+            fi
+            # The check reads the file as the app, and prints nothing of it.
+            if ! adb shell "run-as $app_id sh -c 'cat $target > /dev/null'"; then
+                echo "The app cannot read $target: remove the file on the device and run the command again" >&2
+                exit 1
+            fi
         fi ;;
     config-show)
         # Prints the keys and the values that are not secret. It prints no part of the password.

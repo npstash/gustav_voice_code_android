@@ -2,6 +2,7 @@ package io.github.npstash.gustaw.voicecode.core.config
 
 import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
+import io.github.npstash.gustaw.voicecode.core.ports.LocalText
 import java.net.URI
 import java.net.URISyntaxException
 import kotlin.time.Duration
@@ -78,6 +79,9 @@ sealed interface SetResult {
     data object Written : SetResult
 
     data class NotValid(val reason: String) : SetResult
+
+    /** The local file cannot be read or written. The file is as before. */
+    data class NotWritten(val reason: String) : SetResult
 }
 
 /** Merges the default values and the local values, checks each value and writes the local values. */
@@ -124,21 +128,21 @@ class Configuration(private val store: ConfigStore) {
     fun set(key: ConfigKey, text: String): SetResult {
         return when (val checked: Checked = check(key = key, element = fromText(key = key, text = text))) {
             is Checked.NotValid -> SetResult.NotValid(reason = checked.reason)
-            is Checked.Valid -> {
-                writeLocal(change = { values -> values[key.wireName] = checked.value })
-                SetResult.Written
-            }
+            is Checked.Valid -> writeLocal(change = { values -> values[key.wireName] = checked.value })
         }
     }
 
     /** Removes the key from the local file. */
-    fun reset(key: ConfigKey) {
-        writeLocal(change = { values -> values.remove(key.wireName) })
-    }
+    fun reset(key: ConfigKey): SetResult = writeLocal(change = { values -> values.remove(key.wireName) })
 
-    private fun writeLocal(change: (MutableMap<String, JsonElement>) -> Unit) {
+    private fun writeLocal(change: (MutableMap<String, JsonElement>) -> Unit): SetResult {
         val defaults: Map<ConfigKey, JsonPrimitive> = readDefaults()
-        val values: MutableMap<String, JsonElement> = readLocal().values.toMutableMap()
+        val local: LocalFile = readLocal()
+        if (!local.readable) {
+            // A write would replace a file whose values the app does not know.
+            return SetResult.NotWritten(reason = "${local.problem}. The value is not written")
+        }
+        val values: MutableMap<String, JsonElement> = local.values.toMutableMap()
         change(values)
         for (key in ConfigKey.entries) {
             val element: JsonElement = values[key.wireName] ?: continue
@@ -147,7 +151,12 @@ class Configuration(private val store: ConfigStore) {
                 values.remove(key.wireName)
             }
         }
-        store.writeLocal(text = json.encodeToString(JsonObject.serializer(), JsonObject(values)) + "\n")
+        val failure: String? = store.writeLocal(text = json.encodeToString(JsonObject.serializer(), JsonObject(values)) + "\n")
+        return if (failure == null) {
+            SetResult.Written
+        } else {
+            SetResult.NotWritten(reason = "The local file cannot be written: $failure")
+        }
     }
 
     private fun readDefaults(): Map<ConfigKey, JsonPrimitive> {
@@ -165,7 +174,15 @@ class Configuration(private val store: ConfigStore) {
     }
 
     private fun readLocal(): LocalFile {
-        val text: String = store.readLocal() ?: return LocalFile(values = emptyMap(), problem = null)
+        val text: String = when (val read: LocalText = store.readLocal()) {
+            is LocalText.Absent -> return LocalFile(values = emptyMap(), problem = null)
+            is LocalText.NotReadable -> return LocalFile(
+                values = emptyMap(),
+                problem = "The local file cannot be read: ${read.reason}",
+                readable = false,
+            )
+            is LocalText.Present -> read.text
+        }
         val file: JsonObject = parseObject(text = text)
             ?: return LocalFile(values = emptyMap(), problem = "The local file is not a valid JSON object")
         return LocalFile(values = file, problem = null)
@@ -191,7 +208,7 @@ class Configuration(private val store: ConfigStore) {
     private fun number(values: Map<ConfigKey, JsonPrimitive>, key: ConfigKey): Double =
         values.getValue(key).doubleOrNull ?: throw IllegalStateException("${key.wireName} is not a number")
 
-    private class LocalFile(val values: Map<String, JsonElement>, val problem: String?)
+    private class LocalFile(val values: Map<String, JsonElement>, val problem: String?, val readable: Boolean = true)
 
     private sealed interface Checked {
         data class Valid(val value: JsonPrimitive) : Checked

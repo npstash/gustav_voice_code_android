@@ -400,6 +400,60 @@ class ViewLogicTest {
     }
 
     @Test
+    fun aLocalFileThatTheAppCannotReadOrWriteIsAProblemOfTheViewSettings() = runTest {
+        val app = TestApp(scope = this)
+        val before = """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password"}"""
+        app.configStore.local = before
+        app.configStore.readFailure = "config.json: open failed: EACCES (Permission denied)"
+        // The app starts with the default values, and the view says why.
+        val settings = app.core.settings
+        val problem = SettingError(
+            key = null,
+            reason = "The local file cannot be read: config.json: open failed: EACCES (Permission denied)",
+        )
+        assertEquals(expected = listOf(problem), actual = settings.state.value.errors)
+        assertTrue(actual = settings.state.value.values.all { it.source == ValueSource.Default })
+        assertFalse(actual = settings.state.value.errors.any { it.reason.contains(other = "example-password") })
+
+        // A connect says which values are missing.
+        app.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertEquals(expected = AppView.Settings, actual = app.core.navigation.state.value.view)
+        assertEquals(
+            expected = listOf(null, ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Password),
+            actual = settings.state.value.errors.map { it.key },
+        )
+        assertEquals(expected = emptyList(), actual = app.link.calls)
+
+        // A write does not replace the file that the app cannot read.
+        settings.onAction(SettingsAction.Set(key = ConfigKey.User, value = "other"))
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.User))
+        assertEquals(expected = 0, actual = app.configStore.writes)
+        assertEquals(expected = before, actual = app.configStore.local)
+        assertEquals(
+            expected = listOf(problem, SettingError(key = ConfigKey.User, reason = problem.reason + ". The value is not written")),
+            actual = settings.state.value.errors,
+        )
+        assertFalse(actual = settings.state.value.pendingConnect)
+
+        // The file can be read again, and a write fails: the view says so, and the value is as before.
+        app.configStore.readFailure = null
+        app.configStore.writeFailure = "config.json.tmp: open failed: EROFS (Read-only file system)"
+        settings.onAction(SettingsAction.Set(key = ConfigKey.User, value = "other"))
+        assertEquals(
+            expected = listOf(
+                SettingError(
+                    key = ConfigKey.User,
+                    reason = "The local file cannot be written: config.json.tmp: open failed: EROFS (Read-only file system)",
+                ),
+            ),
+            actual = settings.state.value.errors,
+        )
+        assertEquals(expected = "tester", actual = settings.state.value.values.single { it.key == ConfigKey.User }.value)
+        assertEquals(expected = before, actual = app.configStore.local)
+    }
+
+    @Test
     fun settingsWriteAValidValueAndKeepTheOldValueOtherwise() = runTest {
         val app = TestApp(scope = this)
         app.configStore.local = """{"user": "tester", "password": "example-password", "rejoin_interval_s": 0,

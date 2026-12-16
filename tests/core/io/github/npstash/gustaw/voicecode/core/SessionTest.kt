@@ -1268,6 +1268,26 @@ class SessionTest {
     }
 
     @Test
+    fun aConnectAfterADisconnectDuringTheTriesHasTheFullTimeOfTheTimedTries() = runTest {
+        val setup = Setup(scope = this)
+        fun logins(): Int = setup.app.link.count(call = "login")
+        repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
+        setup.app.core.session.connect()
+        advanceTimeBy(delayTime = 4.minutes + 50.seconds)
+        setup.app.core.session.disconnect()
+        runCurrent()
+        assertEquals(expected = ConnectionState.Disconnected, actual = setup.state.connection)
+        // The new connect has REJOIN_TIME_MAX (5 min) again: the tries come at 0, 5, 15, 35 s, then each 30 s.
+        val before: Int = logins()
+        setup.app.core.session.connect()
+        advanceTimeBy(delayTime = 5.minutes - 1.seconds)
+        assertEquals(expected = 12, actual = logins() - before)
+        assertFalse(actual = setup.app.foreground.calls.contains("idle:true"))
+        advanceTimeBy(delayTime = 10.seconds)
+        assertEquals(expected = "idle:true", actual = setup.app.foreground.calls.last())
+    }
+
+    @Test
     fun theTimedTriesStopAfterFiveMinutesAndANetworkChangeOrTheUserStartsOneRound() = runTest {
         val setup = Setup(scope = this)
         fun logins(): Int = setup.app.link.count(call = "login")

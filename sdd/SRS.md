@@ -56,12 +56,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The connection ends without a request of the user, e.g. after a change of the network.
 - **Basic Flow:**
   1. The app shall show the state "reconnecting". The LiveKit SDK tries to resume the connection.
-  2. The connection ends for good → the app shall log in and join again. The wait between two logins starts at REJOIN_INTERVAL (5 s) and doubles after each try that fails, up to REJOIN_WAIT_MAX (30 s). The tries end at a connect or at Disconnect.
+  2. The connection ends for good → the app shall log in and join again. The wait between two logins starts at REJOIN_INTERVAL (5 s) and doubles after each try that fails, up to REJOIN_WAIT_MAX (30 s). The timed tries end at a connect, at Disconnect, or as step 7 says.
   3. A connection that worked for REJOIN_STABLE_TIME (30 s) or more → the next login comes at once, and the waits start again at REJOIN_INTERVAL (5 s).
   4. The network of the phone returns or changes, or the user selects "Try now" (UI-01) → the next login comes at once.
-  5. While the app joins again, the audio mode for calls, the audio device and the voice link of a Bluetooth device shall stay as they are. The app sends no audio of the microphone, and the recording and the microphone sign of Android are off until the next connect. No connection comes back in AUDIO_KEEP_MAX (60 s) → the app switches the audio off; the next connect switches it on as REQ-001 says.
+  5. While the app joins again, the audio mode for calls, the audio device and the voice link of a Bluetooth device shall stay as they are. If Android closes the voice link in this time, the app shall not give the device up: it shall ask for the link again at the next connect, as after a call (REQ-010). The app sends no audio of the microphone, and the recording and the microphone sign of Android are off until the next connect. No connection comes back in AUDIO_KEEP_MAX (60 s) → the app switches the audio off; the next connect switches it on as REQ-001 says.
   6. After each join, the app shall send Hello. It shall replace the content of the views with the content of the start.
-  7. No connection comes in REJOIN_TIME_MAX (5 min) → the app shall make no more timed try, and shall let the processor sleep. It shall say in the view Conversation and in the notification that it waits for the network or for the user. When the network of the phone returns or changes, or the user selects "Try now" or Connect, the app shall try again for REJOIN_ROUND_TIME (1 min).
+  7. No connection comes in REJOIN_TIME_MAX (5 min) after the Connect of the user or after the end of the last connection → the app shall make no more timed try, and shall let the processor sleep. It shall say in the view Conversation and in the notification that it waits for the network or for the user. When the network of the phone returns or changes, or the user selects "Try now" or Connect, the app shall try again for REJOIN_ROUND_TIME (1 min).
 - **Alternative Flow:** A login fails or the user is blocked → the app stops the tries and shows the reason (REQ-001).
 
 #### REQ-005 — Replaced by a second device
@@ -101,9 +101,11 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - A Bluetooth device stays connected and loses its voice link while no call is active, e.g. the user moved a headset to another host → the app shall use the next device of the automatic order and show the device that it uses, the line "No voice link to" with the name of the Bluetooth device, and the action "Use" with this name. It shall make no try to open the link by itself.
   - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; the user selects the device or Automatic in the view Devices; or the user selects the action "Use" in the view Conversation or in the notification (REQ-006).
   - The user selects the action "Release" with the name of the Bluetooth device in use, in the view Conversation or in the notification → the app shall close the voice link at once and use the next device of the automatic order that is not a Bluetooth device, so that the user can move the device to another host. The choice of the user does not change. The app then shows the line and the action "Use" as for a lost voice link. It shall use the device again only when the device connects again, or when the user selects "Use", the device or Automatic.
-  - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall try again by itself, with a limited number of tries (CALL_RESTORE_WAITS).
-  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), or a call of another app that takes the audio focus for a time → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The microphone switch of the user does not change. The app shall tell the service the start and the end of the call (service REQ-191): the service speaks after the call what came during it. With the speech side `app`, the app shall stop its speech at the start of the call.
-  - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a limited number of tries (CALL_RESTORE_WAITS, section 12 of [DESIGN.md](DESIGN.md#12-default-values)). The device is gone → the app uses the automatic order.
+  - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall ask one more time by itself (START_RESTORE_WAITS), then leave the device alone and show the action "Use".
+  - While the app asks for the voice link of a Bluetooth device or waits for a new try, it shall show the action "Release" with the name of the device.
+  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The microphone switch of the user does not change. The app shall tell the service the start and the end of the call (service REQ-191): the service speaks after the call what came during it. With the speech side `app`, the app shall stop its speech at the start of the call.
+  - Another app takes the audio focus with no end, e.g. a music player → this is no call: the microphone stays on. The app shall ask for the audio focus again at the next connect and at the end of the next call.
+  - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a maximum of three tries (CALL_RESTORE_WAITS, section 12 of [DESIGN.md](DESIGN.md#12-default-values)). The device is gone → the app uses the automatic order.
 
 #### REQ-011 — Speech of the service
 
@@ -115,6 +117,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-012 — Speech side
 
 - **Basic Flow:** The app shall select the speech side with SPEECH_SIDE (`service`) of the configuration at each login (service REQ-179). A change applies at the next login, also at a login of a reconnect (REQ-004).
+- **Alternative Flow:** SPEECH_SIDE is `app` → before Hello, the app shall check that the phone has a speech engine that the app can use: an engine that starts for the app and has a voice for English and for Polish. It shall take the default engine of the system, else the next engine that starts. The view Settings shows the engine in use at "Speech side" (UI-04). With SPEECH_SIDE `service`, the app makes no check.
+- **Exception Flow:**
+  - The phone has no speech engine that the app can use → the app shall send Hello with the speech side `service` for this connection, so that the user hears the replies. The setting does not change. The view Conversation and the view Settings shall say: "This phone has no speech engine that the app can use. The service speaks. Install an engine, e.g. Speech Services by Google, and connect again."
+  - The speech engine does not speak SPEECH_FAILURES_MAX (3) speech items in sequence → the app shall send Hello again with the speech side `service`, in the same room, and show the same text. The service speaks until the next Connect of the user.
 
 #### REQ-013 — Speech items
 
@@ -193,6 +199,9 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The app starts, and the local file is not valid JSON or has a value that is not valid.
 - **Basic Flow:** The app shall use the default value for each value that is not valid. It shall show the reason in the view Settings. A local key that the defaults do not have is shown and not used.
+- **Exception Flow:**
+  - The local file exists and the app cannot read it (no permission, an input error, a text that is not UTF-8, a folder with the name of the file) → the app shall start with the default values. The view Settings shall show "The local file cannot be read:" with the reason, and nothing of the content of the file. A Connect then shows the missing values (REQ-001).
+  - The user changes a value while the app cannot read the local file, or the write fails → the app shall not change the file. The view Settings shall show the reason at the value.
 
 #### REQ-027 — Secrets of the app
 
@@ -242,7 +251,7 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-04 — Settings
 
 - **Purpose:** Show and change the local configuration.
-- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid (REQ-026).
+- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). At "Speech side" with the value `app`: the speech engine in use, or that the phone has none that the app can use (REQ-012).
 - **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies.
 - **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid.
 - **Realization:** A screen of the app.

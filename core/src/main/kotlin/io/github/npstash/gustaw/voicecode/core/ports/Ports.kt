@@ -58,7 +58,22 @@ enum class PlayResult {
     Failed,
 }
 
+/** The result of the check of the speech engines of the phone. */
+sealed interface EngineCheck {
+    /** An engine started. `name` is its name for the user. */
+    data class Usable(val name: String) : EngineCheck
+
+    /** No engine starts for the app, or none has a voice for each language. */
+    data class NotUsable(val reason: String) : EngineCheck
+}
+
 interface SpeechEngine {
+    /**
+     * Starts an engine that has a voice for each language: the default engine of the system, else the next
+     * engine that starts. An engine that runs is the answer at once.
+     */
+    suspend fun prepare(languages: List<String>): EngineCheck
+
     suspend fun canSpeak(language: String): Boolean
 
     /** Speaks the text and returns at the end of the speech. */
@@ -93,14 +108,25 @@ interface NetworkWatch {
     val changes: Flow<Unit>
 }
 
+/** The local file of the configuration, as the store read it. */
+sealed interface LocalText {
+    /** The file does not exist. */
+    data object Absent : LocalText
+
+    data class Present(val text: String) : LocalText
+
+    /** The file exists, and the app cannot read it. The reason has no content of the file. */
+    data class NotReadable(val reason: String) : LocalText
+}
+
 interface ConfigStore {
     /** The text of the file with the default values. */
     fun readDefaults(): String
 
-    /** The text of the local file, or null if the file does not exist. */
-    fun readLocal(): String?
+    fun readLocal(): LocalText
 
-    fun writeLocal(text: String)
+    /** Writes the local file in one step. Gives the reason if it did not write: the file from before stays then. */
+    fun writeLocal(text: String): String?
 }
 
 interface ForegroundControl {

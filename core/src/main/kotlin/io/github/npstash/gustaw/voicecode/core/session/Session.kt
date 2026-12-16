@@ -41,6 +41,7 @@ import io.github.npstash.gustaw.voicecode.core.model.Wire
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
+import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
 import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
@@ -85,6 +86,21 @@ data class SessionState(
     /** The app waits for the next login: a connect of the user gives the login at once. */
     val waiting: Boolean = false,
 )
+
+/** The speech engine of the phone, as the last check of the session found it. */
+sealed interface SpeechEngineUse {
+    /** No connect with the speech side `app` checked the engine yet. */
+    data object NotChecked : SpeechEngineUse
+
+    data class Used(val name: String) : SpeechEngineUse
+
+    /** The app can use no engine: the service speaks. */
+    data object None : SpeechEngineUse
+}
+
+/** The text for the user when the configuration has the speech side `app` and the app can use no engine. */
+const val NO_ENGINE_TEXT: String = "This phone has no speech engine that the app can use. The service speaks. " +
+    "Install an engine, e.g. Speech Services by Google, and connect again."
 
 /** The message of the state while the app makes no timed try to connect. */
 const val IDLE_TEXT: String = "No connection. The app waits for the network or for Try now."
@@ -150,6 +166,9 @@ class Session(
 
         /** The SDK started a reconnect and gave no event after it. */
         data object SdkReconnect : Timeout
+
+        /** The speech engine of the phone does not speak. */
+        data object EngineFailed : Timeout
     }
 
     private sealed interface HelloResult {
@@ -213,7 +232,14 @@ class Session(
     private var reconnectWait: Job? = null
 
     /** The message of the state Connected: the functions that are off without a permission, or null. */
-    private var connectedNote: String? = null
+    private var permissionNote: String? = null
+
+    /** The text for the user while the service speaks in place of the app, or null. */
+    private var engineNote: String? = null
+
+    /** The speech engine did not speak in this connect of the user: the service speaks until the next one. */
+    private var engineFailed: Boolean = false
+    private val mutableSpeechEngine: MutableStateFlow<SpeechEngineUse> = MutableStateFlow(SpeechEngineUse.NotChecked)
 
     /** The number of loads in sequence whose first item did not come. */
     private var emptyLoads: Int = 0
@@ -244,11 +270,15 @@ class Session(
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
+    /** The speech engine that the app uses with the speech side `app`. */
+    val speechEngine: StateFlow<SpeechEngineUse> = mutableSpeechEngine.asStateFlow()
+
     /** The load of the last Welcome of this connection, or null without one. */
     val load: Int?
         get() = currentLoad
 
     init {
+        speech.onEngineFailed = { timeouts.trySend(Timeout.EngineFailed) }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             launch {
                 network.changes.collect {
@@ -390,6 +420,8 @@ class Session(
         }
         lastLogin = null
         networkChange = null
+        triesEnd = null
+        engineFailed = false
         rejoinWait = configuration.load().config.rejoinInterval
         while (true) {
             val config: AppConfig = configuration.load().config
@@ -578,8 +610,8 @@ class Session(
             is JoinOutcome.NotPossible -> return Attempt.Stop(message = join.message)
             is JoinOutcome.Failed -> return Attempt.Retry(message = "The join of the room failed: ${join.message}")
         }
-        helloPayload =
-            Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, speechSide = config.speechSide, appVersion = appVersion))
+        val side: SpeechSide = usableSide(wanted = config.speechSide)
+        helloPayload = Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, speechSide = side, appVersion = appVersion))
         return when (val hello: HelloResult = hello()) {
             is HelloResult.Welcomed, is HelloResult.Done -> {
                 // The service answered: only now the app switches the audio on and publishes the microphone.
@@ -593,7 +625,7 @@ class Session(
                     }
                     return Attempt.Retry(message = "The audio did not start: $reason")
                 }
-                connectedNote = permissionNote(answer = answer)
+                permissionNote = permissionNote(answer = answer)
                 if (hello is HelloResult.Welcomed) {
                     enterLoad(welcome = hello.welcome)
                 }
@@ -612,6 +644,45 @@ class Session(
                 Attempt.Retry(message = "The connection ended")
             }
         }
+    }
+
+    /**
+     * The speech side of the Hello. The side `app` needs a speech engine that the app can use: without one the
+     * service speaks in this connection, and the setting stays. The side `service` starts no check.
+     */
+    private suspend fun usableSide(wanted: SpeechSide): SpeechSide {
+        if (wanted != SpeechSide.App) {
+            engineNote = null
+            return wanted
+        }
+        val check: EngineCheck =
+            if (engineFailed) EngineCheck.NotUsable(reason = "the engine did not speak") else speech.prepare()
+        return when (check) {
+            is EngineCheck.Usable -> {
+                engineNote = null
+                mutableSpeechEngine.value = SpeechEngineUse.Used(name = check.name)
+                SpeechSide.App
+            }
+            is EngineCheck.NotUsable -> {
+                log.warning(message = "No speech engine that the app can use (${check.reason}): the service speaks")
+                engineNote = NO_ENGINE_TEXT
+                mutableSpeechEngine.value = SpeechEngineUse.None
+                SpeechSide.Service
+            }
+        }
+    }
+
+    /** The speech engine does not speak: the service speaks from now, after a new Hello in the same room. */
+    private suspend fun onEngineFailed(): End? {
+        if (mutableState.value.speechSide != SpeechSide.App || currentLoad == null || sdkReconnecting) {
+            return null
+        }
+        engineFailed = true
+        speech.stop()
+        helloPayload = Wire.hello(
+            hello = Hello(protocol = ROOM_PROTOCOL, speechSide = usableSide(wanted = SpeechSide.App), appVersion = appVersion),
+        )
+        return helloAgain()
     }
 
     /**
@@ -695,7 +766,8 @@ class Session(
             currentLoad = welcome.load
         }
         shownLoad = welcome.load
-        publishConnected(welcome = welcome, message = connectedNote)
+        val notes: List<String> = listOfNotNull(permissionNote, engineNote)
+        publishConnected(welcome = welcome, message = notes.joinToString(separator = " ").ifEmpty { null })
         waitForLoadStart()
         val sink: ((PlaybackReport) -> Unit)? = reportSink
         if (sink != null) {
@@ -933,6 +1005,7 @@ class Session(
     private suspend fun onTimeout(timeout: Timeout): End? = when (timeout) {
         is Timeout.SdkReconnect ->
             if (sdkReconnecting) End.Lost(reason = "the reconnect of the SDK did not end") else null
+        is Timeout.EngineFailed -> onEngineFailed()
         // During a reconnect of the SDK, the Hello after it tells if the service is there.
         is Timeout.ServiceReturn ->
             if (currentLoad == null && !sdkReconnecting) End.Lost(reason = "the service left the room") else null

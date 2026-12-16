@@ -40,18 +40,22 @@ class CallAudioMachineTest {
         nextTimer = 20,
     )
 
-    private val opening: Link.Opening = Link.Opening(device = HEADSET.id, timer = 5, tries = null)
+    private val opening: Link.Opening = Link.Opening(device = HEADSET.id, timer = 5)
     private val up: Link.Up = Link.Up(device = HEADSET.id)
-    private val retrying: Link.Retrying = Link.Retrying(device = HEADSET.id, timer = 7, done = 1)
+    private val retrying: Link.Retrying = Link.Retrying(device = HEADSET.id, timer = 7, done = 1, tries = Tries.Call)
     private val released: Link.Released = Link.Released(device = HEADSET.id, byUser = false, recent = null)
+    private val parked: Link.Parked = Link.Parked(device = HEADSET.id)
     private val suspended: Link.Suspended = Link.Suspended(device = HEADSET.id, restore = true, byUser = false)
 
     private val whileOpening: AudioState = on(link = opening, selected = HEADSET, route = AudioDeviceKind.Earpiece)
     private val whileUp: AudioState = on(link = up, selected = HEADSET)
     private val whileRetrying: AudioState = on(link = retrying, selected = SPEAKER)
     private val whileReleased: AudioState = on(link = released, selected = SPEAKER)
+    private val whileParked: AudioState =
+        on(link = parked, selected = HEADSET, route = AudioDeviceKind.Earpiece).copy(life = Life.Kept(timer = 9))
+    private val keptUp: AudioState = whileUp.copy(life = Life.Kept(timer = 9))
     private val inCall: AudioState =
-        on(link = suspended, selected = HEADSET, route = AudioDeviceKind.Earpiece).copy(call = Call(mode = true))
+        on(link = suspended, selected = HEADSET, route = AudioDeviceKind.Earpiece).copy(call = Call(mode = SystemMode.InCall))
     private val noHeadset: AudioState =
         AudioState(life = Life.On, audio = AUDIO, devices = PHONE, switchSelected = SPEAKER.id, route = AudioDeviceKind.Speaker, nextTimer = 20)
 
@@ -76,9 +80,15 @@ class CallAudioMachineTest {
 
     private fun route(kind: AudioDeviceKind): AudioEvent.Route = AudioEvent.Route(audio = AUDIO, kind = kind)
 
-    private val closed: AudioEvent.LinkClosed = AudioEvent.LinkClosed(audio = AUDIO)
-    private val callStarts: AudioEvent.ModeCall = AudioEvent.ModeCall(audio = AUDIO, active = true)
-    private val callEnds: AudioEvent.ModeCall = AudioEvent.ModeCall(audio = AUDIO, active = false)
+    private val closed: AudioEvent.LinkState = AudioEvent.LinkState(audio = AUDIO, report = LinkReport.Closed)
+    private val callStarts: AudioEvent.Mode = AudioEvent.Mode(audio = AUDIO, mode = SystemMode.InCall)
+    private val callEnds: AudioEvent.Mode = AudioEvent.Mode(audio = AUDIO, mode = SystemMode.Normal)
+
+    private fun focus(change: FocusChange): AudioEvent.FocusChanged = AudioEvent.FocusChanged(audio = AUDIO, change = change)
+
+    private fun recordings(voice: Int): AudioEvent.Recordings = AudioEvent.Recordings(audio = AUDIO, voice = voice)
+
+    private fun gateOpen(step: Step): Boolean = step.effects.filterIsInstance<AudioEffect.Show>().single().view.gateOpen
 
     private fun ignored(row: Row, given: AudioState, event: AudioEvent): Case =
         Case(row = row, given = given, event = event, check = unchanged(given = given))
@@ -96,20 +106,34 @@ class CallAudioMachineTest {
             assertTrue(actual = step.state.life is Life.Kept)
             assertEquals(expected = up, actual = step.state.link)
             assertEquals(expected = mapOf(TimerKind.Keep to 60L), actual = started(step = step))
-            assertEquals(expected = 1, actual = step.effects.size)
+            // Without a room the app plays silence: Android leaves the audio mode to it.
+            assertTrue(actual = AudioEffect.KeepMode(on = true) in step.effects)
+            assertEquals(expected = 2, actual = step.effects.size)
         },
-        Case(row = Row.A3, given = whileUp.copy(life = Life.Kept(timer = 9)), event = AudioEvent.Start) { step ->
+        Case(row = Row.A3, given = keptUp, event = AudioEvent.Start) { step ->
             assertEquals(expected = Life.On, actual = step.state.life)
             assertEquals(expected = up, actual = step.state.link)
-            assertEquals(expected = listOf<AudioEffect>(AudioEffect.CancelTimer(timer = AudioTimer(kind = TimerKind.Keep, id = 9))), actual = step.effects)
+            assertEquals(
+                expected = listOf(AudioEffect.CancelTimer(timer = AudioTimer(kind = TimerKind.Keep, id = 9)), AudioEffect.KeepMode(on = false)),
+                actual = step.effects,
+            )
+        },
+        Case(row = Row.A3, given = keptUp.copy(call = Call(focus = Focus.Lost)), event = AudioEvent.Start) { step ->
+            // The app is not in the focus order: the start of the audio for a room asks for the focus again.
+            assertTrue(actual = AudioEffect.AskFocus in step.effects)
+        },
+        Case(row = Row.A3, given = keptUp.copy(link = suspended, call = Call(focus = Focus.Lost, voiceRecordings = 2)), event = AudioEvent.Start) { step ->
+            // During a call of another app the app does not take the focus.
+            assertFalse(actual = AudioEffect.AskFocus in step.effects)
         },
         Case(row = Row.A4, given = whileUp.copy(life = Life.Kept(timer = 9)), event = timer(kind = TimerKind.Keep, id = 9)) { step ->
             assertEquals(expected = AudioState(audio = AUDIO, nextTimer = 20), actual = step.state)
             assertTrue(actual = AudioEffect.SwitchOff in step.effects)
             assertFalse(actual = step.effects.filterIsInstance<AudioEffect.Show>().single().view.list.active)
+            assertTrue(actual = AudioEffect.KeepMode(on = false) in step.effects)
             assertTrue(actual = step.effects.filterIsInstance<AudioEffect.Log>().any { it.warning && it.message.contains(other = "the audio of the call goes off") })
         },
-        Case(row = Row.A5, given = inCall.copy(settle = 3), event = AudioEvent.Stop) { step ->
+        Case(row = Row.A5, given = inCall.copy(settle = Settle(timer = 3, tries = Tries.Start)), event = AudioEvent.Stop) { step ->
             assertEquals(expected = AudioState(audio = AUDIO, nextTimer = 20), actual = step.state)
             assertTrue(actual = AudioEffect.SwitchOff in step.effects)
             assertEquals(expected = listOf(TimerKind.Settle), actual = cancelled(step = step))
@@ -123,25 +147,85 @@ class CallAudioMachineTest {
         // The call.
         Case(row = Row.C1, given = noHeadset, event = callStarts) { step ->
             assertTrue(actual = step.state.call.active)
-            assertFalse(actual = step.effects.filterIsInstance<AudioEffect.Show>().single().view.gateOpen)
+            assertFalse(actual = gateOpen(step = step))
         },
-        Case(row = Row.C2, given = inCall, event = AudioEvent.FocusCall(audio = AUDIO, active = true)) { step ->
-            assertEquals(expected = Call(mode = true, focus = true), actual = step.state.call)
+        Case(row = Row.C1, given = noHeadset, event = AudioEvent.Mode(audio = AUDIO, mode = SystemMode.Ringtone)) { step ->
+            assertFalse(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C1, given = noHeadset, event = AudioEvent.Mode(audio = AUDIO, mode = SystemMode.CallScreening)) { step ->
+            assertFalse(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C1, given = noHeadset, event = focus(change = FocusChange.LossForATime)) { step ->
+            assertFalse(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C1, given = noHeadset.copy(call = Call(voiceRecordings = 1)), event = recordings(voice = 2)) { step ->
+            // The app has a maximum of one recording: the second one is of another app.
+            assertFalse(actual = gateOpen(step = step))
+            assertTrue(actual = step.effects.filterIsInstance<AudioEffect.Log>().any { it.message.contains(other = "another app records") })
+        },
+        Case(row = Row.C1, given = noHeadset.copy(call = Call(focus = Focus.Lost, voiceRecordings = 1)), event = recordings(voice = 2)) { step ->
+            // After a loss of the focus with no end the app still sees a call of another app that records.
+            assertFalse(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C2, given = inCall, event = focus(change = FocusChange.LossForATime)) { step ->
+            assertEquals(expected = Call(mode = SystemMode.InCall, focus = Focus.LostForATime), actual = step.state.call)
             assertEquals(expected = suspended, actual = step.state.link)
             assertEquals(expected = emptyList(), actual = step.effects)
         },
-        Case(row = Row.C2, given = inCall.copy(call = Call(mode = true, focus = true)), event = callEnds) { step ->
-            assertEquals(expected = Call(mode = false, focus = true), actual = step.state.call)
+        Case(row = Row.C2, given = inCall.copy(call = Call(mode = SystemMode.InCall, focus = Focus.LostForATime)), event = callEnds) { step ->
+            assertEquals(expected = Call(focus = Focus.LostForATime), actual = step.state.call)
             assertEquals(expected = suspended, actual = step.state.link)
             assertEquals(expected = emptyList(), actual = step.effects)
         },
-        Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = true)), event = AudioEvent.FocusCall(audio = AUDIO, active = false)) { step ->
+        Case(row = Row.C2, given = noHeadset.copy(call = Call(focus = Focus.LostForATime, voiceRecordings = 2)), event = focus(change = FocusChange.Loss)) { step ->
+            // A loss with no end after a loss for a time: the other app still records, and the gate stays closed.
+            assertTrue(actual = step.state.call.active)
+            assertEquals(expected = emptyList(), actual = step.effects.filterIsInstance<AudioEffect.Show>())
+            assertFalse(actual = view(state = step.state).gateOpen)
+        },
+        Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = Focus.LostForATime)), event = focus(change = FocusChange.Gain)) { step ->
             assertFalse(actual = step.state.call.active)
+            assertTrue(actual = gateOpen(step = step))
+            assertFalse(actual = AudioEffect.AskFocus in step.effects)
+        },
+        Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = Focus.LostForATime)), event = focus(change = FocusChange.Loss)) { step ->
+            // The platform shows no call of another app: music alone does not stop the microphone.
+            assertEquals(expected = Focus.Lost, actual = step.state.call.focus)
+            assertTrue(actual = gateOpen(step = step))
+            assertTrue(actual = AudioEffect.AskFocus in step.effects)
+        },
+        Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = Focus.Lost, voiceRecordings = 2)), event = recordings(voice = 1)) { step ->
+            // The other app records no more: the gate opens, and the app goes back into the focus order.
+            assertTrue(actual = gateOpen(step = step))
+            assertTrue(actual = AudioEffect.AskFocus in step.effects)
+        },
+        Case(row = Row.C3, given = inCall.copy(route = AudioDeviceKind.Bluetooth), event = callEnds) { step ->
             assertNotNull(actual = step.state.settle)
-            assertTrue(actual = step.effects.filterIsInstance<AudioEffect.Show>().single().view.gateOpen)
+        },
+        Case(row = Row.C3, given = noHeadset.copy(call = Call(mode = SystemMode.InCall)), event = callEnds) { step ->
+            // Only a link that the route shows as up after the call gets a settle time.
+            assertNull(actual = step.state.settle)
         },
         ignored(row = Row.C4, given = whileUp, event = callEnds),
         ignored(row = Row.C4, given = inCall, event = callStarts),
+        ignored(row = Row.C4, given = whileUp, event = focus(change = FocusChange.Gain)),
+        Case(row = Row.C5, given = whileUp, event = focus(change = FocusChange.Loss)) { step ->
+            // A music player took the focus: no call, the link and the gate stay.
+            assertEquals(expected = Focus.Lost, actual = step.state.call.focus)
+            assertEquals(expected = up, actual = step.state.link)
+            assertEquals(expected = listOf(false), actual = step.effects.map { it !is AudioEffect.Log })
+            assertTrue(actual = view(state = step.state).gateOpen)
+        },
+        Case(row = Row.C5, given = whileUp, event = recordings(voice = 1)) { step ->
+            assertEquals(expected = emptyList(), actual = step.effects)
+        },
+        Case(row = Row.C5, given = whileUp, event = AudioEvent.Mode(audio = AUDIO, mode = SystemMode.InCommunication)) { step ->
+            // The audio mode of the app itself, or of another app: Android does not tell which. It is no call.
+            assertFalse(actual = step.state.call.active)
+        },
+        Case(row = Row.C5, given = whileUp.copy(call = Call(focus = Focus.Lost)), event = focus(change = FocusChange.Gain)) { step ->
+            assertEquals(expected = Focus.Held, actual = step.state.call.focus)
+        },
         // The facts.
         Case(row = Row.F1, given = whileReleased.copy(switchSelected = HEADSET.id, pending = listOf(SPEAKER.id)), event = devices(list = ALL, selected = SPEAKER)) { step ->
             // The device switch answered the selection of the app: no selection waits, and no new one goes out.
@@ -161,7 +245,18 @@ class CallAudioMachineTest {
             assertEquals(expected = EARPIECE.id, actual = step.state.choice)
             assertEquals(expected = listOf(EARPIECE.id), actual = selects(step = step))
         },
-        Case(row = Row.W1, given = whileUp.copy(settle = 4), event = timer(kind = TimerKind.Settle, id = 4)) { step ->
+        Case(row = Row.F4, given = inCall.copy(route = AudioDeviceKind.Bluetooth), event = closed) { step ->
+            // The route is not a Bluetooth route any more: the end of the call does not take the link as up.
+            assertNull(actual = step.state.route)
+            assertEquals(expected = suspended, actual = step.state.link)
+            val ended: Step = reduce(state = step.state, event = callEnds)
+            assertTrue(actual = Row.L51 in ended.rows)
+            assertTrue(actual = ended.state.link is Link.Retrying)
+        },
+        Case(row = Row.F4, given = inCall.copy(route = AudioDeviceKind.Bluetooth), event = AudioEvent.LinkState(audio = AUDIO, report = LinkReport.Error)) { step ->
+            assertNull(actual = step.state.route)
+        },
+        Case(row = Row.W1, given = whileUp.copy(settle = Settle(timer = 4, tries = Tries.Start)), event = timer(kind = TimerKind.Settle, id = 4)) { step ->
             assertNull(actual = step.state.settle)
             assertEquals(expected = up, actual = step.state.link)
         },
@@ -181,21 +276,21 @@ class CallAudioMachineTest {
             assertEquals(expected = emptyList(), actual = selects(step = step))
         },
         Case(row = Row.L3, given = noHeadset, event = devices(list = ALL, selected = HEADSET)) { step ->
-            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = null), actual = step.state.link)
-            assertEquals(expected = mapOf(TimerKind.LinkOpen to 4L), actual = started(step = step))
+            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20), actual = step.state.link)
+            assertEquals(expected = mapOf(TimerKind.LinkOpen to 2L), actual = started(step = step))
             // The device switch selected the device itself: the app sends no selection.
             assertEquals(expected = emptyList(), actual = selects(step = step))
         },
-        Case(row = Row.L3, given = noHeadset.copy(settle = 3), event = devices(list = ALL, selected = SPEAKER)) { step ->
-            // At the start of the audio a link that does not open gets new tries.
-            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = 0), actual = step.state.link)
+        Case(row = Row.L3, given = noHeadset.copy(settle = Settle(timer = 3, tries = Tries.Start)), event = devices(list = ALL, selected = SPEAKER)) { step ->
+            // At the start of the audio a link that does not open gets one new try.
+            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = Tries.Start), actual = step.state.link)
             assertEquals(expected = listOf(HEADSET.id), actual = selects(step = step))
         },
-        Case(row = Row.L3, given = on(link = Link.None, selected = SPEAKER).copy(choice = SPEAKER.id, settle = 3), event = AudioEvent.Choose(deviceId = null)) { step ->
+        Case(row = Row.L3, given = on(link = Link.None, selected = SPEAKER).copy(choice = SPEAKER.id, settle = Settle(timer = 3, tries = Tries.Start)), event = AudioEvent.Choose(deviceId = null)) { step ->
             // The user asked: no new try follows, also in the settle time.
-            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = null), actual = step.state.link)
+            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20), actual = step.state.link)
         },
-        Case(row = Row.L4, given = noHeadset.copy(call = Call(mode = true)), event = devices(list = ALL, selected = SPEAKER)) { step ->
+        Case(row = Row.L4, given = noHeadset.copy(call = Call(mode = SystemMode.InCall)), event = devices(list = ALL, selected = SPEAKER)) { step ->
             assertEquals(expected = suspended, actual = step.state.link)
             assertEquals(expected = emptyList(), actual = selects(step = step))
         },
@@ -205,25 +300,29 @@ class CallAudioMachineTest {
             assertEquals(expected = listOf(TimerKind.LinkOpen), actual = cancelled(step = step))
             assertEquals(expected = HEADSET.id, actual = step.effects.filterIsInstance<AudioEffect.Show>().single().view.list.releaseId)
         },
-        Case(row = Row.L11, given = whileOpening.copy(settle = 3), event = closed, check = unchanged(given = whileOpening.copy(settle = 3))),
+        Case(row = Row.L11, given = whileOpening.copy(settle = Settle(timer = 3, tries = Tries.Start)), event = closed, check = unchanged(given = whileOpening.copy(settle = Settle(timer = 3, tries = Tries.Start)))),
         Case(row = Row.L12, given = whileOpening, event = closed) { step ->
             assertEquals(expected = released, actual = step.state.link)
             assertEquals(expected = listOf(SPEAKER.id), actual = selects(step = step))
             assertEquals(expected = emptyMap(), actual = started(step = step))
         },
-        Case(row = Row.L12, given = whileOpening.copy(link = opening.copy(tries = 3)), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
+        Case(row = Row.L12, given = whileOpening.copy(link = opening.copy(done = 3, tries = Tries.Call)), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
             assertEquals(expected = released, actual = step.state.link)
         },
-        Case(row = Row.L12, given = whileOpening.copy(settle = 3), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
+        Case(row = Row.L12, given = whileOpening.copy(link = opening.copy(done = 1, tries = Tries.Start)), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
+            // At the start of the audio the link gets one new try, not more.
+            assertEquals(expected = released, actual = step.state.link)
+        },
+        Case(row = Row.L12, given = whileOpening.copy(settle = Settle(timer = 3, tries = Tries.Start)), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
             // The timer tells that the link did not open, also in the settle time.
             assertEquals(expected = released, actual = step.state.link)
         },
-        Case(row = Row.L13, given = whileOpening.copy(link = opening.copy(tries = 0)), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
-            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0), actual = step.state.link)
+        Case(row = Row.L13, given = whileOpening.copy(link = opening.copy(tries = Tries.Start)), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
+            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0, tries = Tries.Start), actual = step.state.link)
             assertEquals(expected = mapOf(TimerKind.Retry to 1L), actual = started(step = step))
             assertEquals(expected = listOf(SPEAKER.id), actual = selects(step = step))
         },
-        Case(row = Row.L13, given = whileOpening.copy(link = opening.copy(tries = 2)), event = closed) { step ->
+        Case(row = Row.L13, given = whileOpening.copy(link = opening.copy(done = 2, tries = Tries.Call)), event = closed) { step ->
             assertEquals(expected = mapOf(TimerKind.Retry to 6L), actual = started(step = step))
         },
         Case(row = Row.L14, given = whileOpening, event = AudioEvent.Release) { step ->
@@ -236,12 +335,26 @@ class CallAudioMachineTest {
             assertEquals(expected = emptyList(), actual = selects(step = step))
         },
         // Up.
-        Case(row = Row.L20, given = whileUp.copy(settle = 3), event = closed) { step ->
-            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0), actual = step.state.link)
+        Case(row = Row.L20, given = whileUp.copy(settle = Settle(timer = 3, tries = Tries.Call)), event = closed) { step ->
+            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0, tries = Tries.Call), actual = step.state.link)
             assertEquals(expected = listOf(SPEAKER.id), actual = selects(step = step))
         },
-        Case(row = Row.L20, given = whileUp.copy(settle = 3), event = route(kind = AudioDeviceKind.Earpiece)) { step ->
-            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0), actual = step.state.link)
+        Case(row = Row.L20, given = whileUp.copy(settle = Settle(timer = 3, tries = Tries.Start)), event = route(kind = AudioDeviceKind.Earpiece)) { step ->
+            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0, tries = Tries.Start), actual = step.state.link)
+        },
+        Case(row = Row.L24, given = keptUp, event = closed) { step ->
+            // Without a room Android can take the link away: the user did not move the device.
+            assertEquals(expected = parked, actual = step.state.link)
+            assertEquals(expected = emptyList(), actual = selects(step = step))
+            val list = step.effects.filterIsInstance<AudioEffect.Show>().single().view.list
+            assertNull(actual = list.waitingId)
+            assertEquals(expected = HEADSET.id, actual = list.releaseId)
+        },
+        Case(row = Row.L24, given = keptUp, event = route(kind = AudioDeviceKind.Speaker)) { step ->
+            assertEquals(expected = parked, actual = step.state.link)
+        },
+        Case(row = Row.L24, given = keptUp.copy(settle = Settle(timer = 3, tries = Tries.Start)), event = closed) { step ->
+            assertEquals(expected = parked, actual = step.state.link)
         },
         Case(row = Row.L21, given = whileUp, event = route(kind = AudioDeviceKind.Earpiece)) { step ->
             assertEquals(expected = released.copy(recent = 20), actual = step.state.link)
@@ -264,12 +377,12 @@ class CallAudioMachineTest {
             assertEquals(expected = HEADSET.id, actual = list.waitingId)
             assertNull(actual = list.releaseId)
         },
-        Case(row = Row.L23, given = whileUp, event = AudioEvent.FocusCall(audio = AUDIO, active = true)) { step ->
+        Case(row = Row.L23, given = whileUp, event = AudioEvent.FocusChanged(audio = AUDIO, change = FocusChange.LossForATime)) { step ->
             assertEquals(expected = suspended, actual = step.state.link)
         },
         // Retrying.
         Case(row = Row.L30, given = whileRetrying, event = timer(kind = TimerKind.Retry, id = 7)) { step ->
-            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = 2), actual = step.state.link)
+            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, done = 2, tries = Tries.Call), actual = step.state.link)
             assertEquals(expected = listOf(HEADSET.id), actual = selects(step = step))
         },
         Case(row = Row.L31, given = whileRetrying, event = route(kind = AudioDeviceKind.Bluetooth)) { step ->
@@ -277,7 +390,12 @@ class CallAudioMachineTest {
             assertEquals(expected = listOf(HEADSET.id), actual = selects(step = step))
         },
         Case(row = Row.L32, given = whileRetrying, event = AudioEvent.Use) { step ->
-            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = null), actual = step.state.link)
+            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20), actual = step.state.link)
+            // The report of the end of the try before can still come: it is ignored.
+            assertNotNull(actual = step.state.settle)
+            val late: Step = reduce(state = step.state, event = closed)
+            assertTrue(actual = Row.L11 in late.rows)
+            assertEquals(expected = step.state.link, actual = late.state.link)
         },
         Case(row = Row.L33, given = whileRetrying, event = AudioEvent.Release) { step ->
             assertEquals(expected = released.copy(byUser = true), actual = step.state.link)
@@ -288,11 +406,12 @@ class CallAudioMachineTest {
         },
         // Released.
         Case(row = Row.L40, given = whileReleased, event = AudioEvent.Use) { step ->
-            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = null), actual = step.state.link)
+            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20), actual = step.state.link)
             assertEquals(expected = listOf(HEADSET.id), actual = selects(step = step))
+            assertEquals(expected = Settle(timer = 21, tries = Tries.Start), actual = step.state.settle)
         },
         Case(row = Row.L40, given = whileReleased.copy(link = released.copy(byUser = true)), event = AudioEvent.Choose(deviceId = HEADSET.id)) { step ->
-            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20, tries = null), actual = step.state.link)
+            assertEquals(expected = Link.Opening(device = HEADSET.id, timer = 20), actual = step.state.link)
         },
         Case(row = Row.L41, given = whileReleased, event = route(kind = AudioDeviceKind.Bluetooth)) { step ->
             assertEquals(expected = up, actual = step.state.link)
@@ -309,10 +428,11 @@ class CallAudioMachineTest {
         // Suspended.
         Case(row = Row.L50, given = inCall.copy(route = AudioDeviceKind.Bluetooth), event = callEnds) { step ->
             assertEquals(expected = up, actual = step.state.link)
-            assertNotNull(actual = step.state.settle)
+            assertEquals(expected = Settle(timer = 20, tries = Tries.Call), actual = step.state.settle)
         },
         Case(row = Row.L51, given = inCall, event = callEnds) { step ->
-            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 21, done = 0), actual = step.state.link)
+            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0, tries = Tries.Call), actual = step.state.link)
+            assertNull(actual = step.state.settle)
             assertEquals(expected = listOf(SPEAKER.id), actual = selects(step = step))
         },
         Case(row = Row.L52, given = inCall.copy(link = suspended.copy(restore = false, byUser = true)), event = callEnds) { step ->
@@ -326,7 +446,31 @@ class CallAudioMachineTest {
         Case(row = Row.L54, given = inCall, event = AudioEvent.Release) { step ->
             assertEquals(expected = suspended.copy(restore = false, byUser = true), actual = step.state.link)
         },
+        // Parked.
+        Case(row = Row.L60, given = whileParked, event = AudioEvent.Start) { step ->
+            assertEquals(expected = Life.On, actual = step.state.life)
+            assertEquals(expected = Link.Retrying(device = HEADSET.id, timer = 20, done = 0, tries = Tries.Call), actual = step.state.link)
+            assertEquals(expected = listOf(SPEAKER.id), actual = selects(step = step))
+            assertEquals(expected = mapOf(TimerKind.Retry to 1L), actual = started(step = step))
+        },
+        Case(row = Row.L61, given = whileParked, event = route(kind = AudioDeviceKind.Bluetooth)) { step ->
+            assertEquals(expected = up, actual = step.state.link)
+        },
+        Case(row = Row.L62, given = whileParked, event = AudioEvent.Release) { step ->
+            assertEquals(expected = released.copy(byUser = true), actual = step.state.link)
+            assertEquals(expected = listOf(SPEAKER.id), actual = selects(step = step))
+        },
+        Case(row = Row.L63, given = whileParked, event = callStarts) { step ->
+            assertEquals(expected = suspended, actual = step.state.link)
+        },
         // Ignored on purpose.
+        ignored(row = Row.LI, given = whileParked, event = closed),
+        ignored(row = Row.LI, given = whileParked, event = AudioEvent.Use),
+        ignored(row = Row.LI, given = whileParked, event = route(kind = AudioDeviceKind.Earpiece)),
+        ignored(row = Row.X5, given = whileUp, event = AudioEvent.LinkState(audio = AUDIO, report = LinkReport.Open)),
+        ignored(row = Row.X5, given = whileOpening, event = AudioEvent.LinkState(audio = AUDIO, report = LinkReport.Opening)),
+        ignored(row = Row.X5, given = whileUp, event = focus(change = FocusChange.LossWithDuck)),
+        ignored(row = Row.X5, given = whileUp, event = focus(change = FocusChange.Other)),
         ignored(row = Row.LI, given = whileUp, event = AudioEvent.Use),
         ignored(row = Row.LI, given = whileUp, event = route(kind = AudioDeviceKind.Bluetooth)),
         ignored(row = Row.LI, given = whileOpening, event = AudioEvent.Use),
@@ -350,6 +494,7 @@ class CallAudioMachineTest {
         ignored(row = Row.X3, given = whileUp, event = timer(kind = TimerKind.Retry, id = 7)),
         ignored(row = Row.X3, given = whileUp, event = timer(kind = TimerKind.Keep, id = 9)),
         ignored(row = Row.X3, given = whileUp, event = timer(kind = TimerKind.Settle, id = 3)),
+        ignored(row = Row.X3, given = whileUp.copy(settle = Settle(timer = 4, tries = Tries.Start)), event = timer(kind = TimerKind.Settle, id = 3)),
         ignored(row = Row.X3, given = whileReleased, event = timer(kind = TimerKind.Recent, id = 6)),
         ignored(row = Row.X4, given = whileUp, event = AudioEvent.Choose(deviceId = "Bluetooth:Other")),
     )
@@ -383,7 +528,7 @@ class CallAudioMachineTest {
             else -> link
         },
         audio = 0,
-        settle = state.settle?.let { 0 },
+        settle = state.settle?.copy(timer = 0),
         nextTimer = 0,
     )
 
@@ -404,14 +549,18 @@ class CallAudioMachineTest {
             AudioEvent.Devices(audio = audio, devices = ALL, selectedId = SPEAKER.id),
             AudioEvent.Route(audio = audio, kind = AudioDeviceKind.Bluetooth),
             AudioEvent.Route(audio = audio, kind = AudioDeviceKind.Speaker),
-            AudioEvent.LinkClosed(audio = audio),
-            AudioEvent.ModeCall(audio = audio, active = true),
-            AudioEvent.ModeCall(audio = audio, active = false),
-            AudioEvent.FocusCall(audio = audio, active = true),
-            AudioEvent.FocusCall(audio = audio, active = false),
+            AudioEvent.LinkState(audio = audio, report = LinkReport.Closed),
+            AudioEvent.Mode(audio = audio, mode = SystemMode.InCall),
+            AudioEvent.Mode(audio = audio, mode = SystemMode.Normal),
+            AudioEvent.FocusChanged(audio = audio, change = FocusChange.LossForATime),
+            AudioEvent.FocusChanged(audio = audio, change = FocusChange.Gain),
+            AudioEvent.FocusChanged(audio = audio, change = FocusChange.Loss),
+            AudioEvent.Recordings(audio = audio, voice = 1),
+            AudioEvent.Recordings(audio = audio, voice = 2),
+            AudioEvent.LinkState(audio = audio, report = LinkReport.Open),
             // Events of an earlier start of the audio, and a timer of an earlier state.
             AudioEvent.Route(audio = audio - 1, kind = AudioDeviceKind.Bluetooth),
-            AudioEvent.LinkClosed(audio = audio - 1),
+            AudioEvent.LinkState(audio = audio - 1, report = LinkReport.Closed),
             timer(kind = TimerKind.LinkOpen, id = 0),
         ) + timers(state = state).keys.map { AudioEvent.TimerEnded(timer = it) }
     }
@@ -460,7 +609,29 @@ class CallAudioMachineTest {
                 val asked: Link = reduce(state = after, event = AudioEvent.Use).state.link
                 assertTrue(actual = asked is Link.Opening, message = "Use does not open $where")
             }
+            // The next room, a call or the end of the time without a room ends the wait.
+            is Link.Parked -> {
+                assertTrue(actual = after.life is Life.Kept, message = where)
+                val joined: Link = reduce(state = after, event = AudioEvent.Start).state.link
+                assertTrue(actual = joined is Link.Retrying, message = "the next room does not ask $where")
+            }
             is Link.None, is Link.Up -> Unit
+        }
+        // Without a room an end of a link is never an action of the user.
+        if (before.life is Life.Kept && before.link is Link.Up && link is Link.Released) {
+            assertTrue(actual = link.byUser, message = "the device is given up without a room $where")
+        }
+        // A loss of the focus with no end alone is no call: music does not stop the microphone.
+        if (!after.call.phone && !after.call.otherRecords && after.call.focus != Focus.LostForATime) {
+            assertFalse(actual = after.call.active, message = where)
+        }
+        // The app plays silence exactly while the audio is on without a room.
+        val silence: List<Boolean> = step.effects.filterIsInstance<AudioEffect.KeepMode>().map { it.on }
+        val kept: Boolean = after.life is Life.Kept
+        assertEquals(expected = if (kept != (before.life is Life.Kept)) listOf(kept) else emptyList(), actual = silence, message = where)
+        // The app asks for the focus only when it lost it with no end, and never during a call.
+        if (AudioEffect.AskFocus in step.effects) {
+            assertTrue(actual = after.call.focus == Focus.Lost && !after.call.active, message = where)
         }
         if (after.life is Life.Kept) {
             assertTrue(actual = running.any { it.kind == TimerKind.Keep }, message = where)
@@ -509,15 +680,21 @@ class CallAudioMachineTest {
                 assertEquals(expected = link.device, actual = target(state = after), message = where)
                 assertNull(actual = shown.list.waitingId, message = where)
             }
-            is Link.Released, is Link.Retrying -> {
+            is Link.Released -> {
                 assertTrue(actual = shown.list.selectedId != link.device, message = where)
                 assertEquals(expected = link.device, actual = shown.list.waitingId, message = where)
                 assertNull(actual = shown.list.releaseId, message = where)
             }
-            is Link.Opening -> {
+            // While the app asks for the device, or will ask again, the user can release it.
+            is Link.Retrying -> {
+                assertTrue(actual = shown.list.selectedId != link.device, message = where)
+                assertEquals(expected = link.device, actual = shown.list.waitingId, message = where)
+                assertEquals(expected = link.device, actual = shown.list.releaseId, message = where)
+            }
+            is Link.Opening, is Link.Parked -> {
                 assertTrue(actual = shown.list.selectedId != link.device, message = where)
                 assertNull(actual = shown.list.waitingId, message = where)
-                assertNull(actual = shown.list.releaseId, message = where)
+                assertEquals(expected = link.device, actual = shown.list.releaseId, message = where)
             }
             is Link.None, is Link.Suspended -> assertNull(actual = shown.list.releaseId, message = where)
         }
@@ -556,8 +733,10 @@ class CallAudioMachineTest {
 
     @Test
     fun eachTimeOfTheMachineHasItsValue() {
-        assertEquals(expected = 4.seconds, actual = LINK_OPEN_WAIT)
+        assertEquals(expected = 2.seconds, actual = LINK_OPEN_WAIT)
         assertEquals(expected = 3.seconds, actual = CALL_WINDOW)
+        assertEquals(expected = listOf(1.seconds), actual = START_RESTORE_WAITS)
+        assertEquals(expected = 2, actual = VOICE_RECORDINGS_OF_A_CALL)
         assertEquals(expected = listOf(1.seconds, 3.seconds, 6.seconds), actual = CALL_RESTORE_WAITS)
         assertEquals(expected = 60.seconds, actual = AUDIO_KEEP_MAX)
     }

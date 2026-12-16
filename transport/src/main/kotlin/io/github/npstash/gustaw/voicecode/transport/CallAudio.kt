@@ -4,8 +4,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import com.twilio.audioswitch.AudioDevice as SwitchDevice
@@ -28,8 +34,9 @@ import kotlinx.coroutines.flow.StateFlow
  * switches it off when the connection ends for good. The SDK gets a handler that does nothing, so that a join
  * does not switch the audio on. The list of the devices is active while the audio is on.
  *
- * This class only connects the system to [CallRoute]: it gives the events of the system, and it switches the
- * device switch on and off and selects a device when the machine says so. Each event goes to the main thread.
+ * This class only connects the system to [CallRoute]: it gives the reports of the system as they are, and it
+ * switches the device switch on and off, selects a device, asks for the audio focus and plays silence when the
+ * machine says so. Each event goes to the main thread.
  */
 internal class CallAudio(
     private val context: Context,
@@ -43,28 +50,28 @@ internal class CallAudio(
                 route.send(event = AudioEvent.Route(audio = audio, kind = kind(info = device)))
             }
         val onMode: AudioManager.OnModeChangedListener = AudioManager.OnModeChangedListener { mode ->
-            route.send(event = AudioEvent.ModeCall(audio = audio, active = isPhoneCall(mode = mode)))
+            route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = mode)))
         }
-
-        /** A loss of the focus for a time is a call of another app. A loss with no end is not: no event ends it. */
         val onFocus: AudioManager.OnAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-            main.post {
-                route.send(
-                    event = AudioEvent.FocusCall(audio = audio, active = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT),
-                )
+            main.post { route.send(event = AudioEvent.FocusChanged(audio = audio, change = focusChange(change = change))) }
+        }
+        val onRecordings: AudioManager.AudioRecordingCallback = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                route.send(event = AudioEvent.Recordings(audio = audio, voice = voiceRecordings(configs = configs)))
             }
         }
         val onVoiceLink: BroadcastReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val state: Int = intent?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, VOICE_LINK_UNKNOWN) ?: return
                 // The first broadcast gives the state from before the registration.
-                val closed: Boolean =
-                    state == AudioManager.SCO_AUDIO_STATE_DISCONNECTED || state == AudioManager.SCO_AUDIO_STATE_ERROR
-                if (closed && !isInitialStickyBroadcast) {
-                    route.send(event = AudioEvent.LinkClosed(audio = audio))
+                if (!isInitialStickyBroadcast) {
+                    route.send(event = AudioEvent.LinkState(audio = audio, report = linkReport(state = state)))
                 }
             }
         }
+
+        /** The request of the app for the audio focus after a loss with no end. */
+        var focusRequest: AudioFocusRequest? = null
     }
 
     private val inactive = AudioDeviceList(active = false, devices = emptyList(), selectedId = null)
@@ -73,6 +80,7 @@ internal class CallAudio(
     private val main: Handler = Handler(Looper.getMainLooper())
     private val mainExecutor: Executor = Executor { task -> main.post(task) }
     private var active: Active? = null
+    private var silence: AudioTrack? = null
 
     private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
     private val mutableOn: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -83,6 +91,8 @@ internal class CallAudio(
         switchOn = { audio -> switchOn(audio = audio) },
         switchOff = { switchOff() },
         select = { deviceId -> selectInSwitch(deviceId = deviceId) },
+        askFocus = { askFocus() },
+        keepMode = { on -> if (on) playSilence() else stopSilence() },
         show = { view ->
             mutableList.value = view.list
             mutableGate.value = view.gateOpen
@@ -110,6 +120,8 @@ internal class CallAudio(
     /** Switches the audio on for a room, if it is off: the audio mode for calls and the device selection. */
     fun start() {
         route.send(event = AudioEvent.Start)
+        // The recording of the app can be new: the machine gets the number of the recordings at once.
+        active?.let { sendRecordings(audio = it.audio) }
     }
 
     /** The app left the room and joins again: the audio stays on for a limited time. */
@@ -146,9 +158,87 @@ internal class CallAudio(
             IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED),
             Context.RECEIVER_NOT_EXPORTED,
         )
+        audioManager.registerAudioRecordingCallback(started.onRecordings, main)
         // The route of the system at this time is from before the start: only a later event shows a voice link.
-        route.send(event = AudioEvent.ModeCall(audio = audio, active = isPhoneCall(mode = audioManager.mode)))
+        route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = audioManager.mode)))
+        sendRecordings(audio = audio)
         created.start()
+    }
+
+    private fun sendRecordings(audio: Int) {
+        val voice: Int = voiceRecordings(configs = audioManager.activeRecordingConfigurations)
+        route.send(event = AudioEvent.Recordings(audio = audio, voice = voice))
+    }
+
+    /** Android does not tell which app has a recording: the number is of all apps. */
+    private fun voiceRecordings(configs: List<AudioRecordingConfiguration>): Int =
+        configs.count { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION }
+
+    private fun askFocus() {
+        val started: Active = active ?: return
+        val request: AudioFocusRequest = started.focusRequest
+            ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(voiceAttributes())
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener(started.onFocus, main)
+                .build()
+                .also { started.focusRequest = it }
+        // A request that waits gives the focus later, through the listener.
+        if (audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            route.send(event = AudioEvent.FocusChanged(audio = started.audio, change = FocusChange.Gain))
+        }
+    }
+
+    private fun voiceAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    /**
+     * Plays silence with the usage for voice communication. Android takes the audio mode for calls from an app
+     * that plays and records nothing for some seconds. The app records nothing here.
+     */
+    private fun playSilence() {
+        if (silence != null) {
+            return
+        }
+        try {
+            val frames: Int = SILENCE_SAMPLE_RATE / 10
+            val track: AudioTrack = AudioTrack.Builder()
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SILENCE_SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setAudioAttributes(voiceAttributes())
+                .setBufferSizeInBytes(frames * BYTES_PER_FRAME)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            silence = track
+            track.write(ShortArray(size = frames), 0, frames)
+            track.setLoopPoints(0, frames, -1)
+            track.play()
+            log.info(message = "The app has no room: it plays silence, so that the audio mode for calls stays")
+        } catch (error: IllegalStateException) {
+            log.warning(message = "The silence for the audio mode did not start: $error")
+        } catch (error: UnsupportedOperationException) {
+            log.warning(message = "The silence for the audio mode did not start: $error")
+        } catch (error: IllegalArgumentException) {
+            log.warning(message = "The silence for the audio mode did not start: $error")
+        }
+    }
+
+    private fun stopSilence() {
+        val track: AudioTrack = silence ?: return
+        silence = null
+        try {
+            track.pause()
+        } catch (error: IllegalStateException) {
+            log.warning(message = "The silence for the audio mode did not stop: $error")
+        }
+        track.release()
     }
 
     private fun switchOff() {
@@ -158,6 +248,9 @@ internal class CallAudio(
         audioManager.removeOnCommunicationDeviceChangedListener(ended.onRoute)
         audioManager.removeOnModeChangedListener(ended.onMode)
         ended.handler.unregisterOnAudioFocusChangeListener(ended.onFocus)
+        ended.focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        audioManager.unregisterAudioRecordingCallback(ended.onRecordings)
+        stopSilence()
         context.unregisterReceiver(ended.onVoiceLink)
     }
 
@@ -208,10 +301,34 @@ internal class CallAudio(
         else -> null
     }
 
-    private fun isPhoneCall(mode: Int): Boolean = mode == AudioManager.MODE_RINGTONE ||
-        mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_CALL_SCREENING
+    private fun systemMode(mode: Int): SystemMode = when (mode) {
+        AudioManager.MODE_NORMAL -> SystemMode.Normal
+        AudioManager.MODE_RINGTONE -> SystemMode.Ringtone
+        AudioManager.MODE_IN_CALL -> SystemMode.InCall
+        AudioManager.MODE_IN_COMMUNICATION -> SystemMode.InCommunication
+        AudioManager.MODE_CALL_SCREENING -> SystemMode.CallScreening
+        else -> SystemMode.Other
+    }
+
+    private fun focusChange(change: Int): FocusChange = when (change) {
+        AudioManager.AUDIOFOCUS_GAIN -> FocusChange.Gain
+        AudioManager.AUDIOFOCUS_LOSS -> FocusChange.Loss
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> FocusChange.LossForATime
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> FocusChange.LossWithDuck
+        else -> FocusChange.Other
+    }
+
+    private fun linkReport(state: Int): LinkReport = when (state) {
+        AudioManager.SCO_AUDIO_STATE_CONNECTED -> LinkReport.Open
+        AudioManager.SCO_AUDIO_STATE_CONNECTING -> LinkReport.Opening
+        AudioManager.SCO_AUDIO_STATE_DISCONNECTED -> LinkReport.Closed
+        AudioManager.SCO_AUDIO_STATE_ERROR -> LinkReport.Error
+        else -> LinkReport.Other
+    }
 
     private companion object {
         const val VOICE_LINK_UNKNOWN: Int = Int.MIN_VALUE
+        const val SILENCE_SAMPLE_RATE: Int = 16_000
+        const val BYTES_PER_FRAME: Int = 2
     }
 }

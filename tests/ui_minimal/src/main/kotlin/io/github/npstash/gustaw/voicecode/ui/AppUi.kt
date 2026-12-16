@@ -56,7 +56,7 @@ fun AppUi(
             }
             for (value in settings.values) {
                 Button(onClick = { onSettings(SettingsAction.Reset(key = value.key)) }) {
-                    Text(text = "${value.key.wireName} = ${value.value} (${value.source})")
+                    Text(text = "${value.key.wireName} = ${value.value} (${value.source}) ${value.note.orEmpty()}")
                 }
             }
         }

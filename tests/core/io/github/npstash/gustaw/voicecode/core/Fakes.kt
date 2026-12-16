@@ -13,6 +13,8 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
+import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
+import io.github.npstash.gustaw.voicecode.core.ports.LocalText
 import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
@@ -220,6 +222,17 @@ class FakeSpeechEngine : SpeechEngine {
     val spoken: MutableList<String> = mutableListOf()
     var speakTime: Duration = 100.milliseconds
 
+    /** The name of the engine that the app can use, or null if no engine starts for the app. */
+    var engineName: String? = "Test engine"
+    var prepares: Int = 0
+
+    override suspend fun prepare(languages: List<String>): EngineCheck {
+        prepares += 1
+        val name: String = engineName ?: return EngineCheck.NotUsable(reason = "no engine starts")
+        val missing: List<String> = languages.filter { it !in this.languages }
+        return if (missing.isEmpty()) EngineCheck.Usable(name = name) else EngineCheck.NotUsable(reason = "no voice for $missing")
+    }
+
     override suspend fun canSpeak(language: String): Boolean = language in languages
 
     override suspend fun speak(text: String, language: String): PlayResult {
@@ -276,13 +289,22 @@ class FakeGate : VoiceGate {
 class FakeConfigStore(var defaults: String = DEFAULTS_JSON, var local: String? = LOCAL_JSON) : ConfigStore {
     var writes: Int = 0
 
+    /** The reason for which the local file cannot be read, or cannot be written. */
+    var readFailure: String? = null
+    var writeFailure: String? = null
+
     override fun readDefaults(): String = defaults
 
-    override fun readLocal(): String? = local
+    override fun readLocal(): LocalText {
+        readFailure?.let { return LocalText.NotReadable(reason = it) }
+        return local?.let { LocalText.Present(text = it) } ?: LocalText.Absent
+    }
 
-    override fun writeLocal(text: String) {
+    override fun writeLocal(text: String): String? {
+        writeFailure?.let { return it }
         writes += 1
         local = text
+        return null
     }
 }
 

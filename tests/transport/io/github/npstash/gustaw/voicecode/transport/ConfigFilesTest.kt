@@ -5,10 +5,13 @@ import io.github.npstash.gustaw.voicecode.core.config.Configuration
 import io.github.npstash.gustaw.voicecode.core.config.LoadedConfig
 import io.github.npstash.gustaw.voicecode.core.config.SetResult
 import io.github.npstash.gustaw.voicecode.core.config.ValueSource
+import io.github.npstash.gustaw.voicecode.core.ports.LocalText
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -27,7 +30,7 @@ class ConfigFilesTest {
 
     @Test
     fun theDefaultFileOfTheApkIsValidAndNamesNoHostAndNoUser() {
-        assertNull(actual = files.readLocal())
+        assertEquals(expected = LocalText.Absent, actual = files.readLocal())
         val loaded: LoadedConfig = Configuration(store = files).load()
         assertEquals(expected = emptyList(), actual = loaded.problems)
         assertTrue(actual = loaded.values.all { it.source == ValueSource.Default })
@@ -61,8 +64,63 @@ class ConfigFilesTest {
         localFile.delete()
         File(folder, "later").also { it.mkdirs() }
         val nested = ConfigFiles(defaults = { defaultsFile.readText() }, localFile = File(folder, "new/$LOCAL_FILE"))
-        nested.writeLocal(text = "{}")
-        assertEquals(expected = "{}", actual = nested.readLocal())
+        assertNull(actual = nested.writeLocal(text = "{}"))
+        assertEquals(expected = LocalText.Present(text = "{}"), actual = nested.readLocal())
         assertFalse(actual = localFile.exists())
+    }
+
+    @Test
+    fun aLocalFileThatCannotBeReadIsAProblemAndTheDefaultValuesApply() {
+        val secret = "example-password"
+        val content = """{"user": "tester", "password": "$secret"}"""
+
+        // The file has no read permission for the app.
+        localFile.writeText(content)
+        assertTrue(actual = localFile.setReadable(false, false))
+        try {
+            val denied: LocalText.NotReadable = assertIs<LocalText.NotReadable>(files.readLocal())
+            assertFalse(actual = denied.reason.contains(other = secret))
+            val loaded: LoadedConfig = Configuration(store = files).load()
+            assertTrue(actual = loaded.problems.single().reason.startsWith(prefix = "The local file cannot be read: "))
+            assertNull(actual = loaded.problems.single().key)
+            assertTrue(actual = loaded.values.all { it.source == ValueSource.Default })
+            // A write does not replace the file.
+            val result: SetResult = Configuration(store = files).set(key = ConfigKey.User, text = "other")
+            assertIs<SetResult.NotWritten>(result)
+        } finally {
+            localFile.setReadable(true, false)
+        }
+        assertEquals(expected = content, actual = localFile.readText())
+
+        // The bytes of the file are not UTF-8.
+        localFile.writeBytes(byteArrayOf(0x7B, 0xC3.toByte(), 0x28, 0x7D))
+        assertEquals(expected = LocalText.NotReadable(reason = "the text is not UTF-8"), actual = files.readLocal())
+
+        // A folder has the name of the file.
+        localFile.delete()
+        File(localFile, "inner").mkdirs()
+        assertEquals(expected = LocalText.NotReadable(reason = "a folder has the name of the file"), actual = files.readLocal())
+        assertEquals(expected = "a folder has the name of the file", actual = files.writeLocal(text = "{}"))
+        assertTrue(actual = File(localFile, "inner").isDirectory)
+        assertEquals(
+            expected = listOf("The local file cannot be read: a folder has the name of the file"),
+            actual = Configuration(store = files).load().problems.map { it.reason },
+        )
+    }
+
+    @Test
+    fun aWriteThatFailsKeepsTheLocalFileFromBefore() {
+        val content = """{"user": "tester"}"""
+        localFile.writeText(content)
+        assertTrue(actual = folder.setWritable(false, false))
+        try {
+            assertNotNull(actual = files.writeLocal(text = "{}"))
+            val result: SetResult = Configuration(store = files).set(key = ConfigKey.User, text = "other")
+            assertTrue(actual = assertIs<SetResult.NotWritten>(result).reason.startsWith(prefix = "The local file cannot be written: "))
+        } finally {
+            folder.setWritable(true, false)
+        }
+        assertEquals(expected = content, actual = localFile.readText())
+        assertEquals(expected = listOf(LOCAL_FILE), actual = folder.list().orEmpty().toList())
     }
 }

@@ -182,3 +182,17 @@
 - 20261216-26 Fable-5.2 de98877d229b A hold that the service refuses with bad_request or with the RPC error 1400 gives one INFO line and no other effect
 - 20261216-27 Fable-5.2 de98877d229b A room without the microphone track after a full reconnect of the SDK still gives a new join; the app does not publish the track itself
 - 20261216-28 Fable-5.2 de98877d229b The measuring program of the audio round trip is a Python program in tests/roundtrip with its own runtime in .local_assets; it reads the key and the secret of the LiveKit server only from the environment
+- 20261216-29 Fable-5.2 c215dac93f9d A voice link that ends while the app has no room is never an action of the user: the link is parked, the app sends no selection, and the next room starts the tries of a call
+- 20261216-30 Fable-5.2 c215dac93f9d While the audio is on without a room, the audio devices play their own silent track with the usage for voice communication, so that Android leaves the audio mode for calls to the app; no recording runs
+- 20261216-31 Fable-5.2 c215dac93f9d A report of a closed voice link removes a Bluetooth route from the facts of the call audio machine
+- 20261216-32 Fable-5.2 c215dac93f9d The audio devices give the audio mode, the change of the focus, the state of the voice link and the number of the recordings to the machine as they are; the transition function decides what they mean
+- 20261216-33 Fable-5.2 c215dac93f9d A call has three sources: a phone call mode, a loss of the focus for a time, and two or more recordings for voice communication on the phone; a loss of the focus with no end alone is no call
+- 20261216-34 Fable-5.2 c215dac93f9d After a loss of the focus with no end the app asks for the focus again at the next room and at the end of the next call, with its own request, and never during a call
+- 20261216-35 Fable-5.2 c215dac93f9d The end of a call starts the settle time only when the route shows the link as up; an ask of the user starts the settle time; this replaces the end of a call in 20261216-14
+- 20261216-36 Fable-5.2 c215dac93f9d A link that does not open at the start of the audio gets one new try; a link after a call or after a time without a room gets three new tries
+- 20261216-37 Fable-5.2 c215dac93f9d The action Release is offered while the link is up, while the app asks for it, while it waits for a new try, and while the link is parked
+- 20261216-38 Fable-5.2 c215dac93f9d An error of the read or the write of the local file is a result of the port ConfigStore with its reason; the app starts with the default values, and it does not write a local file that it cannot read
+- 20261216-39 Fable-5.2 c215dac93f9d With the speech side app the session checks the speech engine before each Hello of a login; with no usable engine the Hello has the speech side service for this connection, the setting stays, and the views say why
+- 20261216-40 Fable-5.2 c215dac93f9d A usable speech engine starts for the app and has a voice for English and for Polish; the default engine of the system comes first, then each other engine of the package manager
+- 20261216-41 Fable-5.2 c215dac93f9d After 3 speech items in sequence that the engine does not speak, the app sends Hello again with the speech side service in the same room; the service speaks until the next Connect of the user; the items after the failure get no report
+- 20261216-42 Fable-5.2 c215dac93f9d The view Settings shows at the speech side app the result of the last check of the engine; before the first check it says that the check comes at the next connect

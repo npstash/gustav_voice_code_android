@@ -55,7 +55,7 @@ internal class CallAudio(
         }
         val onRecordings: AudioManager.AudioRecordingCallback = object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
-                route.send(event = AudioEvent.Recordings(audio = audio, voice = voiceRecordings(configs = configs)))
+                reports.recordings(voice = voiceRecordings(configs = configs))
             }
         }
         val onVoiceLink: BroadcastReceiver = object : BroadcastReceiver() {
@@ -78,7 +78,7 @@ internal class CallAudio(
     private var silence: AudioTrack? = null
 
     /** The recorders of the SDK that run, as their state callbacks report it. A room is a key of the room link. */
-    private val ownRecorders: OwnRecorders = OwnRecorders()
+    private val reports: RecordingReports = RecordingReports(send = { event -> route.send(event = event) })
 
     private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
     private val mutableOn: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -156,14 +156,8 @@ internal class CallAudio(
         audioManager.registerAudioRecordingCallback(started.onRecordings, main)
         // The route of the system at this time is from before the start: only a later event shows a voice link.
         route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = audioManager.mode)))
-        route.send(event = AudioEvent.OwnRecordings(audio = audio, running = ownRecorders.running))
-        sendRecordings(audio = audio)
+        reports.audioStarted(audio = audio, voice = voiceRecordings(configs = audioManager.activeRecordingConfigurations))
         created.start()
-    }
-
-    private fun sendRecordings(audio: Int) {
-        val voice: Int = voiceRecordings(configs = audioManager.activeRecordingConfigurations)
-        route.send(event = AudioEvent.Recordings(audio = audio, voice = voice))
     }
 
     /** Android does not tell which app has a recording: the number is of all apps. */
@@ -172,13 +166,12 @@ internal class CallAudio(
 
     /** A room starts: its recorder can report from now. */
     fun onRoomStarted(room: RoomKey) {
-        ownRecorders.roomStarted(room = room)
+        reports.roomStarted(room = room)
     }
 
     /** A room ended: its recorder does not count any more, also if its stop comes later or never. */
     fun onRoomEnded(room: RoomKey) {
-        ownRecorders.roomEnded(room = room)
-        sendOwnRecordings()
+        reports.roomEnded(room = room)
     }
 
     /**
@@ -186,12 +179,7 @@ internal class CallAudio(
      * report takes the recordings of the app out of the count.
      */
     fun onOwnRecording(room: RoomKey, running: Boolean) {
-        ownRecorders.report(room = room, running = running)
-        sendOwnRecordings()
-    }
-
-    private fun sendOwnRecordings() {
-        active?.let { route.send(event = AudioEvent.OwnRecordings(audio = it.audio, running = ownRecorders.running)) }
+        reports.ownRecording(room = room, running = running)
     }
 
     private fun voiceAttributes(): AudioAttributes = AudioAttributes.Builder()
@@ -254,6 +242,7 @@ internal class CallAudio(
         audioManager.removeOnModeChangedListener(ended.onMode)
         ended.handler.unregisterOnAudioFocusChangeListener(ended.onFocus)
         audioManager.unregisterAudioRecordingCallback(ended.onRecordings)
+        reports.audioEnded()
         stopSilence()
         context.unregisterReceiver(ended.onVoiceLink)
     }

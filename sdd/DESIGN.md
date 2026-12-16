@@ -349,9 +349,11 @@ The call audio machine holds the logic (REQ-010). Flow 7.7 gives its states, its
   - A loss with no end (`AUDIOFOCUS_LOSS`) is no call by itself: a music player takes the focus in this way, and music alone does not stop the microphone. It ends the source "focus for a time": no event can end it later.
   - Another app that records for voice communication is a call, with and without the focus, and with the microphone of the app on or off. Android gives the recordings of all apps with their audio source, and not their owner. Thus the machine takes the recording of the app out of the number: the reports show another app if the number is higher than the number of the recorders of the app that run. This source covers a call that started before the audio of the app, a call after a loss with no end, and a loss with no end after a loss for a time: the gate stays closed while the other app records.
   - The number of the recorders of the app comes from the state callback of the recorder of the SDK (`AudioRecordStateCallback` of the audio module). The room link sets it through the option of the SDK for the audio module; the SDK itself only writes a log line there. It is the sure fact: the recorder calls it at each start and each stop, also when the SDK stops the recorder at a mute. The other way, the audio session of the recorder in the recordings of Android, is not possible: the SDK gives no access to its recorder or to its session.
-  - Each room has its own audio module and its own recorder. The audio devices keep the rooms and the rooms whose recorder runs (`OwnRecorders`). A room that the app left has no entry: its recorder is gone with it, also if its stop comes later or never, and a late report of it changes nothing. Thus the stop of an old recorder does not hide the recorder of the next room, and two recorders of the app at the same time are two own recordings.
+  - Each room has its own audio module and its own recorder. The audio devices keep the rooms and the rooms whose recorder runs (`OwnRecorders`). They also keep the rooms that ended while their recorder ran, as stopping recorders: the first reading needs them. A stopping recorder is removed when its stop comes. Its stop can stay away for ever, thus it is also removed when Android reports no more recordings than the recorders that run: no recorder of a room that ended records then. The class `RecordingReports` holds this logic and gives the events to the machine: at a start of the audio first the recorders of the app, then the number of the recordings. A room that the app left has no entry: its recorder is gone with it, also if its stop comes later or never, and a late report of it changes nothing. Thus the stop of an old recorder does not hide the recorder of the next room, and two recorders of the app at the same time are two own recordings.
   - Seen on the S23 with the version 0.1.6: the SDK stops its recorder when the track is muted (`ADM StopRecording`). A closed gate mutes the track. With a rule that counts two recordings, the gate then opened and closed again and again. The count without the own recorder does not change at a mute.
   - The report of Android and the report of the recorder come at different times, in each order. Thus the source follows the reports only after they stayed the same for OTHER_RECORDING_WAIT (500 ms): the timer OtherRecording (rows C6 and C7). This applies to the start and to the end of the source. A start or a stop of the recorder of the app is never a recording of another app.
+  - The first reading of the recordings after a start of the audio from `Off` has no wait: if it shows more recordings than the recorders of the app, the source starts at once (row C8). The voice gate is closed from the start of the audio until this reading: no audio of the microphone goes out before it. With no call it opens at the reading, in the same turn as the start. The session does not watch the gate at this time: it starts its watch after the start of the audio (flow 7.1). The room link, which mutes the playback of the SDK with the gate, can get the two changes. The audio devices give the recorders of the app before the reading, in the same turn as the start, and the room publishes the track only after it. Each later change keeps the wait.
+  - The recorder of the app is no other app at this first reading. The audio devices also give the number of the recorders whose room ended while they ran and whose stop did not come yet: Android can still have such a recording in its list. The first reading is a call at once only if it shows more recordings than the running recorders and these stopping recorders together. Else the wait applies, with the running recorders only.
   - After a loss with no end the app is not in the focus order, and Android tells it no later change of the focus. The app makes no request for the focus itself. Only the device switch asks for the focus, at each start of the audio from `Off`: at a Connect, and at the first room after AUDIO_KEEP_MAX. A rejoin with the kept audio and the end of a call take no focus: they do not stop the music of the user. Until the next start of the audio, the app sees a call of another app by its recording or by the phone mode.
   - Section 11 gives the limits of this rule.
 - A device that is gone at the end of the call is not the wanted device: the automatic order applies. The route of the call during the call (phone, headset, car) does not change this logic.
@@ -813,7 +815,7 @@ The life of the audio:
 ```mermaid
 stateDiagram-v2
     [*] --> Off
-    Off --> On: Start / switch on, settle time (A1)
+    Off --> On: Start / switch on, settle time, gate closed until the first reading (A1)
     On --> Kept: RoomLeft / timer Keep, silence on (A2)
     Kept --> On: Start / silence off (A3)
     Kept --> Off: timer Keep ended / switch off, silence off (A4)
@@ -832,11 +834,14 @@ stateDiagram-v2
     NoCall --> NoCall: a report that starts no source / only the fact (C5)
 ```
 
-The source "another app records" of the call. `Agrees`: the reports of the recordings agree with the source. `Differs`: they do not, and the timer OtherRecording runs:
+The source "another app records" of the call. `FirstReading`: the audio started and the first number of the recordings did not come yet. `Agrees`: the reports of the recordings agree with the source. `Differs`: they do not, and the timer OtherRecording runs:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Agrees
+    [*] --> FirstReading: Start from Off / gate closed (A1)
+    FirstReading --> Agrees: Recordings, more recordings than own recorders / the source starts at once (C8 with C1, or with C2 during another call)
+    FirstReading --> Agrees: Recordings, the reports agree with no source / gate open (C5), or only the fact during another call (C2)
+    FirstReading --> Differs: Recordings, the reports differ and an own recorder stops / timer OtherRecording (C6)
     Agrees --> Differs: Recordings or OwnRecordings, the reports differ from the source / timer OtherRecording (C6)
     Differs --> Agrees: Recordings or OwnRecordings, the reports agree again / the timer is cancelled (C7)
     Differs --> Agrees: timer OtherRecording ended / the source takes the reports (C1, C2 or C3)
@@ -929,7 +934,7 @@ Events:
 | `Mode` | Android | The audio mode of the system: normal, ringtone, in call, in communication, call screening, or another value |
 | `FocusChanged` | Android | The change of the audio focus of the app: gain, loss with no end, loss for a time, loss with less volume, or another value |
 | `Recordings` | Android | The number of the recordings with the source for voice communication, of all apps |
-| `OwnRecordings` | recorders of the SDK | A recorder of the app started or stopped, or its room ended: the number of the recorders of the app that run |
+| `OwnRecordings` | recorders of the SDK | A recorder of the app started or stopped, or its room ended: the number of the recorders of the app that run, and the number of those whose room ended while they ran and whose stop did not come yet |
 | `Use`, `Release`, `Choose` | user | The actions "Use" and "Release"; a selection of a device or of the automatic order in the view Devices |
 | `TimerEnded` | executor | The end of a timer, with its kind and its number |
 
@@ -943,6 +948,7 @@ The meaning of the reports of Android. The machine decides it, not the audio dev
 | `FocusChanged` loss with no end | The focus is lost. The source "focus for a time" ends: this loss is no call. |
 | `FocusChanged` loss with less volume, another value | Nothing (row X5). |
 | `Recordings`, `OwnRecordings` | The reports show another app if the number of the recordings is higher than the number of the recorders of the app that run. The source "another app records" takes this value after it stayed for OTHER_RECORDING_WAIT (500 ms). |
+| The first `Recordings` after A1 | The first reading. If the number of the recordings is higher than the running and the stopping recorders of the app together, the source "another app records" starts at once (row C8). Else the rule of the line before applies. The gate is closed before this event. With no call it opens at this event (row C5); during another call, e.g. a phone call, the row is C2 and the gate stays closed. |
 | `LinkState` closed or error | "Link closed": a voice link ended, or it did not open. A Bluetooth route is not known any more (row F4). |
 | `LinkState` open, opening, another value | Nothing (row X5). The event `Route` shows an open link. |
 
@@ -961,7 +967,7 @@ Transition table. "Link ends" is "link closed", or `Route` with a device that is
 
 | Row | Machine | State | Event | Guard | Next state | Action |
 | --- | --- | --- | --- | --- | --- | --- |
-| A1 | life | `Off` | `Start` | — | `On` | Switch the device switch and the listeners on, with a new number of the audio. The facts start empty. The settle time starts, with the tries of a start. |
+| A1 | life | `Off` | `Start` | — | `On` | Switch the device switch and the listeners on, with a new number of the audio. The facts start empty. The settle time starts, with the tries of a start. The voice gate is closed until the first `Recordings`. |
 | A2 | life | `On` | `RoomLeft` | — | `Kept` | The timer Keep starts. The silence starts. The link and the call stay. |
 | A3 | life | `Kept` | `Start` | — | `On` | The timer Keep is cancelled. The silence stops. A parked link: L60. |
 | A4 | life | `Kept` | `TimerEnded` Keep | the number is the one of the state | `Off` | Switch off. The silence stops. Each machine and each fact starts again. A WARNING. |
@@ -974,6 +980,7 @@ Transition table. "Link ends" is "link closed", or `Route` with a device that is
 | C5 | call | no call | `Mode`, `FocusChanged`, `Recordings`, `OwnRecordings` | a fact changes, and no source starts | no call | Only the facts change, e.g. the focus is lost with no end. |
 | C6 | call | each | `Recordings`, `OwnRecordings` | the reports do not agree with the source "another app records" any more, and no timer OtherRecording runs | same | The fact changes. The timer OtherRecording starts. The source does not change. |
 | C7 | call | each | `Recordings`, `OwnRecordings` | the reports agree with the source again, and the timer OtherRecording runs | same | The fact changes. The timer is cancelled. |
+| C8 | call | no call, call | the first `Recordings` after A1 | more recordings than the running and the stopping recorders of the app together | call | The source "another app records" starts at once, with no timer. Then C1. If another source is active already, e.g. a phone call that the audio mode showed before this reading, then C2: the call stays, and the source stays after the end of the phone call. |
 | F1 | facts | not `Off` | `Devices` | — | — | The devices and the selected device. The selections that the switch answered are removed; a new list of devices removes each one. A choice whose device is gone is removed. Then L1 to L4. |
 | F2 | facts | not `Off` | `Route` | — | — | The kind of the device of the route. Then the row of the link state. |
 | F3 | facts | not `Off` | `Choose` | the device is in the list, or it is the automatic order | — | The choice. Then L1 to L4; if the link stays, as `Use`. |
@@ -1042,7 +1049,7 @@ Outputs. Each one is made from the new state after each transition; the effect i
 | Device in use (list of the port) | `Up`: the Bluetooth device. Else the device of the real route, if it is no Bluetooth device. Else, with a link: the next device that is not a Bluetooth device; in `Suspended` with a Bluetooth route: the Bluetooth device. Else the wanted device. |
 | Device that waits | The Bluetooth device in `Released`, in `Retrying`, and in `Suspended` without restore. The view shows the line "No voice link to" and the action "Use". |
 | Device to release | The Bluetooth device in `Opening`, `Up`, `Retrying` and `Parked`. The view shows the action "Release". |
-| Voice gate | Closed during a call. Open in `Off`. |
+| Voice gate | Closed during a call, and from A1 until the first `Recordings`. Open in `Off`. |
 
 ### 7.8 The user moves the headphones to another host and back
 
@@ -1236,6 +1243,7 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
 
 - The local file can exist and not be readable: no permission (e.g. a file that another user of the system put there), an input error, a text that is not UTF-8, or a folder with the name of the file. The config files then give the reason, with the path and the error of the system and nothing of the content. The configuration uses the default values and gives the problem "The local file cannot be read: " with the reason. The app starts; a Connect shows the missing values (REQ-026).
+- A local file with no content, or with only white space, is as no file: no problem shows, the default values apply, and the view Settings can write it. It has no value that a write can lose.
 - While the app cannot read the local file, or the file is not a valid JSON object, it does not write it: a write would replace values that the app does not know, e.g. the password. The view Settings shows the reason at the value with "The value is not written". The user corrects or removes the file with adb. A write goes to a temporary file, which then replaces the local file in one step. If it fails, the temporary file is removed and the local file stays. The view Settings shows the reason at the value.
 - `run.sh config FILE` first reads `adb get-state` and stops if no device is ready; the message of adb with the cause stays visible (no adb program, no device, more than one device). It writes the file as the user of the app (`run-as`) into a temporary file `config.json.new` in the folder of the target, compares its size, and moves it onto `config.json`: a transfer that fails leaves the file from before and no empty file, and the message names the folder. Then it reads the file as the app, and stops with an error if the app cannot read it. If `run-as` is not possible (the app is not installed, or it is not the debug build), the command says so, pushes the file as the shell user in the same two steps, and tells the user to look at the view Settings. Not tested on a device.
 - The view Settings shows only if a password is set. No log gets the password or the token (REQ-027). The text form of each object with a password or a token leaves it out, also the action of the view Settings that sets a value.
@@ -1396,7 +1404,11 @@ Not verified on a device (version 0.1.5):
 Limits of the rule of the microphone (section 5.1.5):
 
 - Android does not tell which app has a recording or an audio mode. The app sees a call of another app only through a loss of the focus for a time, or through a recording with the source for voice communication that is not its own. A call of another app that takes the focus with no end, or that had the focus before the start of the audio, and that records with another audio source or does not record: the app does not see it, and the voice gate is open.
-- The source "another app records" starts and ends OTHER_RECORDING_WAIT (500 ms) after the report: audio of the microphone can go out for this time after the start of a recording of another app, if no other source closed the gate before.
+- The source "another app records" starts and ends OTHER_RECORDING_WAIT (500 ms) after the report: audio of the microphone can go out for this time after the start of a recording of another app, if no other source closed the gate before. The first reading after a start of the audio has no wait.
+- The first reading takes a recording as the one of another app at once. A recording of the app that no recorder of a room reports, and that runs at a start of the audio, is then a call at once, until it ends. Not seen in the tests; not verified on a device.
+- A recorder of the app whose room ended while it ran is a stopping recorder until its stop comes, or until Android reports no more recordings than the recorders that run. In this time, at a start of the audio, one recording of another app is not a call at once: the wait of 500 ms applies.
+- At each start of the audio the voice gate closes and, with no call, opens again in the same turn. The session does not watch the gate then. Not verified on a device: that the user sees or hears nothing of this change.
+- A Bluetooth device that the app released, or whose link the user took away, stays `Released`: the app takes it back only with the action "Use", a selection in the view Devices, or a new connection of the device, and never by itself. Seen in the log of the S23 of 2026-12-16 with headphones with two hosts (Razer): the headphones stayed connected, and no event reached Android between the release and "Use". Thus the app cannot know when the headphones are back at the phone.
 - The machine takes the recordings of the app out of the number by the reports of its recorders. A recording of the app that no recorder of a room reports, or a recorder whose room ended and that still records, counts as another app after OTHER_RECORDING_WAIT (500 ms). Not seen in the tests; not verified on a device.
 - After each publish of the track with the microphone off, the recorder of the SDK runs for about RECORDER_OFF_WAIT (300 ms), and the microphone sign of Android can show (section 5.1.6). The public API of the SDK gives no way to avoid this start. Seen on the S23 with the version 0.1.8: the recorder stopped about 0.4 s after a rejoin with the switch off, after the flight mode and after a new start of the service; 0 of 8 clicks were heard with the switch off; the audio round trip with the switch on was 416 ms, and 434 ms after a rejoin.
 - The app makes one stop for each start of the recorder. If the recorder still runs after it, the app writes the WARNING "The recorder of the SDK still runs while the microphone is off" and makes no other try: the recorder then runs until the next change of the microphone switch.

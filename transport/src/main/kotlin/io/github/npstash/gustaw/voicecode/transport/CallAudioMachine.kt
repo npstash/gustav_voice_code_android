@@ -132,6 +132,10 @@ internal data class Call(
     val voiceRecordings: Int = 0,
     /** The number of the recorders of the app that run, as the recorders themselves report it. */
     val ownRecordings: Int = 0,
+    /** The number of the recorders of the app whose room ended while they ran, and whose stop did not come yet. */
+    val ownStopping: Int = 0,
+    /** The machine got the number of the recordings after the start of the audio. Before it, the gate is closed. */
+    val recordingsRead: Boolean = true,
     /** The timer of the time in which the reports do not agree with `otherRecords`, or null. */
     val otherSince: Int? = null,
     /** Another app records: the reports showed it for the whole wait, and did not show its end for the whole wait. */
@@ -243,7 +247,7 @@ internal sealed interface AudioEvent {
     data class Recordings(override val audio: Int, val voice: Int) : System
 
     /** A recorder of the app started or stopped, or its room ended: this number of recorders of the app runs. */
-    data class OwnRecordings(override val audio: Int, val running: Int) : System
+    data class OwnRecordings(override val audio: Int, val running: Int, val stopping: Int = 0) : System
 
     /** The user asks for the Bluetooth device that has no voice link. */
     data object Use : AudioEvent
@@ -287,7 +291,7 @@ internal data class AudioView(
 
 /** The rows of the transition table. Each transition gives the rows that it used. */
 internal enum class Row(val text: String) {
-    A1("Off, Start: On; switch on; the settle time starts"),
+    A1("Off, Start: On; switch on; the settle time starts; the gate is closed until the first reading of the recordings"),
     A2("On, RoomLeft: Kept; the timer Keep starts"),
     A3("Kept, Start: On"),
     A4("Kept, timer Keep ended: Off; switch off"),
@@ -300,6 +304,7 @@ internal enum class Row(val text: String) {
     C5("No call, a report that starts no source: only the fact"),
     C6("The reports of the recordings do not agree with the source any more: the timer OtherRecording starts"),
     C7("The reports of the recordings agree with the source again: the timer is cancelled"),
+    C8("The first reading of the recordings after the start shows another app: the source starts at once"),
     F1("Devices: the devices, the selection of the switch and the choice"),
     F2("Route: the kind of the device of the system"),
     F3("Choose: the choice of the user"),
@@ -415,7 +420,7 @@ internal fun view(state: AudioState): AudioView {
             waitingId = if (waiting) link.device else null,
             releaseId = if (asked) link.device else null,
         ),
-        gateOpen = !state.call.active,
+        gateOpen = !state.call.active && state.call.recordingsRead,
     )
 }
 
@@ -466,7 +471,12 @@ private class Transition(var state: AudioState) {
             is AudioEvent.Start -> when (state.life) {
                 is Life.Off -> {
                     row(Row.A1)
-                    state = AudioState(life = Life.On, audio = state.audio + 1, nextTimer = state.nextTimer)
+                    state = AudioState(
+                        life = Life.On,
+                        audio = state.audio + 1,
+                        nextTimer = state.nextTimer,
+                        call = Call(recordingsRead = false),
+                    )
                     settle()
                     info(message = "The audio of the call is on")
                     first += AudioEffect.SwitchOn(audio = state.audio)
@@ -579,8 +589,19 @@ private class Transition(var state: AudioState) {
                 LinkReport.Open, LinkReport.Opening, LinkReport.Other -> row(Row.X5)
             }
             is AudioEvent.Mode -> onCall(call = state.call.copy(mode = event.mode))
-            is AudioEvent.Recordings -> onRecordings(call = state.call.copy(voiceRecordings = event.voice))
-            is AudioEvent.OwnRecordings -> onRecordings(call = state.call.copy(ownRecordings = event.running))
+            is AudioEvent.Recordings -> {
+                val first: Boolean = !state.call.recordingsRead
+                val call: Call = state.call.copy(voiceRecordings = event.voice, recordingsRead = true)
+                // A recorder of the app that stops can still be in the first reading: it is no other app.
+                if (first && event.voice > call.ownRecordings + call.ownStopping) {
+                    row(Row.C8)
+                    onCall(call = call.copy(otherSince = null, otherRecords = true))
+                } else {
+                    onRecordings(call = call)
+                }
+            }
+            is AudioEvent.OwnRecordings ->
+                onRecordings(call = state.call.copy(ownRecordings = event.running, ownStopping = event.stopping))
             is AudioEvent.FocusChanged -> when (event.change) {
                 FocusChange.Gain -> onCall(call = state.call.copy(focus = Focus.Held))
                 FocusChange.LossForATime -> onCall(call = state.call.copy(focus = Focus.LostForATime))

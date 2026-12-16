@@ -205,3 +205,8 @@
 - 20261216-49 Fable-5.2 db0182042b64 The class Microphone watches the recorder of the SDK: a recorder that runs while the track is off is stopped by a change of the track from on to off, in which a buffer callback gives only silence
 - 20261216-50 Fable-5.2 db0182042b64 The audio devices count the recorders of the app for each room; a room that the app left has no entry, and a late report of it changes nothing; this replaces the one fact of 20261216-43
 - 20261216-51 Fable-5.2 220d585155b4 The app stops a recorder of the SDK only while its own class Microphone wants the track off, not when the SDK or the server switched the track off; it makes one stop for each start of the recorder
+- 20261216-52 Nestor 595b6f617b3b The first reading of the recordings after a start of the audio from off has no wait: another app that records then is a call at once, and the voice gate is closed until this reading; each later change keeps OTHER_RECORDING_WAIT
+- 20261216-53 Nestor 595b6f617b3b A local file with no content or with only white space is as no file: no problem shows and the view Settings can write it; a file with damaged JSON and a file that the app cannot read stay protected
+- 20261216-54 Nestor 595b6f617b3b A Bluetooth device stays released until the action Use, a selection or a new connection of the device: the app does not take it back by itself
+- 20261216-55 Fable-5.2 595b6f617b3b A recorder of the app whose room ended while it ran, and whose stop did not come yet, is no other app at the first reading of the recordings; the wait applies then
+- 20261216-56 Fable-5.2 ff4fb4b38cb0 A stopping recorder of the app counts no more when Android reports no more recordings than the recorders that run, also if its stop never comes

@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -102,7 +103,13 @@ internal class AndroidSpeechEngine(private val context: Context, private val log
     private suspend fun create(engine: Engine, reasons: MutableList<String>, languages: List<String>): TextToSpeech? {
         val status: CompletableDeferred<Int> = CompletableDeferred()
         val tts = TextToSpeech(context, { status.complete(it) }, engine.packageName)
-        val result: Int? = withTimeoutOrNull(timeout = ENGINE_START_WAIT) { status.await() }
+        val result: Int? = try {
+            withTimeoutOrNull(timeout = ENGINE_START_WAIT) { status.await() }
+        } catch (error: CancellationException) {
+            // The connect ended during the check: the engine object does not stay.
+            tts.shutdown()
+            throw error
+        }
         if (result != TextToSpeech.SUCCESS) {
             reasons += "${engine.packageName} did not start for the app (status $result)"
             tts.shutdown()

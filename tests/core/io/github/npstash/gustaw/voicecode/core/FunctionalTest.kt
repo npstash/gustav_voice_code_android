@@ -199,6 +199,17 @@ class FunctionalTest {
         assertEquals(expected = "app", actual = app.core.settings.state.value.values.single { it.key == ConfigKey.SpeechSide }.value)
         assertEquals(expected = "app", actual = app.core.configuration.load().values.single { it.key == ConfigKey.SpeechSide }.text)
 
+        // A rejoin of the same connect starts no new check: the service speaks until the next Connect.
+        assertEquals(expected = 1, actual = app.speechEngine.prepares)
+        app.speechEngine.engineName = "Test engine"
+        val joins: Int = app.link.count(call = "join")
+        app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
+        advanceTimeBy(delayTime = 10.seconds)
+        assertEquals(expected = joins + 1, actual = app.link.count(call = "join"))
+        assertEquals(expected = "\"service\"", actual = helloSide(app = app))
+        assertEquals(expected = 1, actual = app.speechEngine.prepares)
+        app.speechEngine.engineName = null
+
         // An engine with no voice for one of the languages is not usable.
         app.core.conversation.onAction(ConversationAction.Disconnect)
         runCurrent()

@@ -237,8 +237,11 @@ class Session(
     /** The text for the user while the service speaks in place of the app, or null. */
     private var engineNote: String? = null
 
-    /** The speech engine did not speak in this connect of the user: the service speaks until the next one. */
-    private var engineFailed: Boolean = false
+    /**
+     * The reason why the app has no usable speech engine in this connect of the user, or null. The service speaks
+     * until the next Connect of the user: a rejoin starts no new check.
+     */
+    private var noEngine: String? = null
     private val mutableSpeechEngine: MutableStateFlow<SpeechEngineUse> = MutableStateFlow(SpeechEngineUse.NotChecked)
 
     /** The number of loads in sequence whose first item did not come. */
@@ -421,7 +424,7 @@ class Session(
         lastLogin = null
         networkChange = null
         triesEnd = null
-        engineFailed = false
+        noEngine = null
         rejoinWait = configuration.load().config.rejoinInterval
         while (true) {
             val config: AppConfig = configuration.load().config
@@ -655,8 +658,7 @@ class Session(
             engineNote = null
             return wanted
         }
-        val check: EngineCheck =
-            if (engineFailed) EngineCheck.NotUsable(reason = "the engine did not speak") else speech.prepare()
+        val check: EngineCheck = noEngine?.let { EngineCheck.NotUsable(reason = it) } ?: speech.prepare()
         return when (check) {
             is EngineCheck.Usable -> {
                 engineNote = null
@@ -664,7 +666,10 @@ class Session(
                 SpeechSide.App
             }
             is EngineCheck.NotUsable -> {
-                log.warning(message = "No speech engine that the app can use (${check.reason}): the service speaks")
+                if (noEngine == null) {
+                    log.warning(message = "No speech engine that the app can use (${check.reason}): the service speaks")
+                }
+                noEngine = check.reason
                 engineNote = NO_ENGINE_TEXT
                 mutableSpeechEngine.value = SpeechEngineUse.None
                 SpeechSide.Service
@@ -677,7 +682,8 @@ class Session(
         if (mutableState.value.speechSide != SpeechSide.App || currentLoad == null || sdkReconnecting) {
             return null
         }
-        engineFailed = true
+        log.warning(message = "No speech engine that the app can use (the engine did not speak): the service speaks")
+        noEngine = "the engine did not speak"
         speech.stop()
         helloPayload = Wire.hello(
             hello = Hello(protocol = ROOM_PROTOCOL, speechSide = usableSide(wanted = SpeechSide.App), appVersion = appVersion),

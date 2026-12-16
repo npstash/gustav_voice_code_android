@@ -8,6 +8,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private val SPEAKER: AudioDevice = AudioDevice(id = "Speaker:Speakerphone", name = "Speakerphone", kind = AudioDeviceKind.Speaker)
@@ -119,12 +120,9 @@ class CallAudioMachineTest {
             )
         },
         Case(row = Row.A3, given = keptUp.copy(call = Call(focus = Focus.Lost)), event = AudioEvent.Start) { step ->
-            // The app is not in the focus order: the start of the audio for a room asks for the focus again.
-            assertTrue(actual = AudioEffect.AskFocus in step.effects)
-        },
-        Case(row = Row.A3, given = keptUp.copy(link = suspended, call = Call(focus = Focus.Lost, voiceRecordings = 2)), event = AudioEvent.Start) { step ->
-            // During a call of another app the app does not take the focus.
-            assertFalse(actual = AudioEffect.AskFocus in step.effects)
+            // A rejoin does not take the focus back: the music of the user goes on.
+            assertEquals(expected = Focus.Lost, actual = step.state.call.focus)
+            assertEquals(expected = 2, actual = step.effects.size)
         },
         Case(row = Row.A4, given = whileUp.copy(life = Life.Kept(timer = 9)), event = timer(kind = TimerKind.Keep, id = 9)) { step ->
             assertEquals(expected = AudioState(audio = AUDIO, nextTimer = 20), actual = step.state)
@@ -158,14 +156,48 @@ class CallAudioMachineTest {
         Case(row = Row.C1, given = noHeadset, event = focus(change = FocusChange.LossForATime)) { step ->
             assertFalse(actual = gateOpen(step = step))
         },
-        Case(row = Row.C1, given = noHeadset.copy(call = Call(voiceRecordings = 1)), event = recordings(voice = 2)) { step ->
-            // The app has a maximum of one recording: the second one is of another app.
+        Case(row = Row.C1, given = noHeadset.copy(call = Call(voiceRecordings = 1, otherSince = 6)), event = timer(kind = TimerKind.OtherRecording, id = 6)) { step ->
+            // The recording of another app showed for the whole wait: it is a call, also with the own microphone off.
+            assertEquals(expected = Call(voiceRecordings = 1, otherRecords = true), actual = step.state.call)
             assertFalse(actual = gateOpen(step = step))
             assertTrue(actual = step.effects.filterIsInstance<AudioEffect.Log>().any { it.message.contains(other = "another app records") })
         },
-        Case(row = Row.C1, given = noHeadset.copy(call = Call(focus = Focus.Lost, voiceRecordings = 1)), event = recordings(voice = 2)) { step ->
+        Case(row = Row.C1, given = noHeadset.copy(call = Call(focus = Focus.Lost, voiceRecordings = 2, ownRecording = true, otherSince = 6)), event = timer(kind = TimerKind.OtherRecording, id = 6)) { step ->
             // After a loss of the focus with no end the app still sees a call of another app that records.
             assertFalse(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 1, ownRecording = true)), event = recordings(voice = 2)) { step ->
+            // A second recording shows: it is no call yet.
+            assertEquals(expected = Call(voiceRecordings = 2, ownRecording = true, otherSince = 20), actual = step.state.call)
+            assertEquals(expected = listOf<AudioEffect>(AudioEffect.StartTimer(timer = AudioTimer(kind = TimerKind.OtherRecording, id = 20), duration = 500.milliseconds)), actual = step.effects)
+        },
+        Case(row = Row.C6, given = noHeadset, event = recordings(voice = 1)) { step ->
+            // The report of Android can come before the report of the own recorder.
+            assertEquals(expected = 20, actual = step.state.call.otherSince)
+            assertFalse(actual = step.state.call.active)
+        },
+        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 1, ownRecording = true)), event = AudioEvent.OwnRecording(audio = AUDIO, active = false)) { step ->
+            // The own recorder stopped, and Android did not report it yet.
+            assertEquals(expected = 20, actual = step.state.call.otherSince)
+            assertFalse(actual = step.state.call.active)
+        },
+        Case(row = Row.C7, given = noHeadset.copy(call = Call(voiceRecordings = 1, otherSince = 6)), event = AudioEvent.OwnRecording(audio = AUDIO, active = true)) { step ->
+            // The recording was the own one.
+            assertEquals(expected = Call(voiceRecordings = 1, ownRecording = true), actual = step.state.call)
+            assertEquals(expected = listOf(TimerKind.OtherRecording), actual = cancelled(step = step))
+            assertEquals(expected = 1, actual = step.effects.size)
+        },
+        Case(row = Row.C7, given = noHeadset.copy(call = Call(voiceRecordings = 1, otherSince = 6)), event = recordings(voice = 0)) { step ->
+            assertEquals(expected = Call(), actual = step.state.call)
+        },
+        Case(row = Row.C2, given = noHeadset.copy(call = Call(voiceRecordings = 2, ownRecording = true, otherRecords = true)), event = AudioEvent.OwnRecording(audio = AUDIO, active = false)) { step ->
+            // The closed gate mutes the track, and the SDK stops the own recorder: the call stays.
+            assertTrue(actual = step.state.call.active)
+            assertEquals(expected = emptyList(), actual = step.effects)
+            val reported: Step = reduce(state = step.state, event = recordings(voice = 1))
+            assertTrue(actual = Row.C2 in reported.rows)
+            assertTrue(actual = reported.state.call.active)
+            assertEquals(expected = emptyList(), actual = reported.effects)
         },
         Case(row = Row.C2, given = inCall, event = focus(change = FocusChange.LossForATime)) { step ->
             assertEquals(expected = Call(mode = SystemMode.InCall, focus = Focus.LostForATime), actual = step.state.call)
@@ -177,7 +209,7 @@ class CallAudioMachineTest {
             assertEquals(expected = suspended, actual = step.state.link)
             assertEquals(expected = emptyList(), actual = step.effects)
         },
-        Case(row = Row.C2, given = noHeadset.copy(call = Call(focus = Focus.LostForATime, voiceRecordings = 2)), event = focus(change = FocusChange.Loss)) { step ->
+        Case(row = Row.C2, given = noHeadset.copy(call = Call(focus = Focus.LostForATime, voiceRecordings = 1, otherRecords = true)), event = focus(change = FocusChange.Loss)) { step ->
             // A loss with no end after a loss for a time: the other app still records, and the gate stays closed.
             assertTrue(actual = step.state.call.active)
             assertEquals(expected = emptyList(), actual = step.effects.filterIsInstance<AudioEffect.Show>())
@@ -186,18 +218,26 @@ class CallAudioMachineTest {
         Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = Focus.LostForATime)), event = focus(change = FocusChange.Gain)) { step ->
             assertFalse(actual = step.state.call.active)
             assertTrue(actual = gateOpen(step = step))
-            assertFalse(actual = AudioEffect.AskFocus in step.effects)
         },
         Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = Focus.LostForATime)), event = focus(change = FocusChange.Loss)) { step ->
             // The platform shows no call of another app: music alone does not stop the microphone.
             assertEquals(expected = Focus.Lost, actual = step.state.call.focus)
             assertTrue(actual = gateOpen(step = step))
-            assertTrue(actual = AudioEffect.AskFocus in step.effects)
         },
-        Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = Focus.Lost, voiceRecordings = 2)), event = recordings(voice = 1)) { step ->
-            // The other app records no more: the gate opens, and the app goes back into the focus order.
+        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 2, ownRecording = true, otherRecords = true)), event = recordings(voice = 1)) { step ->
+            // The own recorder stopped at the mute, and the report of Android came first: the call stays.
+            assertTrue(actual = step.state.call.active)
+            assertEquals(expected = 20, actual = step.state.call.otherSince)
+            val own: Step = reduce(state = step.state, event = AudioEvent.OwnRecording(audio = AUDIO, active = false))
+            assertTrue(actual = Row.C7 in own.rows)
+            assertEquals(expected = Call(voiceRecordings = 1, otherRecords = true), actual = own.state.call)
+            assertEquals(expected = listOf(TimerKind.OtherRecording), actual = cancelled(step = own))
+        },
+        Case(row = Row.C3, given = noHeadset.copy(call = Call(focus = Focus.Lost, otherRecords = true, otherSince = 6)), event = timer(kind = TimerKind.OtherRecording, id = 6)) { step ->
+            // The other app records no more: the gate opens. The app asks for no focus.
+            assertEquals(expected = Call(focus = Focus.Lost), actual = step.state.call)
             assertTrue(actual = gateOpen(step = step))
-            assertTrue(actual = AudioEffect.AskFocus in step.effects)
+            assertEquals(expected = emptyMap(), actual = started(step = step))
         },
         Case(row = Row.C3, given = inCall.copy(route = AudioDeviceKind.Bluetooth), event = callEnds) { step ->
             assertNotNull(actual = step.state.settle)
@@ -216,7 +256,11 @@ class CallAudioMachineTest {
             assertEquals(expected = listOf(false), actual = step.effects.map { it !is AudioEffect.Log })
             assertTrue(actual = view(state = step.state).gateOpen)
         },
-        Case(row = Row.C5, given = whileUp, event = recordings(voice = 1)) { step ->
+        Case(row = Row.C5, given = whileUp.copy(call = Call(ownRecording = true)), event = recordings(voice = 1)) { step ->
+            // The one recording is the own one.
+            assertEquals(expected = emptyList(), actual = step.effects)
+        },
+        Case(row = Row.C5, given = whileUp, event = AudioEvent.OwnRecording(audio = AUDIO, active = true)) { step ->
             assertEquals(expected = emptyList(), actual = step.effects)
         },
         Case(row = Row.C5, given = whileUp, event = AudioEvent.Mode(audio = AUDIO, mode = SystemMode.InCommunication)) { step ->
@@ -324,6 +368,14 @@ class CallAudioMachineTest {
         },
         Case(row = Row.L13, given = whileOpening.copy(link = opening.copy(done = 2, tries = Tries.Call)), event = closed) { step ->
             assertEquals(expected = mapOf(TimerKind.Retry to 6L), actual = started(step = step))
+        },
+        Case(row = Row.L16, given = whileOpening.copy(life = Life.Kept(timer = 9)), event = timer(kind = TimerKind.LinkOpen, id = 5)) { step ->
+            // Without a room the app does not give the device up.
+            assertEquals(expected = parked, actual = step.state.link)
+            assertEquals(expected = emptyList(), actual = selects(step = step))
+        },
+        Case(row = Row.L16, given = whileOpening.copy(life = Life.Kept(timer = 9), link = opening.copy(done = 3, tries = Tries.Call)), event = closed) { step ->
+            assertEquals(expected = parked, actual = step.state.link)
         },
         Case(row = Row.L14, given = whileOpening, event = AudioEvent.Release) { step ->
             assertEquals(expected = released.copy(byUser = true), actual = step.state.link)
@@ -446,6 +498,12 @@ class CallAudioMachineTest {
         Case(row = Row.L54, given = inCall, event = AudioEvent.Release) { step ->
             assertEquals(expected = suspended.copy(restore = false, byUser = true), actual = step.state.link)
         },
+        Case(row = Row.L55, given = inCall.copy(life = Life.Kept(timer = 9)), event = callEnds) { step ->
+            // A call that ends without a room starts no tries: the next room asks.
+            assertEquals(expected = parked, actual = step.state.link)
+            assertEquals(expected = emptyList(), actual = selects(step = step))
+            assertEquals(expected = emptyMap(), actual = started(step = step))
+        },
         // Parked.
         Case(row = Row.L60, given = whileParked, event = AudioEvent.Start) { step ->
             assertEquals(expected = Life.On, actual = step.state.life)
@@ -496,6 +554,7 @@ class CallAudioMachineTest {
         ignored(row = Row.X3, given = whileUp, event = timer(kind = TimerKind.Settle, id = 3)),
         ignored(row = Row.X3, given = whileUp.copy(settle = Settle(timer = 4, tries = Tries.Start)), event = timer(kind = TimerKind.Settle, id = 3)),
         ignored(row = Row.X3, given = whileReleased, event = timer(kind = TimerKind.Recent, id = 6)),
+        ignored(row = Row.X3, given = whileUp, event = timer(kind = TimerKind.OtherRecording, id = 6)),
         ignored(row = Row.X4, given = whileUp, event = AudioEvent.Choose(deviceId = "Bluetooth:Other")),
     )
 
@@ -529,6 +588,7 @@ class CallAudioMachineTest {
         },
         audio = 0,
         settle = state.settle?.copy(timer = 0),
+        call = state.call.copy(otherSince = state.call.otherSince?.let { 0 }),
         nextTimer = 0,
     )
 
@@ -555,6 +615,9 @@ class CallAudioMachineTest {
             AudioEvent.FocusChanged(audio = audio, change = FocusChange.LossForATime),
             AudioEvent.FocusChanged(audio = audio, change = FocusChange.Gain),
             AudioEvent.FocusChanged(audio = audio, change = FocusChange.Loss),
+            AudioEvent.Recordings(audio = audio, voice = 0),
+            AudioEvent.OwnRecording(audio = audio, active = true),
+            AudioEvent.OwnRecording(audio = audio, active = false),
             AudioEvent.Recordings(audio = audio, voice = 1),
             AudioEvent.Recordings(audio = audio, voice = 2),
             AudioEvent.LinkState(audio = audio, report = LinkReport.Open),
@@ -617,9 +680,21 @@ class CallAudioMachineTest {
             }
             is Link.None, is Link.Up -> Unit
         }
-        // Without a room an end of a link is never an action of the user.
-        if (before.life is Life.Kept && before.link is Link.Up && link is Link.Released) {
-            assertTrue(actual = link.byUser, message = "the device is given up without a room $where")
+        // Without a room no step gives a release that the user did not do.
+        if (before.life is Life.Kept && link is Link.Released && !link.byUser) {
+            val was: Link = before.link
+            val before: Boolean = (was is Link.Released && !was.byUser) || (was is Link.Suspended && !was.restore && !was.byUser)
+            assertTrue(actual = before, message = "the device is given up without a room $where")
+        }
+        // The source "another app records" changes only at the end of its timer, and the timer runs exactly
+        // while the reports do not agree with the source.
+        val call: Call = after.call
+        if (after.life !is Life.Off) {
+            assertEquals(expected = call.otherShows != call.otherRecords, actual = call.otherSince != null, message = where)
+        }
+        val ended: Boolean = event is AudioEvent.TimerEnded && event.timer.kind == TimerKind.OtherRecording
+        if (before.life !is Life.Off && after.life !is Life.Off && !ended) {
+            assertEquals(expected = before.call.otherRecords, actual = call.otherRecords, message = where)
         }
         // A loss of the focus with no end alone is no call: music does not stop the microphone.
         if (!after.call.phone && !after.call.otherRecords && after.call.focus != Focus.LostForATime) {
@@ -629,10 +704,6 @@ class CallAudioMachineTest {
         val silence: List<Boolean> = step.effects.filterIsInstance<AudioEffect.KeepMode>().map { it.on }
         val kept: Boolean = after.life is Life.Kept
         assertEquals(expected = if (kept != (before.life is Life.Kept)) listOf(kept) else emptyList(), actual = silence, message = where)
-        // The app asks for the focus only when it lost it with no end, and never during a call.
-        if (AudioEffect.AskFocus in step.effects) {
-            assertTrue(actual = after.call.focus == Focus.Lost && !after.call.active, message = where)
-        }
         if (after.life is Life.Kept) {
             assertTrue(actual = running.any { it.kind == TimerKind.Keep }, message = where)
         }
@@ -736,7 +807,7 @@ class CallAudioMachineTest {
         assertEquals(expected = 2.seconds, actual = LINK_OPEN_WAIT)
         assertEquals(expected = 3.seconds, actual = CALL_WINDOW)
         assertEquals(expected = listOf(1.seconds), actual = START_RESTORE_WAITS)
-        assertEquals(expected = 2, actual = VOICE_RECORDINGS_OF_A_CALL)
+        assertEquals(expected = 500.milliseconds, actual = OTHER_RECORDING_WAIT)
         assertEquals(expected = listOf(1.seconds, 3.seconds, 6.seconds), actual = CALL_RESTORE_WAITS)
         assertEquals(expected = 60.seconds, actual = AUDIO_KEEP_MAX)
     }

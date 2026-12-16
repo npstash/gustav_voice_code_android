@@ -71,9 +71,26 @@ private class FakeSystem(private val scope: TestScope) {
     var devices: List<AudioDevice> = listOf(SPEAKER, EARPIECE)
     private var selected: String = SPEAKER.id
 
-    /** The number of the requests for the audio focus, and the starts and the stops of the silence. */
-    var focusAsks: Int = 0
+    /** The starts and the stops of the silence. */
     val silence: MutableList<Boolean> = mutableListOf()
+
+    /** The recordings of other apps for voice communication. Android reports each change at once. */
+    var otherRecordings: Int = 0
+        set(value) {
+            field = value
+            reportRecordings()
+        }
+
+    /** The microphone switch of the user. */
+    var micOn: Boolean = true
+        set(value) {
+            field = value
+            recorder()
+        }
+
+    /** The report of Android of a change of the own recording comes before the report of the recorder. */
+    var androidFirst: Boolean = false
+    private var ownRecording: Boolean = false
 
     /** The numbers of the starts of the device switch, and the number of its stops. */
     val starts: MutableList<Int> = mutableListOf()
@@ -91,13 +108,13 @@ private class FakeSystem(private val scope: TestScope) {
         },
         switchOff = { stops += 1 },
         select = { deviceId -> onSelect(deviceId = deviceId) },
-        askFocus = { focusAsks += 1 },
         keepMode = { on -> silence += on },
         show = { view ->
             lists += view.list
             if (view.gateOpen != gateOpen) {
                 gateOpen = view.gateOpen
                 calls += !gateOpen
+                recorder()
             }
         },
     )
@@ -121,6 +138,8 @@ private class FakeSystem(private val scope: TestScope) {
 
         fun onRecordings(voice: Int) = machine.send(event = AudioEvent.Recordings(audio = audio, voice = voice))
 
+        fun onOwnRecording(active: Boolean) = machine.send(event = AudioEvent.OwnRecording(audio = audio, active = active))
+
         fun use() = machine.send(event = AudioEvent.Use)
 
         fun release() = machine.send(event = AudioEvent.Release)
@@ -142,9 +161,34 @@ private class FakeSystem(private val scope: TestScope) {
     fun start() {
         machine.send(event = AudioEvent.Start)
         route.onModeCall(active = false)
+        route.onOwnRecording(active = ownRecording)
+        reportRecordings()
         route.onRoute(kind = AudioDeviceKind.Speaker)
         route.onDevices(devices = devices, selectedId = selected)
+        recorder()
     }
+
+    /**
+     * The recorder of the SDK, as the log of the S23 shows it: it runs only while the track is not muted. The
+     * session mutes the track while the voice gate is closed or the microphone switch is off. The recorder and
+     * Android report a change some time after it, in one of two orders.
+     */
+    private fun recorder() {
+        val on: Boolean = gateOpen && micOn
+        scope.backgroundScope.launch {
+            delay(duration = 50.milliseconds)
+            if (on == ownRecording) {
+                return@launch
+            }
+            ownRecording = on
+            if (androidFirst) reportRecordings() else route.onOwnRecording(active = on)
+            delay(duration = 100.milliseconds)
+            if (androidFirst) route.onOwnRecording(active = ownRecording) else reportRecordings()
+        }
+    }
+
+    /** The report of Android: the recordings of all apps at this time. */
+    private fun reportRecordings() = route.onRecordings(voice = otherRecordings + if (ownRecording) 1 else 0)
 
     /** The profile of a Bluetooth device connects: the switch selects the device and asks for the voice link. */
     fun connect(device: AudioDevice) {
@@ -739,35 +783,112 @@ class CallRouteTest {
     @Test
     fun aLossOfTheFocusWithNoEndIsACallOnlyWhileAnotherAppRecords() = runTest {
         val system: FakeSystem = withHeadset()
-        system.route.onRecordings(voice = 1)
         // A music player takes the focus: the microphone and the headset stay.
         system.route.onFocus(change = FocusChange.Loss)
         advanceTimeBy(delayTime = 1.minutes)
         assertEquals(expected = emptyList(), actual = system.calls)
         assertEquals(expected = emptyList(), actual = system.newSelections())
-        assertEquals(expected = 0, actual = system.focusAsks)
 
         // Another app starts a call: it takes the focus for a time, then with no end, and it records.
         system.route.onFocus(change = FocusChange.Gain)
         system.route.onFocus(change = FocusChange.LossForATime)
-        system.route.onRecordings(voice = 2)
+        system.otherRecordings = 1
+        advanceTimeBy(delayTime = 1.seconds)
         system.route.onFocus(change = FocusChange.Loss)
         advanceTimeBy(delayTime = 1.minutes)
         assertEquals(expected = listOf(true), actual = system.calls)
-        assertEquals(expected = 0, actual = system.focusAsks)
-        // The other app records no more: the call is over, and the app asks for the focus again.
-        system.route.onRecordings(voice = 1)
-        runCurrent()
+        // The other app records no more: the call is over.
+        system.otherRecordings = 0
+        advanceTimeBy(delayTime = 600.milliseconds)
         assertEquals(expected = listOf(true, false), actual = system.calls)
-        assertEquals(expected = 1, actual = system.focusAsks)
-        system.route.onFocus(change = FocusChange.Gain)
 
-        // A call that runs when the audio starts: the second recording shows it.
+        // A call that runs when the audio starts: its recording shows it.
         system.machine.send(event = AudioEvent.Stop)
         system.calls.clear()
+        system.otherRecordings = 1
         system.start()
-        system.route.onRecordings(voice = 2)
+        advanceTimeBy(delayTime = 1.seconds)
         assertEquals(expected = listOf(true), actual = system.calls)
+    }
+
+    @Test
+    fun aRecordingOfAnotherAppClosesTheGateOneTimeAndTheOwnRecorderIsNoOtherApp() = runTest {
+        for (androidFirst in listOf(false, true)) {
+            val system: FakeSystem = withHeadset()
+            system.androidFirst = androidFirst
+            // The own recorder runs: no call. A phone call stops it and starts it again: no other call.
+            assertEquals(expected = emptyList(), actual = system.calls)
+            system.route.onModeCall(active = true)
+            advanceTimeBy(delayTime = 5.seconds)
+            system.route.onModeCall(active = false)
+            advanceTimeBy(delayTime = 10.seconds)
+            assertEquals(expected = listOf(true, false), actual = system.calls, message = "androidFirst=$androidFirst")
+            system.calls.clear()
+
+            // Another app records. The closed gate stops the own recorder: the gate stays closed.
+            system.otherRecordings = 1
+            advanceTimeBy(delayTime = 400.milliseconds)
+            assertEquals(expected = emptyList(), actual = system.calls)
+            advanceTimeBy(delayTime = 200.milliseconds)
+            assertEquals(expected = listOf(true), actual = system.calls)
+            advanceTimeBy(delayTime = 1.minutes)
+            assertEquals(expected = listOf(true), actual = system.calls, message = "androidFirst=$androidFirst")
+            // The other app stops: the gate opens, and the start of the own recorder closes it no more.
+            system.otherRecordings = 0
+            advanceTimeBy(delayTime = 400.milliseconds)
+            assertEquals(expected = listOf(true), actual = system.calls)
+            advanceTimeBy(delayTime = 200.milliseconds)
+            assertEquals(expected = listOf(true, false), actual = system.calls)
+            advanceTimeBy(delayTime = 1.minutes)
+            assertEquals(expected = listOf(true, false), actual = system.calls, message = "androidFirst=$androidFirst")
+            assertEquals(expected = HEADSET.id, actual = system.list.selectedId)
+        }
+
+        // The microphone switch is off: the one recording is of another app.
+        val muted: FakeSystem = withHeadset()
+        muted.micOn = false
+        advanceTimeBy(delayTime = 5.seconds)
+        assertEquals(expected = emptyList(), actual = muted.calls)
+        muted.otherRecordings = 1
+        advanceTimeBy(delayTime = 1.seconds)
+        assertEquals(expected = listOf(true), actual = muted.calls)
+    }
+
+    @Test
+    fun withoutARoomNoCallAndNoTryGivesTheHeadsetUp() = runTest {
+        // The link closes without a room, and a call starts and ends without a room.
+        val system: FakeSystem = withHeadset()
+        system.machine.send(event = AudioEvent.RoomLeft)
+        system.headset = FakeSystem.Headset.Away
+        system.closeLink()
+        system.route.onModeCall(active = true)
+        advanceTimeBy(delayTime = 5.seconds)
+        system.route.onModeCall(active = false)
+        advanceTimeBy(delayTime = 40.seconds)
+        assertEquals(expected = emptyList(), actual = system.newSelections())
+        assertNull(actual = system.list.waitingId)
+        system.headset = FakeSystem.Headset.Here
+        val joined: Double = system.now
+        system.machine.send(event = AudioEvent.Start)
+        advanceTimeBy(delayTime = 2.seconds)
+        assertEquals(expected = listOf(joined to SPEAKER.id, joined + 1.0 to HEADSET.id), actual = system.selections)
+        assertInUse(system = system)
+
+        // The tries after a call run out without a room: the next room asks again.
+        system.route.onModeCall(active = true)
+        system.headset = FakeSystem.Headset.Away
+        system.closeLink()
+        advanceTimeBy(delayTime = 5.seconds)
+        system.route.onModeCall(active = false)
+        system.machine.send(event = AudioEvent.RoomLeft)
+        advanceTimeBy(delayTime = 30.seconds)
+        assertNull(actual = system.list.waitingId)
+        assertEquals(expected = HEADSET.id, actual = system.list.releaseId)
+        system.newSelections()
+        system.headset = FakeSystem.Headset.Here
+        system.machine.send(event = AudioEvent.Start)
+        advanceTimeBy(delayTime = 2.seconds)
+        assertInUse(system = system)
     }
 
     @Test

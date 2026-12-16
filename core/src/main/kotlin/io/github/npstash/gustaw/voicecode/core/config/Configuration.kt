@@ -138,8 +138,8 @@ class Configuration(private val store: ConfigStore) {
     private fun writeLocal(change: (MutableMap<String, JsonElement>) -> Unit): SetResult {
         val defaults: Map<ConfigKey, JsonPrimitive> = readDefaults()
         val local: LocalFile = readLocal()
-        if (!local.readable) {
-            // A write would replace a file whose values the app does not know.
+        if (local.problem != null) {
+            // A write would replace a file whose values the app does not know, e.g. the password.
             return SetResult.NotWritten(reason = "${local.problem}. The value is not written")
         }
         val values: MutableMap<String, JsonElement> = local.values.toMutableMap()
@@ -176,11 +176,8 @@ class Configuration(private val store: ConfigStore) {
     private fun readLocal(): LocalFile {
         val text: String = when (val read: LocalText = store.readLocal()) {
             is LocalText.Absent -> return LocalFile(values = emptyMap(), problem = null)
-            is LocalText.NotReadable -> return LocalFile(
-                values = emptyMap(),
-                problem = "The local file cannot be read: ${read.reason}",
-                readable = false,
-            )
+            is LocalText.NotReadable ->
+                return LocalFile(values = emptyMap(), problem = "The local file cannot be read: ${read.reason}")
             is LocalText.Present -> read.text
         }
         val file: JsonObject = parseObject(text = text)
@@ -208,7 +205,8 @@ class Configuration(private val store: ConfigStore) {
     private fun number(values: Map<ConfigKey, JsonPrimitive>, key: ConfigKey): Double =
         values.getValue(key).doubleOrNull ?: throw IllegalStateException("${key.wireName} is not a number")
 
-    private class LocalFile(val values: Map<String, JsonElement>, val problem: String?, val readable: Boolean = true)
+    /** The values of the local file. With a problem, the app does not know the values of the file. */
+    private class LocalFile(val values: Map<String, JsonElement>, val problem: String?)
 
     private sealed interface Checked {
         data class Valid(val value: JsonPrimitive) : Checked

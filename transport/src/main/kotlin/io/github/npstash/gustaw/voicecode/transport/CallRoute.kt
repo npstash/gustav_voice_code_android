@@ -18,7 +18,6 @@ internal class CallRoute(
     private val switchOn: (audio: Int) -> Unit,
     private val switchOff: () -> Unit,
     private val select: (deviceId: String) -> Unit,
-    private val askFocus: () -> Unit,
     private val keepMode: (on: Boolean) -> Unit,
     private val show: (AudioView) -> Unit,
 ) {
@@ -50,7 +49,6 @@ internal class CallRoute(
             is AudioEffect.SwitchOn -> switchOn(effect.audio)
             is AudioEffect.SwitchOff -> switchOff()
             is AudioEffect.Select -> select(effect.deviceId)
-            is AudioEffect.AskFocus -> askFocus()
             is AudioEffect.KeepMode -> keepMode(effect.on)
             is AudioEffect.Show -> show(effect.view)
             is AudioEffect.Log -> if (effect.warning) log.warning(message = effect.message) else log.info(message = effect.message)

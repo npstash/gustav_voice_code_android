@@ -287,6 +287,7 @@ Module `app` (the Android application module):
   - Seen on the S23 on 2026-12-16: the only engine is the one of Samsung (`com.samsung.SMT`). It refuses the bind of an app that is not from Samsung, and the start gives the status -1.
   - With no usable engine the session sends Hello with the speech side `service`. The message of the state `Connected` and the view Settings say: "This phone has no speech engine that the app can use. The service speaks. Install an engine, e.g. Speech Services by Google, and connect again." The setting stays.
   - The speech player counts the speech items in sequence that the engine does not speak. At SPEECH_FAILURES_MAX (3) it plays no more item and gives no more report, and tells the session. The session stops the player and sends Hello again in the same room with the speech side `service`: a new load starts (section 6.1). The service speaks until the next Connect of the user, also after a rejoin, with no new check.
+  - The session keeps the result "no usable engine" until the next Connect of the user: a rejoin starts no new check and sends Hello with `service`. If the connect is cancelled during the start of an engine, the speech engine of `transport` shuts the engine object down.
   - The service makes an output that waits for its playback reports again for the new side (DESIGN of gustaw_voice_code, function "Connection"). Limit: the speech items that the app reported as `failed` before the new Hello, a maximum of SPEECH_FAILURES_MAX (3) in sequence, are ended for the service; it does not speak them again.
   - The session gives the result of the last check to the logic of Settings: not checked, the name of the engine, or none.
 - The speech player plays one speech item at a time. It reports `started` before the first part and `ended` after the last part of each item (REQ-014).
@@ -324,9 +325,9 @@ The call audio machine holds the logic (REQ-010). Flow 7.7 gives its states, its
 | Call | no call, call | A call of the system has the audio. The call has three sources: a phone call has the audio mode (the modes ringtone, in call and call screening); another app took the audio focus for a time; another app records for voice communication. It is active while one of them is. |
 | Voice link | `None`, `Opening`, `Up`, `Retrying`, `Parked`, `Released`, `Suspended` | The link of the wanted Bluetooth device. `None`: the wanted device is no Bluetooth device. `Opening`: the app asked for the link. `Up`: the real route shows a Bluetooth device. `Retrying`: the link did not open or ended, and a new try follows. `Parked`: the link ended while the app has no room, and the app asks again at the next room. `Released`: the app leaves the device alone until the user asks. `Suspended`: a call has the audio. |
 
-- The facts: the devices of the device switch, its selected device, the selections that it did not answer yet, the choice of the user, the kind of the device of the real route, and the settle time. The call machine holds the facts of its sources: the audio mode, the audio focus (held, lost for a time, lost with no end) and the number of the recordings for voice communication.
+- The facts: the devices of the device switch, its selected device, the selections that it did not answer yet, the choice of the user, the kind of the device of the real route, and the settle time. The call machine holds the facts of its sources: the audio mode, the audio focus (held, lost for a time, lost with no end), the number of the recordings for voice communication of all apps, and if the recorder of the app runs.
 - The cut: one machine with each combination of the three would have 42 states, and most of its rows would be copies. The three machines have few relations, and each relation is one row of the table (the first picture of flow 7.7). The life switches the two others off (`Off` handles no event of the system or of the user); without a room (`Kept`) it parks a link that ends, and the next room starts the tries. The call moves the link to `Suspended` and back. The link reads the facts.
-- The audio devices give each report of Android to the machine as it is: the audio mode, the change of the focus, the state of the voice link, the number of the recordings. The machine decides what a report means.
+- The audio devices give each report of Android to the machine as it is: the audio mode, the change of the focus, the state of the voice link, the number of the recordings. They give the start and the stop of the recorder of the SDK in the same way. The machine decides what a report means.
 - The wanted device is the choice of the user, else the first device of the automatic order. A change of the devices or of the choice gives a new wanted device: the link follows it (rows L1 to L4).
 - The outputs are made from the state in one place, after each transition: the device that the device switch must have, the timers that run, and the view (the list of the devices with the device in use, the device that waits and the device that the user can release; the voice gate). The effect is the difference to the state before. No transition sends a selection, starts a timer or changes the view itself.
 - Each timer has a kind and a number. A state names its timers by their numbers: the end of a timer that the state does not have is ignored (row X3). Each kind has a maximum of one timer.
@@ -338,7 +339,7 @@ The call audio machine holds the logic (REQ-010). Flow 7.7 gives its states, its
   - At the start of the audio, and for a device that shows up in the settle time: the first ask, and one new ask after START_RESTORE_WAITS (1 s). A device that is at another host is `Released` after about 5 s.
   - After a call, and after a time without a room: three new asks, after CALL_RESTORE_WAITS (1 s, 3 s, 6 s).
   - An ask of the user, and a device that shows up later than the settle time: one ask, and no new one.
-- Without a room (`Kept`), Android can close the voice link: seen on the S23 on 2026-12-16, about 10 s after the end of the room (section 5.1.6). This end is never an action of the user: the link is `Parked` (row L24), the app sends no selection, and the next room starts the tries of a call (row L60).
+- Without a room (`Kept`), Android can close the voice link: seen on the S23 on 2026-12-16 with the version 0.1.5, about 10 s after the end of the room (section 5.1.6). Without a room no step gives a release that the user did not do. An end of the link gives `Parked` (row L24). An ask with no try left that does not open the link gives `Parked` (row L16). A call that ends with no Bluetooth route gives `Parked`, and starts no tries (row L55). In `Parked` the app sends no selection, and the next room starts the tries of a call (row L60).
 - `Released` has three causes: the link ended outside the settle time while the device stays connected and the app has a room (the user moved the device); the link did not open and no try is left; the user selected "Release". The call of the app then uses the next device of the automatic order that is not a Bluetooth device, and the list of the port gives the Bluetooth device as waiting. The app makes no try by itself.
 - The app uses a released device again in these cases. The user selects the action "Use" (`useWaiting` of the port), which does not change the choice. The user selects the device or the automatic order in the view Devices. The device connects again: the device switch removes it and adds it, thus it is a new wanted device. The real route shows a Bluetooth device, if the user did not release the device: a route of the system does not take a device that the user released.
 - The action "Release" (`releaseBluetooth` of the port) selects the next device at once: Android closes the voice link, and the headset can go to another host. It is no change of the choice. The port offers it while the link is up, while the app asks for the link, while it waits for a new try, and while the link is parked.
@@ -346,15 +347,18 @@ The call audio machine holds the logic (REQ-010). Flow 7.7 gives its states, its
 - The rule of the microphone, with privacy first: the voice gate is closed while one source of a call is active.
   - A loss of the focus for a time (`AUDIOFOCUS_LOSS_TRANSIENT`) is a call until the focus is back. A loss in which the app can play with less volume is no call.
   - A loss with no end (`AUDIOFOCUS_LOSS`) is no call by itself: a music player takes the focus in this way, and music alone does not stop the microphone. It ends the source "focus for a time": no event can end it later.
-  - Another app that records for voice communication is a call, with and without the focus. Android gives the recordings of all apps with their audio source, and not their owner. The app has a maximum of one recording, thus VOICE_RECORDINGS_OF_A_CALL (2) recordings with the source for voice communication show another app. This source covers a call that started before the audio of the app, a call after a loss with no end, and a loss with no end after a loss for a time: the gate stays closed while the other app records.
-  - After a loss with no end the app is not in the focus order, and Android tells it no later change of the focus. The app asks for the focus again at the next room (row A3) and at the end of the next call (row C3), not during a call. This request has its own listener; it ends with the audio.
+  - Another app that records for voice communication is a call, with and without the focus, and with the microphone of the app on or off. Android gives the recordings of all apps with their audio source, and not their owner. Thus the machine takes the recording of the app out of the number: the reports show another app if the number is higher than the number of the running recorders of the app (0 or 1). This source covers a call that started before the audio of the app, a call after a loss with no end, and a loss with no end after a loss for a time: the gate stays closed while the other app records.
+  - The fact "the recorder of the app runs" comes from the state callback of the recorder of the SDK (`AudioRecordStateCallback` of the audio module). The room link sets it through the option of the SDK for the audio module; the SDK itself only writes a log line there. It is the sure fact: the recorder calls it at each start and each stop, also when the SDK stops the recorder at a mute. The other way, the audio session of the recorder in the recordings of Android, is not possible: the SDK gives no access to its recorder or to its session.
+  - Seen on the S23 with the version 0.1.6: the SDK stops its recorder when the track is muted (`ADM StopRecording`). A closed gate mutes the track. With a rule that counts two recordings, the gate then opened and closed again and again. The count without the own recorder does not change at a mute.
+  - The report of Android and the report of the recorder come at different times, in each order. Thus the source follows the reports only after they stayed the same for OTHER_RECORDING_WAIT (500 ms): the timer OtherRecording (rows C6 and C7). This applies to the start and to the end of the source. A start or a stop of the recorder of the app is never a recording of another app.
+  - After a loss with no end the app is not in the focus order, and Android tells it no later change of the focus. The app makes no request for the focus itself. Only the device switch asks for the focus, at each start of the audio from `Off`: at a Connect, and at the first room after AUDIO_KEEP_MAX. A rejoin with the kept audio and the end of a call take no focus: they do not stop the music of the user. Until the next start of the audio, the app sees a call of another app by its recording or by the phone mode.
   - Section 11 gives the limits of this rule.
 - A device that is gone at the end of the call is not the wanted device: the automatic order applies. The route of the call during the call (phone, headset, car) does not change this logic.
 - A car kit is a Bluetooth device with the hands-free profile: the same logic applies.
 
 The connection to Android (the audio devices, on the main thread):
 
-- The device switch gives its devices and its selected device. The listener of the communication device gives the real route. The broadcast of the SCO audio state gives the state of a voice link. The listener of the audio mode gives the mode. The listener of the audio focus of the device switch, and of the request of the app, gives each change of the focus. The recording callback of the audio manager gives the number of the recordings with the source for voice communication; the audio devices also read this number at each start of the audio for a room.
+- The device switch gives its devices and its selected device. The listener of the communication device gives the real route. The broadcast of the SCO audio state gives the state of a voice link. The listener of the audio mode gives the mode. The listener of the audio focus of the device switch gives each change of the focus. The recording callback of the audio manager gives the number of the recordings with the source for voice communication, of all apps. The state callback of the recorder of the SDK gives the start and the stop of the recorder of the app. At each start of the audio from `Off`, the audio devices give the audio mode, the state of the recorder and the number of the recordings of that time.
 - The audio devices map each value of Android to a value of the machine with no Android type, and decide nothing. They drop only the first broadcast of the SCO audio state, which is from before the registration.
 - The route that the system has at the start of the audio is from before the start. The app does not read it: only a later event shows a voice link.
 - The app changes the route only through the device switch, which sets the communication device of Android. The app sets no communication device itself.
@@ -365,15 +369,15 @@ The connection to Android (the audio devices, on the main thread):
 
 - The audio of the call is: the audio mode for calls with the audio focus, the device selection with the voice link of a Bluetooth device (section 5.1.5), and the recording.
 - The SDK starts its audio handler when a room starts to connect, and stops it when the room ends. The app gives the SDK a handler that does nothing. The audio devices of `transport` own the device switch of the SDK (`AudioSwitchHandler`). The life machine of the call audio machine says when it is on (flow 7.7, rows A1 to A6).
-- The SDK starts the recording when a microphone track is published. Thus the room link makes and publishes the track `microphone` only when the session starts the audio. A room without this track is valid for the service: it answers Hello and sends the start items; the first item `state` has `muted` false, and the mute of the track comes with the track.
+- The SDK starts the recording when a microphone track is published and not muted, and stops it when the track is muted (seen on the S23 with the version 0.1.6: `ADM StopRecording` at a mute). Thus the room link makes and publishes the track `microphone` only when the session starts the audio, and the recording and the microphone sign of Android are on only while the microphone switch is on, the voice gate is open and the app is connected. A room without this track is valid for the service: it answers Hello and sends the start items; the first item `state` has `muted` false, and the mute of the track comes with the track.
 - The session starts the audio after the answer `Welcome` of each join, before the state `Connected`. A try that fails before it (login, join or Hello) changes no audio mode, opens no voice link, starts no recording and shows no microphone sign of Android (REQ-001). If the microphone is not published, the audio is as before the start: off, or kept. The app leaves the room and tries again.
 - The playback of the SDK is muted while the audio is off: the track `speech` of the service does not play before the audio is on. It is also muted while the voice gate is closed (section 5.1.5).
 - Android takes the audio mode for calls from an app that plays and records nothing for voice communication for about 6 s. The SDK has a workaround (`CommunicationWorkaround` of the SDK 2.32.0): a silent `AudioTrack` with the usage for voice communication. This track belongs to a room: it plays from the start of the connect of the room until the room is disconnected, and only while the playback of the SDK is stopped. The app does not change this. Not verified: that it has no effect that the user sees during a try that fails.
 - Between two rooms nothing of the SDK plays: `leave` disconnects and releases the room, and the next room starts its track only at its connect, after the wait and the login of the session. Seen on the S23 on 2026-12-16: the room ended at 01:08:43, Android set the mode to normal at 01:08:53 ("clear voip mode owner"), and the voice link of the headphones closed.
-- Thus the audio devices play their own silence while the life is `Kept`: a looped `AudioTrack` of 100 ms with the usage for voice communication, the content type speech and the static mode, as the track of the SDK. It starts when the room ends and stops when the next room starts the audio, or when the life goes to `Off` (the output "Silence" of flow 7.7). It records nothing: Android shows no microphone sign.
+- Thus the audio devices play their own silence while the life is `Kept`: a looped `AudioTrack` of 100 ms with the usage for voice communication, the content type speech and the static mode, as the track of the SDK. It starts when the room ends and stops when the next room starts the audio, or when the life goes to `Off` (the output "Silence" of flow 7.7). It records nothing: Android shows no microphone sign. Seen on the S23 with the version 0.1.6: with this silence the mode stayed "in communication" for the whole AUDIO_KEEP_MAX (60 s) without a room.
 - A connection that ends with a rejoin leaves the room: the life goes to `Kept`, and the mode, the device and the voice link stay (REQ-004, flow 7.10). The track belongs to the room: the recording and the microphone sign of Android end with the room, and no audio goes out. The track of the next room starts them again after its `Welcome`. A voice link that Android closes in this time is parked, and the next room asks for it again (section 5.1.5).
 - If no room starts the audio in AUDIO_KEEP_MAX (60 s) after the app left the room, the life goes to `Off`: the mode, the device selection and the voice link end. The session has no timer for it: its state stays `Reconnecting` and its tries go on. The next `Welcome` starts the audio as at a connect. The choice of the user in the view Devices is lost then.
-- A full reconnect of the SDK keeps the room: the audio and the recording stay, and the track is off (section 5.1.4). SDK_RECONNECT_MAX (90 s) limits it; AUDIO_KEEP_MAX counts from the end of the room.
+- A full reconnect of the SDK keeps the room: the audio mode, the device and the voice link stay. The track is off (section 5.1.4), and the session mutes it until the next `Welcome`: the recorder of the SDK is stopped in this time. SDK_RECONNECT_MAX (90 s) limits it; AUDIO_KEEP_MAX counts from the end of the room.
 - Disconnect, `Replaced` and `Failed` stop the audio at once.
 - The foreground service starts at Connect, before the audio: Android allows the start of a service of the type `microphone` only while the app is visible. The wake lock is held from then until the service ends, also during the timed tries. It is released while the app makes no timed try (flow 7.3).
 - A call of the system during a rejoin: the call machine lives with the audio, not with a room. It sees the call, and the voice gate is closed when the next room connects.
@@ -789,9 +793,9 @@ flowchart LR
     LINK["Voice link"]
     SETTLE["Settle time"]
     LIFE -->|"Off: no call (A4, A5)"| CALL
-    LIFE -->|"Off: None (A4, A5). Kept: an end parks the link (L24). Start: the tries (L60)"| LINK
+    LIFE -->|"Off: None (A4, A5). Kept: Parked in place of Released (L16, L24, L55). Start: the tries (L60)"| LINK
     LIFE -->|"Start from Off: starts (A1). Off: ends (A4, A5)"| SETTLE
-    CALL -->|"start: Suspended (L15, L23, L34, L42, L63). End: back (L50, L51, L52)"| LINK
+    CALL -->|"start: Suspended (L15, L23, L34, L42, L63). End: back (L50, L51, L52, L55)"| LINK
     LINK -->|"the app leaves an open link, the user asks, or L50: starts"| SETTLE
     SETTLE -->|"an end of a link is no action of the user (L3, L11, L20)"| LINK
 ```
@@ -803,7 +807,7 @@ stateDiagram-v2
     [*] --> Off
     Off --> On: Start / switch on, settle time (A1)
     On --> Kept: RoomLeft / timer Keep, silence on (A2)
-    Kept --> On: Start / silence off, ask for a lost focus (A3)
+    Kept --> On: Start / silence off (A3)
     Kept --> Off: timer Keep ended / switch off, silence off (A4)
     On --> Off: Stop / switch off (A5)
     Kept --> Off: Stop / switch off, silence off (A5)
@@ -816,8 +820,18 @@ stateDiagram-v2
     [*] --> NoCall
     NoCall --> Call: a source starts / gate closed (C1)
     Call --> Call: a source starts or ends, and one is active (C2)
-    Call --> NoCall: the last source ends / gate open, ask for a lost focus (C3)
+    Call --> NoCall: the last source ends / gate open (C3)
     NoCall --> NoCall: a report that starts no source / only the fact (C5)
+```
+
+The source "another app records" of the call. `Agrees`: the reports of the recordings agree with the source. `Differs`: they do not, and the timer OtherRecording runs:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Agrees
+    Agrees --> Differs: Recordings or OwnRecording, the reports differ from the source / timer OtherRecording (C6)
+    Differs --> Agrees: Recordings or OwnRecording, the reports agree again / the timer is cancelled (C7)
+    Differs --> Agrees: timer OtherRecording ended / the source takes the reports (C1, C2, C3 or C5)
 ```
 
 The settle time:
@@ -840,6 +854,7 @@ stateDiagram-v2
     Opening --> Retrying: did not open, a try is left (L13)
     Opening --> Released: did not open, no try left (L12)
     Opening --> Released: Release (L14)
+    Opening --> Parked: did not open, no try left, no room (L16)
     Opening --> Suspended: a call starts (L15)
     Up --> Retrying: the link ends in the settle time (L20)
     Up --> Released: the link ends (L21)
@@ -860,6 +875,7 @@ stateDiagram-v2
     Suspended --> Released: the call ends, no restore (L52)
     Suspended --> Suspended: Use or Choose / restore (L53)
     Suspended --> Suspended: Release / no restore (L54)
+    Suspended --> Parked: the call ends, restore, no room, no Bluetooth route (L55)
     Parked --> Retrying: Start (L60)
     Parked --> Up: Route Bluetooth (L61)
     Parked --> Released: Release (L62)
@@ -905,6 +921,7 @@ Events:
 | `Mode` | Android | The audio mode of the system: normal, ringtone, in call, in communication, call screening, or another value |
 | `FocusChanged` | Android | The change of the audio focus of the app: gain, loss with no end, loss for a time, loss with less volume, or another value |
 | `Recordings` | Android | The number of the recordings with the source for voice communication, of all apps |
+| `OwnRecording` | recorder of the SDK | The recorder of the app started or stopped |
 | `Use`, `Release`, `Choose` | user | The actions "Use" and "Release"; a selection of a device or of the automatic order in the view Devices |
 | `TimerEnded` | executor | The end of a timer, with its kind and its number |
 
@@ -917,7 +934,7 @@ The meaning of the reports of Android. The machine decides it, not the audio dev
 | `FocusChanged` gain | The focus is held. The source "focus for a time" ends. |
 | `FocusChanged` loss with no end | The focus is lost. The source "focus for a time" ends: this loss is no call. |
 | `FocusChanged` loss with less volume, another value | Nothing (row X5). |
-| `Recordings` | The source "another app records" is active with VOICE_RECORDINGS_OF_A_CALL (2) recordings or more. |
+| `Recordings`, `OwnRecording` | The reports show another app if the number of the recordings is higher than the number of the running recorders of the app (0 or 1). The source "another app records" takes this value after it stayed for OTHER_RECORDING_WAIT (500 ms). |
 | `LinkState` closed or error | "Link closed": a voice link ended, or it did not open. A Bluetooth route is not known any more (row F4). |
 | `LinkState` open, opening, another value | Nothing (row X5). The event `Route` shows an open link. |
 
@@ -930,22 +947,25 @@ Timers:
 | Retry | the link is `Retrying` | the next value of the waits of the link: START_RESTORE_WAITS (1 s) or CALL_RESTORE_WAITS (1 s, 3 s, 6 s) | L30 |
 | Settle | the settle time | CALL_WINDOW (3 s) | W1 |
 | Recent | the link is `Released` after an end without a call | CALL_WINDOW (3 s) | L43 |
+| OtherRecording | the reports of the recordings do not agree with the source "another app records" | OTHER_RECORDING_WAIT (500 ms) | C1, C2, C3 or C5 |
 
-Transition table. "Link ends" is "link closed", or `Route` with a device that is no Bluetooth device. "A source" is one of the three sources of a call. A row of the call also gives the row of the link state: e.g. C1 with L23. The tries of a link are: none (one ask), the tries of a start (one new ask), or the tries of a call (three new asks).
+Transition table. "Link ends" is "link closed", or `Route` with a device that is no Bluetooth device. "A source" is one of the three sources of a call. With `TimerEnded` OtherRecording, the source "another app records" takes the value of the reports, and the row is the one of this change. A row of the call also gives the row of the link state: e.g. C1 with L23. The tries of a link are: none (one ask), the tries of a start (one new ask), or the tries of a call (three new asks).
 
 | Row | Machine | State | Event | Guard | Next state | Action |
 | --- | --- | --- | --- | --- | --- | --- |
 | A1 | life | `Off` | `Start` | — | `On` | Switch the device switch and the listeners on, with a new number of the audio. The facts start empty. The settle time starts, with the tries of a start. |
 | A2 | life | `On` | `RoomLeft` | — | `Kept` | The timer Keep starts. The silence starts. The link and the call stay. |
-| A3 | life | `Kept` | `Start` | — | `On` | The timer Keep is cancelled. The silence stops. A parked link: L60. If the focus is lost and no call is active: ask for the focus. |
+| A3 | life | `Kept` | `Start` | — | `On` | The timer Keep is cancelled. The silence stops. A parked link: L60. |
 | A4 | life | `Kept` | `TimerEnded` Keep | the number is the one of the state | `Off` | Switch off. The silence stops. Each machine and each fact starts again. A WARNING. |
 | A5 | life | `On`, `Kept` | `Stop` | — | `Off` | As A4, with no WARNING. |
 | A6 | life | `On`; `Off`, `Kept`; `Off` | `Start`; `RoomLeft`; `Stop` | — | same | Ignored. |
-| C1 | call | no call | `Mode`, `FocusChanged`, `Recordings` | a source starts | call | The gate is closed. An INFO with the source. The link goes to `Suspended` (L15, L23, L34, L42, L63). |
-| C2 | call | call | `Mode`, `FocusChanged`, `Recordings` | a fact changes, and a source is active after it | call | Only the facts change. |
-| C3 | call | call | `Mode`, `FocusChanged`, `Recordings` | no source is active after it | no call | The gate is open. The link leaves `Suspended` (L50, L51, L52). If the focus is lost: ask for the focus. |
-| C4 | call | each | `Mode`, `FocusChanged`, `Recordings` | no fact changes | same | Ignored. |
-| C5 | call | no call | `Mode`, `FocusChanged`, `Recordings` | a fact changes, and no source starts | no call | Only the facts change, e.g. the focus is lost with no end. |
+| C1 | call | no call | `Mode`, `FocusChanged`, `Recordings`, `OwnRecording`, `TimerEnded` OtherRecording | a source starts | call | The gate is closed. An INFO with the source. The link goes to `Suspended` (L15, L23, L34, L42, L63). |
+| C2 | call | call | `Mode`, `FocusChanged`, `Recordings`, `OwnRecording`, `TimerEnded` OtherRecording | a fact changes, and a source is active after it | call | Only the facts change. |
+| C3 | call | call | `Mode`, `FocusChanged`, `Recordings`, `OwnRecording`, `TimerEnded` OtherRecording | no source is active after it | no call | The gate is open. The link leaves `Suspended` (L50, L51, L52, L55). |
+| C4 | call | each | `Mode`, `FocusChanged`, `Recordings`, `OwnRecording` | no fact changes | same | Ignored. |
+| C5 | call | no call | `Mode`, `FocusChanged`, `Recordings`, `OwnRecording`, `TimerEnded` OtherRecording | a fact changes, and no source starts | no call | Only the facts change, e.g. the focus is lost with no end. |
+| C6 | call | each | `Recordings`, `OwnRecording` | the reports do not agree with the source "another app records" any more, and no timer OtherRecording runs | same | The fact changes. The timer OtherRecording starts. The source does not change. |
+| C7 | call | each | `Recordings`, `OwnRecording` | the reports agree with the source again, and the timer OtherRecording runs | same | The fact changes. The timer is cancelled. |
 | F1 | facts | not `Off` | `Devices` | — | — | The devices and the selected device. The selections that the switch answered are removed; a new list of devices removes each one. A choice whose device is gone is removed. Then L1 to L4. |
 | F2 | facts | not `Off` | `Route` | — | — | The kind of the device of the route. Then the row of the link state. |
 | F3 | facts | not `Off` | `Choose` | the device is in the list, or it is the automatic order | — | The choice. Then L1 to L4; if the link stays, as `Use`. |
@@ -957,10 +977,11 @@ Transition table. "Link ends" is "link closed", or `Route` with a device that is
 | L4 | link | `None`, `Suspended` | `Devices`, `Choose` | a new wanted Bluetooth device; call | `Suspended`, restore | — |
 | L10 | link | `Opening` | `Route` Bluetooth | — | `Up` | An INFO. |
 | L11 | link | `Opening` | link closed | settle time | same | Ignored: the end can be of an earlier link or of an earlier ask. The timer LinkOpen tells if this link opens. |
-| L12 | link | `Opening` | link closed outside the settle time; `TimerEnded` LinkOpen | no try is left | `Released` | A WARNING. |
+| L12 | link | `Opening` | link closed outside the settle time; `TimerEnded` LinkOpen | no try is left; a room | `Released` | A WARNING. |
 | L13 | link | `Opening` | as L12 | a try is left | `Retrying` | The timer Retry starts. A WARNING. |
 | L14 | link | `Opening` | `Release` | — | `Released` by the user | The settle time starts. |
 | L15 | link | `Opening` | C1 | — | `Suspended`, restore | — |
+| L16 | link | `Opening` | as L12 | no try is left; no room: the life is `Kept` | `Parked` | No selection. A WARNING. |
 | L20 | link | `Up` | link ends | a room; settle time | `Retrying`, no try until now | The tries of the settle time: of a start, or of a call after L50. The timer Retry starts. A WARNING. |
 | L21 | link | `Up` | link ends | a room; no settle time | `Released` | The timer Recent starts. A WARNING. |
 | L22 | link | `Up` | `Release` | — | `Released` by the user | The settle time starts. An INFO. |
@@ -976,10 +997,11 @@ Transition table. "Link ends" is "link closed", or `Route` with a device that is
 | L42 | link | `Released` | C1 | — | `Suspended` | Restore only while the timer Recent runs. |
 | L43 | link | `Released` | `TimerEnded` Recent | the number is the one of the state | `Released` | A call that starts later is not the cause. |
 | L50 | link | `Suspended` | C3 | restore; the route shows Bluetooth | `Up` | The settle time starts, with the tries of a call. |
-| L51 | link | `Suspended` | C3 | restore; not L50 | `Retrying`, no try until now | The tries of a call. The timer Retry starts. A WARNING. |
+| L51 | link | `Suspended` | C3 | restore; not L50; a room | `Retrying`, no try until now | The tries of a call. The timer Retry starts. A WARNING. |
 | L52 | link | `Suspended` | C3 | no restore | `Released` | Released by the user, if it was before the call or the user released it in the call. |
 | L53 | link | `Suspended` | `Use`; `Choose` with the same wanted device | no restore | `Suspended`, restore | — |
 | L54 | link | `Suspended` | `Release` | restore, or not released by the user | `Suspended`, no restore, by the user | — |
+| L55 | link | `Suspended` | C3 | restore; not L50; no room: the life is `Kept` | `Parked` | No selection and no try. |
 | L60 | link | `Parked` | A3 | — | `Retrying`, no try until now | The tries of a call. The timer Retry starts. A WARNING. |
 | L61 | link | `Parked` | `Route` Bluetooth | — | `Up` | — |
 | L62 | link | `Parked` | `Release` | — | `Released` by the user | — |
@@ -1002,7 +1024,7 @@ Events that a state ignores on purpose:
 | X4 | each | `Choose` of a device that is not in the list | The device is gone. |
 | X5 | each | `LinkState` open, opening or another value; `FocusChanged` loss with less volume or another value | The report tells nothing to the machine. |
 
-Outputs. Each one is made from the new state after each transition; the effect is the difference to the state before. The request for the focus (rows A3 and C3) is the one effect that a row gives itself: it is an action at one moment, not a state.
+Outputs. Each one is made from the new state after each transition; the effect is the difference to the state before.
 
 | Output | Rule |
 | --- | --- |
@@ -1116,7 +1138,8 @@ sequenceDiagram
 - The tries of a call: the app asks 1 s after the end of the call. An ask that does not open the link in LINK_OPEN_WAIT (2 s) gives the second ask after 3 s, and the third ask after 6 s (L13, L30). After the third ask that does not open the link, the link is `Released` (L12).
 - If the only report in the call is the closed link, the route of the facts is not a Bluetooth route any more (F4): the end of the call gives the tries (L51), not `Up`.
 - After L50, a link that ends at most CALL_WINDOW (3 s) after the end of the call gets the tries of a call (L20). After L51, no settle time runs: a link that opened and ends again is `Released` (L21), e.g. the user moved the headphones to another host.
-- A call of another app: the event is `FocusChanged` loss for a time, or `Recordings` with two recordings, in place of `Mode`. The rows are the same.
+- A call of another app: the event is `FocusChanged` loss for a time, or the end of the timer OtherRecording after a report of a recording of another app (C6), in place of `Mode`. The rows are the same. The closed gate mutes the track and the SDK stops its recorder: the reports `OwnRecording` and `Recordings` of this stop change no source (C2, or C6 and C7).
+- A call that ends while the life is `Kept`, with no Bluetooth route: the link is `Parked` (L55), not `Retrying`.
 - The speech side `app`: the session sends the hold, then stops the speech player (section 5.1.3). The service sends the kept outputs as new speech items after the hold.
 - A `Welcome` during the call: the session sends the hold again (section 6.1).
 
@@ -1175,7 +1198,8 @@ sequenceDiagram
 - If the system shows a Bluetooth route before the end of the old link, the link is `Up`, and the end in the settle time gives a try (L20), not `Released`. This is the order that the log of the S23 with the version 0.1.3 shows.
 - A link that does not open at the start gets one new ask after START_RESTORE_WAITS (1 s) (L13, L30). If this ask does not open the link in LINK_OPEN_WAIT (2 s), the link is `Released` (L12): about 5 s after the start.
 - Android closes the voice link while the life is `Kept`: the link is `Parked` (L24), and the app sends no selection. The `Start` of the next room gives `Retrying` with the tries of a call (A3, L60). If the system shows a Bluetooth route before that, the link is `Up` (L61).
-- The focus was lost with no end before the rejoin: the `Start` of the next room asks for it again (A3).
+- An ask that does not open the link while the life is `Kept`, with no try left, gives `Parked` (L16), not `Released`.
+- The focus was lost with no end before the rejoin: the `Start` of the next room does not ask for it (A3). The music of the user goes on.
 - A microphone that is not published leaves the audio as it was: `Off` after a start from `Off`, `Kept` with its running timer else.
 
 ## 8. Data model
@@ -1204,8 +1228,8 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
 
 - The local file can exist and not be readable: no permission (e.g. a file that another user of the system put there), an input error, a text that is not UTF-8, or a folder with the name of the file. The config files then give the reason, with the path and the error of the system and nothing of the content. The configuration uses the default values and gives the problem "The local file cannot be read: " with the reason. The app starts; a Connect shows the missing values (REQ-026).
-- While the app cannot read the local file, it does not write it: a write would replace values that the app does not know. A write goes to a temporary file, which then replaces the local file in one step. If it fails, the temporary file is removed and the local file stays. The view Settings shows the reason at the value.
-- `run.sh config FILE` writes the file as the user of the app (`run-as`), and falls back to `adb push`. It then reads the file as the app and stops with an error if the app cannot read it. Not tested on a device.
+- While the app cannot read the local file, or the file is not a valid JSON object, it does not write it: a write would replace values that the app does not know, e.g. the password. The view Settings shows the reason at the value with "The value is not written". The user corrects or removes the file with adb. A write goes to a temporary file, which then replaces the local file in one step. If it fails, the temporary file is removed and the local file stays. The view Settings shows the reason at the value.
+- `run.sh config FILE` writes the file as the user of the app (`run-as`), then reads it as the app, and stops with an error if the app cannot write or read it. If `run-as` is not possible (the app is not installed, or it is not the debug build), the command says so, pushes the file as the shell user, and tells the user to look at the view Settings. Not tested on a device.
 - The view Settings shows only if a password is set. No log gets the password or the token (REQ-027). The text form of each object with a password or a token leaves it out, also the action of the view Settings that sets a value.
 - The password is plain text in `config.json`. The follow-up is [#1](https://github.com/npstash/gustaw_voice_code_android/issues/1).
 - The defaults file names no host and no user.
@@ -1363,17 +1387,17 @@ Not verified on a device (version 0.1.5):
 
 Limits of the rule of the microphone (section 5.1.5):
 
-- Android does not tell which app has a recording or an audio mode. The app sees a call of another app only through a loss of the focus for a time, or through a second recording with the source for voice communication. A call of another app that takes the focus with no end, or that had the focus before the start of the audio, and that records with another audio source or does not record: the app does not see it, and the voice gate is open.
-- The app counts its own recording as one. While the app has no recording (no room, or the recording did not start yet), one recording of another app is not seen. At the start of the audio for a room, the gate closes only when the recording of the app runs and Android reports the two recordings. In this time the microphone is muted in most cases; audio of the microphone can go out for the time that the report of Android needs. Not measured.
-- If the app has two recordings for voice communication at the same time, e.g. the recording of a room that ends and of the next room, the machine sees a call until one of them ends. Not seen in the tests; not verified on a device.
+- Android does not tell which app has a recording or an audio mode. The app sees a call of another app only through a loss of the focus for a time, or through a recording with the source for voice communication that is not its own. A call of another app that takes the focus with no end, or that had the focus before the start of the audio, and that records with another audio source or does not record: the app does not see it, and the voice gate is open.
+- The source "another app records" starts and ends OTHER_RECORDING_WAIT (500 ms) after the report: audio of the microphone can go out for this time after the start of a recording of another app, if no other source closed the gate before.
+- The machine takes one recording out of the number while the recorder of the SDK runs. If the app has two recordings for voice communication at the same time, e.g. of a room that ends and of the next room, the machine sees a call until one of them ends. Not seen in the tests; not verified on a device.
 - The audio mode "in communication" of another app is no source of a call: the app has this mode itself, and Android gives no owner.
 - The request for the focus at the start of the audio is the one of the device switch. If Android refuses it or delays it, e.g. during a phone call, the machine has the focus as held; the audio mode shows the phone call.
-- The request for the focus after a loss with no end takes the focus from the other app: a music player stops at the next room and at the end of the next call.
-- Not verified on a device: each event of the focus and of the recordings of this rule. The tests use a fake of these events.
+- After a loss of the focus with no end the app stays without the focus until the next start of the audio from `Off` (a Connect, or the first room after AUDIO_KEEP_MAX). In this time Android tells the app no loss of the focus for a time: a call of another app that does not record for voice communication and is no phone call is not seen.
+- Not verified on a device: each event of the focus of this rule, a recording of another app, and the state callback of the recorder. Seen on the S23 with the version 0.1.6: with the own recording alone the gate is open (audio round trip of 442 ms). The tests use a fake of these events, in which the recorder of the app stops at a mute.
 
 Not verified on a device (version 0.1.6):
 
-- That the silence of the audio devices keeps the audio mode for calls and the voice link while the app has no room (section 5.1.6), and that it shows no sign and has no sound.
+- That the voice link of a headset stays while the app has no room (section 5.1.6). The mode stayed in the test of the version 0.1.6.
 - That a parked link opens again with the tries of a call at the next room.
 - The start rule with headphones that are at another host: one new ask, and `Released` after about 5 s.
 - The check of the speech engines with more than one engine, and the name that the view Settings shows. The public API of Android does not tell which engine a `TextToSpeech` object uses after a fallback of Android to another engine.
@@ -1401,7 +1425,7 @@ The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md
 | CALL_WINDOW | 3 | s | — | The settle time: the time in which an end of a voice link is not an action of the user (section 5.1.5). Also the maximum time between the end of a voice link and the start of a call in which the call is the cause |
 | START_RESTORE_WAITS | 1 | s | — | Wait before the one new try to open a voice link that did not open at the start of the audio; no try follows it |
 | CALL_RESTORE_WAITS | 1, 3, 6 | s | — | Wait before each new try to open the voice link, after a call and after a time without a room; no try follows the last one |
-| VOICE_RECORDINGS_OF_A_CALL | 2 | recordings | — | Number of recordings for voice communication on the phone that shows a recording of another app |
+| OTHER_RECORDING_WAIT | 500 | ms | — | Time that the reports must show a recording of another app, or its end, before the call machine takes it |
 | SPEECH_LANGUAGES | `en`, `pl` | — | — | Languages for which a speech engine must have a voice, so that the app can use it |
 | SPEECH_FAILURES_MAX | 3 | items | — | Speech items in sequence that the speech engine does not speak, before the service speaks |
 | ENGINE_START_WAIT | 2 | s | — | Maximum wait for the start of one speech engine |

@@ -129,11 +129,23 @@ class ConfigurationTest {
     }
 
     @Test
-    fun aWriteReplacesALocalFileThatIsNotJson() {
-        val store = FakeConfigStore(local = "{not json")
-        val configuration = Configuration(store = store)
-        configuration.set(key = ConfigKey.User, text = "tester")
-        assertEquals(expected = setOf("user"), actual = localKeys(store = store).keys)
-        assertEquals(expected = emptyList<ConfigProblem>(), actual = configuration.load().problems)
+    fun aWriteDoesNotReplaceALocalFileThatIsNotJson() {
+        // The file has values that the app cannot read, e.g. the password: a write would lose them.
+        for (broken in listOf("""{"password": "example-password", "user": "tester"""", """["a list"]""")) {
+            val store = FakeConfigStore(local = broken)
+            val configuration = Configuration(store = store)
+            val set: SetResult = configuration.set(key = ConfigKey.User, text = "other")
+            assertEquals(
+                expected = SetResult.NotWritten(reason = "The local file is not a valid JSON object. The value is not written"),
+                actual = set,
+            )
+            assertIs<SetResult.NotWritten>(configuration.reset(key = ConfigKey.User))
+            assertEquals(expected = 0, actual = store.writes)
+            assertEquals(expected = broken, actual = store.local)
+            assertEquals(
+                expected = listOf(ConfigProblem(key = null, reason = "The local file is not a valid JSON object")),
+                actual = configuration.load().problems,
+            )
+        }
     }
 }

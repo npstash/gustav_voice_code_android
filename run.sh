@@ -194,12 +194,21 @@ case "$command" in
             # cannot read. Without run-as, the file is pushed.
             target="/sdcard/Android/data/$app_id/files/config.json"
             adb shell mkdir -p "/sdcard/Android/data/$app_id/files"
-            if ! adb shell "run-as $app_id sh -c 'cat > $target'" <"$file"; then
+            if ! adb shell "run-as $app_id true" >/dev/null 2>&1; then
+                # run-as needs the debug build of the app on the device.
+                echo "run-as is not possible for $app_id: the app is not installed, or it is not the debug build." >&2
+                echo "The file is pushed as the shell user. The app can have no right to read it:" >&2
+                echo "open the view Settings; if it says 'The local file cannot be read', install the debug build and run this command again." >&2
                 adb push "$(host_path "$file")" "$target"
+                exit 0
+            fi
+            if ! adb shell "run-as $app_id sh -c 'cat > $target'" <"$file"; then
+                echo "The app could not write $target: a file of another user can be there. Remove it on the device (adb shell rm $target) and run this command again." >&2
+                exit 1
             fi
             # The check reads the file as the app, and prints nothing of it.
             if ! adb shell "run-as $app_id sh -c 'cat $target > /dev/null'"; then
-                echo "The app cannot read $target: remove the file on the device and run the command again" >&2
+                echo "The app cannot read $target: remove the file on the device (adb shell rm $target) and run this command again." >&2
                 exit 1
             fi
         fi ;;

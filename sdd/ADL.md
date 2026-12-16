@@ -196,3 +196,9 @@
 - 20261216-40 Fable-5.2 c215dac93f9d A usable speech engine starts for the app and has a voice for English and for Polish; the default engine of the system comes first, then each other engine of the package manager
 - 20261216-41 Fable-5.2 c215dac93f9d After 3 speech items in sequence that the engine does not speak, the app sends Hello again with the speech side service in the same room; the service speaks until the next Connect of the user; the items after the failure get no report
 - 20261216-42 Fable-5.2 c215dac93f9d The view Settings shows at the speech side app the result of the last check of the engine; before the first check it says that the check comes at the next connect
+- 20261216-43 Fable-5.2 2f95d335c218 The source of a call "another app records" counts only the recordings of other apps: the state callback of the recorder of the SDK takes the own recording out of the number; this replaces the number of two recordings in 20261216-33
+- 20261216-44 Fable-5.2 2f95d335c218 The source "another app records" follows the reports of the recordings only after they stayed the same for OTHER_RECORDING_WAIT, at its start and at its end
+- 20261216-45 Fable-5.2 2f95d335c218 Without a room no step gives a release that the user did not do: a call that ends with no Bluetooth route and an ask with no try left give a parked link
+- 20261216-46 Fable-5.2 2f95d335c218 The app makes no request for the audio focus itself: only the start of the audio asks for it, and after a loss with no end the app stays without the focus until then; this replaces 20261216-34
+- 20261216-47 Fable-5.2 2f95d335c218 The result "no usable speech engine" stays until the next Connect of the user: a rejoin starts no new check
+- 20261216-48 Fable-5.2 2f95d335c218 The app does not write a local file that is not a valid JSON object: the same rule as for a file that it cannot read

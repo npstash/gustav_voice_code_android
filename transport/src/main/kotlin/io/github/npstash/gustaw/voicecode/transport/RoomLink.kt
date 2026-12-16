@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import livekit.org.webrtc.audio.JavaAudioDeviceModule
 
 /** The microphone track of the SDK. It finds the publication by its name in the room. */
 private class SdkMicrophoneTrack(private val room: Room, private val track: LocalAudioTrack) : MicrophoneTrack {
@@ -76,6 +77,12 @@ internal class RoomLink(
     )
 
     private val loginClient: LoginClient = LoginClient()
+    private val recorderState: JavaAudioDeviceModule.AudioRecordStateCallback =
+        object : JavaAudioDeviceModule.AudioRecordStateCallback {
+            override fun onWebRtcAudioRecordStart() = audio.onOwnRecording(active = true)
+
+            override fun onWebRtcAudioRecordStop() = audio.onOwnRecording(active = false)
+        }
     private val eventQueue: Channel<LinkEvent> = Channel(capacity = Channel.UNLIMITED)
     private var joined: Joined? = null
 
@@ -100,7 +107,12 @@ internal class RoomLink(
                 ),
             ),
             overrides = LiveKitOverrides(
-                audioOptions = AudioOptions(audioOutputType = AudioType.CallAudioType(), audioHandler = audio.sdkHandler),
+                audioOptions = AudioOptions(
+                    audioOutputType = AudioType.CallAudioType(),
+                    audioHandler = audio.sdkHandler,
+                    // The SDK itself only writes a log line at the start and at the stop of its recorder.
+                    javaAudioDeviceModuleCustomizer = { builder -> builder.setAudioRecordStateCallback(recorderState) },
+                ),
             ),
         )
         // A text stream is read in its own coroutine. The queue keeps the order in which the SDK gave the

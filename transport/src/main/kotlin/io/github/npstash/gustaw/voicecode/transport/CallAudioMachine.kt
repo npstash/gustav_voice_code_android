@@ -4,6 +4,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDevice
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** The maximum wait for the voice link of a Bluetooth device after the app asked for it. */
@@ -21,8 +22,12 @@ internal val START_RESTORE_WAITS: List<Duration> = listOf(1.seconds)
 /** The wait before each new try to open the voice link after a call, and after a time without a room. */
 internal val CALL_RESTORE_WAITS: List<Duration> = listOf(1.seconds, 3.seconds, 6.seconds)
 
-/** The number of recordings for voice communication on the phone that shows a recording of another app. */
-internal const val VOICE_RECORDINGS_OF_A_CALL: Int = 2
+/**
+ * The time that the reports must show a recording of another app, or none, before the call machine takes it.
+ * The report of Android of the recordings and the report of the recorder of the app come in each order, some
+ * time after a start or a stop of the recorder of the app.
+ */
+internal val OTHER_RECORDING_WAIT: Duration = 500.milliseconds
 
 /** The maximum time without a room in which the audio of the call stays on. */
 internal val AUDIO_KEEP_MAX: Duration = 60.seconds
@@ -97,6 +102,9 @@ internal enum class TimerKind {
 
     /** A call that starts now is the cause of the end of the voice link. */
     Recent,
+
+    /** The reports of the recordings changed: the change counts if it stays. */
+    OtherRecording,
 }
 
 /** One timer. The number tells a timer from each earlier timer of its kind. */
@@ -122,12 +130,19 @@ internal data class Call(
     val focus: Focus = Focus.Held,
     /** The number of recordings for voice communication on the phone. Android does not tell whose they are. */
     val voiceRecordings: Int = 0,
+    /** The recorder of the app runs, as the recorder itself reports it. */
+    val ownRecording: Boolean = false,
+    /** The timer of the time in which the reports do not agree with `otherRecords`, or null. */
+    val otherSince: Int? = null,
+    /** Another app records: the reports showed it for the whole wait, and did not show its end for the whole wait. */
+    val otherRecords: Boolean = false,
 ) {
     val phone: Boolean
         get() = mode in PHONE_MODES
 
-    val otherRecords: Boolean
-        get() = voiceRecordings >= VOICE_RECORDINGS_OF_A_CALL
+    /** The reports show a recording that is not the one of the app. */
+    val otherShows: Boolean
+        get() = voiceRecordings > (if (ownRecording) 1 else 0)
 
     val active: Boolean
         get() = phone || focus == Focus.LostForATime || otherRecords
@@ -227,6 +242,9 @@ internal sealed interface AudioEvent {
     /** The phone has this number of recordings for voice communication now, of all apps. */
     data class Recordings(override val audio: Int, val voice: Int) : System
 
+    /** The recorder of the app started or stopped. */
+    data class OwnRecording(override val audio: Int, val active: Boolean) : System
+
     /** The user asks for the Bluetooth device that has no voice link. */
     data object Use : AudioEvent
 
@@ -244,9 +262,6 @@ internal sealed interface AudioEffect {
     data class SwitchOn(val audio: Int) : AudioEffect
 
     data object SwitchOff : AudioEffect
-
-    /** Ask for the audio focus again, after a loss with no end. */
-    data object AskFocus : AudioEffect
 
     /** Play silence for voice communication, or stop it: Android then leaves the audio mode to the app. */
     data class KeepMode(val on: Boolean) : AudioEffect
@@ -274,15 +289,17 @@ internal data class AudioView(
 internal enum class Row(val text: String) {
     A1("Off, Start: On; switch on; the settle time starts"),
     A2("On, RoomLeft: Kept; the timer Keep starts"),
-    A3("Kept, Start: On; with a lost focus and no call, ask for the focus"),
+    A3("Kept, Start: On"),
     A4("Kept, timer Keep ended: Off; switch off"),
     A5("On or Kept, Stop: Off; switch off"),
     A6("Start in On, RoomLeft in Off or Kept, Stop in Off: ignored"),
     C1("No call, a source of a call starts: the call is active"),
     C2("Call, a source ends or starts and one is active: the call stays active"),
-    C3("Call, the last source ends: no call; with a lost focus, ask for the focus"),
+    C3("Call, the last source ends: no call"),
     C4("A report that changes no fact of the call: ignored"),
     C5("No call, a report that starts no source: only the fact"),
+    C6("The reports of the recordings do not agree with the source any more: the timer OtherRecording starts"),
+    C7("The reports of the recordings agree with the source again: the timer is cancelled"),
     F1("Devices: the devices, the selection of the switch and the choice"),
     F2("Route: the kind of the device of the system"),
     F3("Choose: the choice of the user"),
@@ -297,6 +314,7 @@ internal enum class Row(val text: String) {
     L12("Opening, LinkClosed or timer LinkOpen ended, no try left: Released"),
     L13("Opening, LinkClosed or timer LinkOpen ended, a try is left: Retrying"),
     L14("Opening, Release: Released by the user"),
+    L16("Opening, LinkClosed or timer LinkOpen ended, no try left, no room: Parked"),
     L15("Opening, a call starts: Suspended with restore"),
     L20("Up, the link ends in the settle time: Retrying"),
     L24("Up, the link ends without a room: Parked"),
@@ -317,6 +335,7 @@ internal enum class Row(val text: String) {
     L52("Suspended without restore, the call ends: Released"),
     L53("Suspended without restore, Use or Choose of the device: restore"),
     L54("Suspended, Release: no restore, by the user"),
+    L55("Suspended with restore, the call ends without a room, the route shows no Bluetooth: Parked"),
     L60("Parked, Start: Retrying"),
     L61("Parked, Route Bluetooth: Up"),
     L62("Parked, Release: Released by the user"),
@@ -366,6 +385,7 @@ internal fun timers(state: AudioState): Map<AudioTimer, Duration> = buildMap {
         is Link.None, is Link.Up, is Link.Parked, is Link.Suspended -> Unit
     }
     state.settle?.let { put(AudioTimer(kind = TimerKind.Settle, id = it.timer), CALL_WINDOW) }
+    state.call.otherSince?.let { put(AudioTimer(kind = TimerKind.OtherRecording, id = it), OTHER_RECORDING_WAIT) }
 }
 
 /** True while the app plays silence, so that Android leaves the audio mode to it: the audio is on without a room. */
@@ -433,12 +453,6 @@ private class Transition(var state: AudioState) {
         state = state.copy(settle = Settle(timer = id, tries = tries))
     }
 
-    /** The app is not in the focus order: it asks again, so that it sees the next call of another app. */
-    fun askFocus() {
-        if (state.call.focus == Focus.Lost && !state.call.active) {
-            first += AudioEffect.AskFocus
-        }
-    }
 
     fun off(row: Row) {
         row(row)
@@ -470,7 +484,6 @@ private class Transition(var state: AudioState) {
                             reason = "The voice link of the Bluetooth device closed while the app had no room",
                         )
                     }
-                    askFocus()
                 }
             }
             is AudioEvent.RoomLeft -> if (state.life is Life.On) {
@@ -506,6 +519,11 @@ private class Transition(var state: AudioState) {
             TimerKind.Settle -> if (state.settle?.timer == timer.id) {
                 row(Row.W1)
                 state = state.copy(settle = null)
+            } else {
+                row(Row.X3)
+            }
+            TimerKind.OtherRecording -> if (state.call.otherSince == timer.id) {
+                onCall(call = state.call.copy(otherSince = null, otherRecords = state.call.otherShows))
             } else {
                 row(Row.X3)
             }
@@ -561,13 +579,33 @@ private class Transition(var state: AudioState) {
                 LinkReport.Open, LinkReport.Opening, LinkReport.Other -> row(Row.X5)
             }
             is AudioEvent.Mode -> onCall(call = state.call.copy(mode = event.mode))
-            is AudioEvent.Recordings -> onCall(call = state.call.copy(voiceRecordings = event.voice))
+            is AudioEvent.Recordings -> onRecordings(call = state.call.copy(voiceRecordings = event.voice))
+            is AudioEvent.OwnRecording -> onRecordings(call = state.call.copy(ownRecording = event.active))
             is AudioEvent.FocusChanged -> when (event.change) {
                 FocusChange.Gain -> onCall(call = state.call.copy(focus = Focus.Held))
                 FocusChange.LossForATime -> onCall(call = state.call.copy(focus = Focus.LostForATime))
                 FocusChange.Loss -> onCall(call = state.call.copy(focus = Focus.Lost))
                 FocusChange.LossWithDuck, FocusChange.Other -> row(Row.X5)
             }
+        }
+    }
+
+    /**
+     * The source "another app records" follows the reports only after they stayed for the whole wait: the two
+     * reports of a start or a stop of the recorder of the app come at different times, in each order.
+     */
+    private fun onRecordings(call: Call) {
+        val differs: Boolean = call.otherShows != call.otherRecords
+        when {
+            !differs && call.otherSince != null -> {
+                row(Row.C7)
+                onCall(call = call.copy(otherSince = null))
+            }
+            differs && call.otherSince == null -> {
+                row(Row.C6)
+                state = state.copy(call = call.copy(otherSince = newTimer()))
+            }
+            else -> onCall(call = call)
         }
     }
 
@@ -596,7 +634,6 @@ private class Transition(var state: AudioState) {
                 row(Row.C3)
                 info(message = "The call ended")
                 resumeLink()
-                askFocus()
             }
             call.active -> row(Row.C2)
             else -> row(Row.C5)
@@ -765,6 +802,11 @@ private class Transition(var state: AudioState) {
         if (link.done < link.tries.waits.size) {
             row(Row.L13)
             retry(device = link.device, done = link.done, tries = link.tries, reason = reason)
+        } else if (state.life is Life.Kept) {
+            // Without a room the app does not give the device up: the next room asks again.
+            row(Row.L16)
+            warning(message = "$reason, and the app has no room. The app asks for it again with the next room")
+            link(link = Link.Parked(device = link.device))
         } else {
             row(Row.L12)
             warning(message = "$reason. The app uses another device until the user asks for this one")
@@ -808,6 +850,10 @@ private class Transition(var state: AudioState) {
                 row(Row.L50)
                 link(link = Link.Up(device = link.device))
                 settle(tries = Tries.Call)
+            }
+            state.life is Life.Kept -> {
+                row(Row.L55)
+                link(link = Link.Parked(device = link.device))
             }
             else -> {
                 row(Row.L51)

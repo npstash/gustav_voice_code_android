@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
@@ -35,8 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
  * does not switch the audio on. The list of the devices is active while the audio is on.
  *
  * This class only connects the system to [CallRoute]: it gives the reports of the system as they are, and it
- * switches the device switch on and off, selects a device, asks for the audio focus and plays silence when the
- * machine says so. Each event goes to the main thread.
+ * switches the device switch on and off, selects a device and plays silence when the machine says so. Each event goes to the main thread.
  */
 internal class CallAudio(
     private val context: Context,
@@ -69,9 +67,6 @@ internal class CallAudio(
                 }
             }
         }
-
-        /** The request of the app for the audio focus after a loss with no end. */
-        var focusRequest: AudioFocusRequest? = null
     }
 
     private val inactive = AudioDeviceList(active = false, devices = emptyList(), selectedId = null)
@@ -82,6 +77,9 @@ internal class CallAudio(
     private var active: Active? = null
     private var silence: AudioTrack? = null
 
+    /** The recorder of the SDK runs, as its state callback reports it. */
+    private var ownRecording: Boolean = false
+
     private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
     private val mutableOn: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -91,7 +89,6 @@ internal class CallAudio(
         switchOn = { audio -> switchOn(audio = audio) },
         switchOff = { switchOff() },
         select = { deviceId -> selectInSwitch(deviceId = deviceId) },
-        askFocus = { askFocus() },
         keepMode = { on -> if (on) playSilence() else stopSilence() },
         show = { view ->
             mutableList.value = view.list
@@ -120,8 +117,6 @@ internal class CallAudio(
     /** Switches the audio on for a room, if it is off: the audio mode for calls and the device selection. */
     fun start() {
         route.send(event = AudioEvent.Start)
-        // The recording of the app can be new: the machine gets the number of the recordings at once.
-        active?.let { sendRecordings(audio = it.audio) }
     }
 
     /** The app left the room and joins again: the audio stays on for a limited time. */
@@ -161,6 +156,7 @@ internal class CallAudio(
         audioManager.registerAudioRecordingCallback(started.onRecordings, main)
         // The route of the system at this time is from before the start: only a later event shows a voice link.
         route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = audioManager.mode)))
+        route.send(event = AudioEvent.OwnRecording(audio = audio, active = ownRecording))
         sendRecordings(audio = audio)
         created.start()
     }
@@ -174,18 +170,14 @@ internal class CallAudio(
     private fun voiceRecordings(configs: List<AudioRecordingConfiguration>): Int =
         configs.count { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION }
 
-    private fun askFocus() {
-        val started: Active = active ?: return
-        val request: AudioFocusRequest = started.focusRequest
-            ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(voiceAttributes())
-                .setAcceptsDelayedFocusGain(true)
-                .setOnAudioFocusChangeListener(started.onFocus, main)
-                .build()
-                .also { started.focusRequest = it }
-        // A request that waits gives the focus later, through the listener.
-        if (audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            route.send(event = AudioEvent.FocusChanged(audio = started.audio, change = FocusChange.Gain))
+    /**
+     * The recorder of the SDK started or stopped. The recorder calls this function on its own thread. Android
+     * does not tell which app has a recording: this report takes the recording of the app out of the count.
+     */
+    fun onOwnRecording(active: Boolean) {
+        main.post {
+            ownRecording = active
+            this.active?.let { route.send(event = AudioEvent.OwnRecording(audio = it.audio, active = active)) }
         }
     }
 
@@ -248,7 +240,6 @@ internal class CallAudio(
         audioManager.removeOnCommunicationDeviceChangedListener(ended.onRoute)
         audioManager.removeOnModeChangedListener(ended.onMode)
         ended.handler.unregisterOnAudioFocusChangeListener(ended.onFocus)
-        ended.focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         audioManager.unregisterAudioRecordingCallback(ended.onRecordings)
         stopSilence()
         context.unregisterReceiver(ended.onVoiceLink)

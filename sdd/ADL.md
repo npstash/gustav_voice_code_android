@@ -210,3 +210,4 @@
 - 20261216-54 Nestor 595b6f617b3b A Bluetooth device stays released until the action Use, a selection or a new connection of the device: the app does not take it back by itself
 - 20261216-55 Fable-5.2 595b6f617b3b A recorder of the app whose room ended while it ran, and whose stop did not come yet, is no other app at the first reading of the recordings; the wait applies then
 - 20261216-56 Fable-5.2 ff4fb4b38cb0 A stopping recorder of the app counts no more when Android reports no more recordings than the recorders that run, also if its stop never comes
+- 20261216-57 Nestor 8f48db164b8f The app makes no try of its own to open the voice link of a released Bluetooth device, but uses the device again when Android reports the link open, except after the action Release; this makes 20261216-54 precise

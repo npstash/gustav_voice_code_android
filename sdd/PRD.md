@@ -18,7 +18,7 @@ Change the stable core of this document only through a pull request. User storie
 
 | Metric | Current state | Target |
 | :-: | :-: | :-: |
-| Audio round trip on Wi-Fi and on a mobile network | **MISSING:** a measurement over UDP | QAS-001 |
+| Audio round trip on Wi-Fi and on a mobile network | 416 ms on the target device (version 0.1.8). **MISSING:** a measurement for each of the two networks | QAS-001 |
 | A drive with commands over the car audio, with no echo command | **MISSING:** a test in the car | QAS-005 |
 
 ## 4. Scope

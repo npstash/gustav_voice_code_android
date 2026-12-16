@@ -1288,7 +1288,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `run.sh install` | `adb install -r` of the debug build. |
 | `run.sh grant` | Gives the app the permissions to record audio, to show notifications and to connect to Bluetooth devices, with adb. |
 | `run.sh start`, `run.sh stop` | Starts the launcher activity. Stops the app. |
-| `run.sh config FILE` | Puts FILE as `config.json` into the folder of the app with `adb push`. With `--internal`, it uses `run-as` into the internal folder `files/`. |
+| `run.sh config FILE` | Puts FILE as `config.json` into the folder of the app with `run-as`, or with `adb push` if `run-as` is not possible (section 8.1). With `--internal`, it uses the internal folder `files/` and only `run-as`. |
 | `run.sh config-show` | Prints `config.json` of the device, without the password. |
 | `run.sh logcat [SECONDS]` | Prints the logcat lines of the process of the app: the lines until now; with SECONDS, these lines and then the new lines of the time. |
 | `run.sh gradle ARGS` | Runs the Gradle wrapper with the toolchain of the project. |
@@ -1369,7 +1369,7 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
 
 Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
 
-- UDP media, Wi-Fi, a mobile network and a cell change.
+- Wi-Fi, a mobile network and a cell change.
 - A car, echo by ear, long runs and the battery.
 - The events of the SDK on a network change (flow 7.3).
 - That the speech engine of Android sends its audio to the device of the call (section 5.1.3).
@@ -1380,7 +1380,7 @@ Not verified with the service (debug build of 2026-12-15; the service was not de
 - The error of the service for a Hello that comes too early.
 - The wake lock, the data extraction rules and the refused start of the foreground service on a device.
 - `run.sh config FILE --internal` and `run.sh config-show` with a device.
-- The views, the permissions dialog, the foreground service and the audio devices on the target device: the device was locked. The tests draw each view on the JVM.
+- The views, the permissions dialog and the foreground service on the target device: the device was locked. The tests draw each view on the JVM.
 - The sounds and the speech of the app with the speech side `app`: the only engine of the target device refuses the app (section 5.1.3).
 
 Not verified on a device (version 0.1.1):
@@ -1408,7 +1408,7 @@ Limits of the rule of the microphone (section 5.1.5):
 - The first reading takes a recording as the one of another app at once. A recording of the app that no recorder of a room reports, and that runs at a start of the audio, is then a call at once, until it ends. Not seen in the tests; not verified on a device.
 - A recorder of the app whose room ended while it ran is a stopping recorder until its stop comes, or until Android reports no more recordings than the recorders that run. In this time, at a start of the audio, one recording of another app is not a call at once: the wait of 500 ms applies.
 - At each start of the audio the voice gate closes and, with no call, opens again in the same turn. The session does not watch the gate then. Not verified on a device: that the user sees or hears nothing of this change.
-- A Bluetooth device that the app released, or whose link the user took away, stays `Released`: the app takes it back only with the action "Use", a selection in the view Devices, or a new connection of the device, and never by itself. Seen in the log of the S23 of 2026-12-16 with headphones with two hosts (Razer): the headphones stayed connected, and no event reached Android between the release and "Use". Thus the app cannot know when the headphones are back at the phone.
+- A Bluetooth device that the app released, or whose link the user took away, stays `Released`: the app never asks for its voice link by itself. The app uses it again after the action "Use", a selection in the view Devices, or a new connection of the device. When Android reports the voice link open, the app uses it again too, but not after the action "Release" (row L41, section 5.1.5). Seen in the log of the S23 of 2026-12-16 with headphones with two hosts (Razer): the headphones stayed connected, and no event reached Android between the release and "Use". Thus the app cannot know when the headphones are back at the phone.
 - The machine takes the recordings of the app out of the number by the reports of its recorders. A recording of the app that no recorder of a room reports, or a recorder whose room ended and that still records, counts as another app after OTHER_RECORDING_WAIT (500 ms). Not seen in the tests; not verified on a device.
 - After each publish of the track with the microphone off, the recorder of the SDK runs for about RECORDER_OFF_WAIT (300 ms), and the microphone sign of Android can show (section 5.1.6). The public API of the SDK gives no way to avoid this start. Seen on the S23 with the version 0.1.8: the recorder stopped about 0.4 s after a rejoin with the switch off, after the flight mode and after a new start of the service; 0 of 8 clicks were heard with the switch off; the audio round trip with the switch on was 416 ms, and 434 ms after a rejoin.
 - The app makes one stop for each start of the recorder. If the recorder still runs after it, the app writes the WARNING "The recorder of the SDK still runs while the microphone is off" and makes no other try: the recorder then runs until the next change of the microphone switch.

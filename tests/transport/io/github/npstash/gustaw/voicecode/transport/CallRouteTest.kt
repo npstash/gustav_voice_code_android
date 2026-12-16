@@ -90,7 +90,12 @@ private class FakeSystem(private val scope: TestScope) {
 
     /** The report of Android of a change of the own recording comes before the report of the recorder. */
     var androidFirst: Boolean = false
+
+    /** Android has a recording of the app in its list. */
     private var ownRecording: Boolean = false
+
+    /** The room of the app, with its recorder. */
+    private var room: RoomKey = RoomKey()
 
     /** The numbers of the starts of the device switch, and the number of its stops. */
     val starts: MutableList<Int> = mutableListOf()
@@ -106,7 +111,10 @@ private class FakeSystem(private val scope: TestScope) {
             audio = it
             starts += it
         },
-        switchOff = { stops += 1 },
+        switchOff = {
+            stops += 1
+            reports.audioEnded()
+        },
         select = { deviceId -> onSelect(deviceId = deviceId) },
         keepMode = { on -> silence += on },
         show = { view ->
@@ -136,10 +144,7 @@ private class FakeSystem(private val scope: TestScope) {
 
         fun onFocusCall(active: Boolean) = onFocus(change = if (active) FocusChange.LossForATime else FocusChange.Gain)
 
-        fun onRecordings(voice: Int) = machine.send(event = AudioEvent.Recordings(audio = audio, voice = voice))
-
-        fun onOwnRecording(active: Boolean) =
-            machine.send(event = AudioEvent.OwnRecordings(audio = audio, running = if (active) 1 else 0))
+        fun onOwnRecording(active: Boolean) = reports.ownRecording(room = room, running = active)
 
         fun use() = machine.send(event = AudioEvent.Use)
 
@@ -149,6 +154,11 @@ private class FakeSystem(private val scope: TestScope) {
     }
 
     val route: Events = Events()
+
+    /** The real class of the audio devices for the reports of the recordings. */
+    private val reports: RecordingReports = RecordingReports(send = { event -> machine.send(event = event) }).also {
+        it.roomStarted(room = room)
+    }
 
     val list: AudioDeviceList
         get() = lists.last()
@@ -160,16 +170,9 @@ private class FakeSystem(private val scope: TestScope) {
     fun newSelections(): List<String> = selections.map { it.second }.also { selections.clear() }
 
     fun start() {
-        val before: Int = calls.size
         machine.send(event = AudioEvent.Start)
         route.onModeCall(active = false)
-        route.onOwnRecording(active = ownRecording)
-        reportRecordings()
-        // The audio devices give these events in one turn, and the gate is a state: the session sees only the
-        // last value. A gate that closed at the start and opened at the first reading is no change.
-        if (calls.drop(n = before) == listOf(true, false)) {
-            repeat(times = 2) { calls.removeAt(index = calls.lastIndex) }
-        }
+        reports.audioStarted(audio = audio, voice = listed())
         route.onRoute(kind = AudioDeviceKind.Speaker)
         route.onDevices(devices = devices, selectedId = selected)
         recorder()
@@ -194,8 +197,35 @@ private class FakeSystem(private val scope: TestScope) {
         }
     }
 
-    /** The report of Android: the recordings of all apps at this time. */
-    private fun reportRecordings() = route.onRecordings(voice = otherRecordings + if (ownRecording) 1 else 0)
+    /** The recordings of all apps that Android has in its list at this time. */
+    private fun listed(): Int = otherRecordings + if (ownRecording) 1 else 0
+
+    /** The report of Android. */
+    private fun reportRecordings() = reports.recordings(voice = listed())
+
+    /**
+     * The app leaves its room while the recorder runs, and the recorder does not stop: Android still has its
+     * recording. The next room has a new recorder. Gives the room that ended.
+     */
+    fun leaveRoomWithARecorderThatDoesNotStop(): RoomKey {
+        val ended: RoomKey = room
+        reports.roomEnded(room = ended)
+        room = RoomKey().also { reports.roomStarted(room = it) }
+        return ended
+    }
+
+    /** The recorder of a room that ended stops at last. */
+    fun lateStop(ended: RoomKey) {
+        ownRecording = false
+        reports.ownRecording(room = ended, running = false)
+        reportRecordings()
+    }
+
+    /** Android removes the recording of a recorder whose stop the app never gets. */
+    fun recordingGoneWithNoStop() {
+        ownRecording = false
+        reportRecordings()
+    }
 
     /** The profile of a Bluetooth device connects: the switch selects the device and asks for the voice link. */
     fun connect(device: AudioDevice) {
@@ -246,6 +276,9 @@ class CallRouteTest {
     private fun TestScope.started(): FakeSystem {
         val system = FakeSystem(scope = this)
         system.start()
+        // The gate is closed from the start of the audio until the first number of the recordings.
+        assertEquals(expected = listOf(true, false), actual = system.calls)
+        system.calls.clear()
         runCurrent()
         return system
     }
@@ -829,10 +862,39 @@ class CallRouteTest {
         late.otherRecordings = 1
         late.start()
         assertEquals(expected = listOf(true), actual = late.calls)
-        // A start with no other recording gives no change of the gate for the session.
+        // A start with no other recording: the gate is closed only until the first reading.
         val free = FakeSystem(scope = this)
         free.start()
-        assertEquals(expected = emptyList(), actual = free.calls)
+        assertEquals(expected = listOf(true, false), actual = free.calls)
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = listOf(true, false), actual = free.calls)
+    }
+
+    @Test
+    fun aRecorderOfARoomThatEndedIsNoOtherAppAtTheNextStartOfTheAudio() = runTest {
+        // The app leaves a room whose recorder still runs, and the audio goes off and on again.
+        val system: FakeSystem = withHeadset()
+        val ended: RoomKey = system.leaveRoomWithARecorderThatDoesNotStop()
+        system.machine.send(event = AudioEvent.Stop)
+        system.calls.clear()
+        system.start()
+        // Android still has the one recording of the old recorder: no call, and the gate opens.
+        assertEquals(expected = listOf(true, false), actual = system.calls)
+        advanceTimeBy(delayTime = 200.milliseconds)
+        system.lateStop(ended = ended)
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = listOf(true, false), actual = system.calls)
+
+        // The stop of a recorder never comes, and Android has no recording any more: the recorder counts no
+        // more. A call of another app at the next start of the audio is then a call at once.
+        val stuck: FakeSystem = withHeadset()
+        stuck.leaveRoomWithARecorderThatDoesNotStop()
+        stuck.recordingGoneWithNoStop()
+        stuck.machine.send(event = AudioEvent.Stop)
+        stuck.calls.clear()
+        stuck.otherRecordings = 1
+        stuck.start()
+        assertEquals(expected = listOf(true), actual = stuck.calls)
     }
 
     @Test

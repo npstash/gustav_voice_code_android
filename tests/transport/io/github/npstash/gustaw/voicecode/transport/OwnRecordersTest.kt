@@ -23,16 +23,24 @@ class OwnRecordersTest {
         assertEquals(expected = 1, actual = recorders.running)
 
         // The room ends with no stop of its recorder: its entry is gone.
+        assertEquals(expected = 0, actual = recorders.stopping)
         recorders.roomEnded(room = second)
         assertEquals(expected = 0, actual = recorders.running)
+        // Its recorder can still record until its stop comes.
+        assertEquals(expected = 1, actual = recorders.stopping)
         // A late report of a room that ended is not counted, and it does not hide a recorder that runs.
         recorders.roomStarted(room = third)
         recorders.report(room = third, running = true)
         recorders.report(room = second, running = true)
         recorders.report(room = first, running = false)
         assertEquals(expected = 1, actual = recorders.running)
+        assertEquals(expected = 1, actual = recorders.stopping)
         recorders.report(room = second, running = false)
         assertEquals(expected = 1, actual = recorders.running)
+        assertEquals(expected = 0, actual = recorders.stopping)
+        // A room whose recorder did not run when it ended has no recorder that stops.
+        recorders.roomEnded(room = first)
+        assertEquals(expected = 0, actual = recorders.stopping)
         recorders.report(room = third, running = false)
         assertEquals(expected = 0, actual = recorders.running)
     }

@@ -57,6 +57,16 @@ class CallAudioMachineTest {
     private val keptUp: AudioState = whileUp.copy(life = Life.Kept(timer = 9))
     private val inCall: AudioState =
         on(link = suspended, selected = HEADSET, route = AudioDeviceKind.Earpiece).copy(call = Call(mode = SystemMode.InCall))
+    /** The audio started, and the first reading of the recordings did not come yet. */
+    private val started: AudioState = AudioState(
+        life = Life.On,
+        call = Call(recordingsRead = false),
+        audio = AUDIO,
+        devices = PHONE,
+        switchSelected = SPEAKER.id,
+        route = AudioDeviceKind.Speaker,
+        nextTimer = 20,
+    )
     private val noHeadset: AudioState =
         AudioState(life = Life.On, audio = AUDIO, devices = PHONE, switchSelected = SPEAKER.id, route = AudioDeviceKind.Speaker, nextTimer = 20)
 
@@ -102,6 +112,41 @@ class CallAudioMachineTest {
             assertTrue(actual = AudioEffect.SwitchOn(audio = 1) in step.effects)
             assertEquals(expected = mapOf(TimerKind.Settle to 3L), actual = started(step = step))
             assertTrue(actual = step.effects.filterIsInstance<AudioEffect.Show>().single().view.list.active)
+            // No audio of the microphone goes out before the first reading of the recordings.
+            assertFalse(actual = step.state.call.recordingsRead)
+            assertFalse(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C8, given = started, event = recordings(voice = 1)) { step ->
+            // Another app records when the audio starts: a call at once, with no timer. The gate did not open.
+            assertEquals(expected = Call(voiceRecordings = 1, otherRecords = true), actual = step.state.call)
+            assertEquals(expected = emptyMap(), actual = started(step = step))
+            assertEquals(expected = emptyList(), actual = step.effects.filterIsInstance<AudioEffect.Show>())
+            assertFalse(actual = view(state = step.state).gateOpen)
+            assertTrue(actual = step.effects.filterIsInstance<AudioEffect.Log>().any { it.message.contains(other = "another app records") })
+        },
+        Case(row = Row.C8, given = started.copy(call = Call(ownRecordings = 1, ownStopping = 1, recordingsRead = false)), event = recordings(voice = 3)) { step ->
+            assertTrue(actual = step.state.call.otherRecords)
+        },
+        Case(row = Row.C6, given = started.copy(call = Call(ownStopping = 1, recordingsRead = false)), event = recordings(voice = 1)) { step ->
+            // The recorder of a room that ended can still be in the first reading: no call at once, only the wait.
+            assertEquals(expected = Call(voiceRecordings = 1, ownStopping = 1, otherSince = 20), actual = step.state.call)
+            assertTrue(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C5, given = started.copy(call = Call(ownRecordings = 1, recordingsRead = false)), event = recordings(voice = 1)) { step ->
+            // The one recording of the first reading is the own one.
+            assertEquals(expected = Call(voiceRecordings = 1, ownRecordings = 1), actual = step.state.call)
+            assertTrue(actual = gateOpen(step = step))
+        },
+        Case(row = Row.C5, given = started, event = recordings(voice = 0)) { step ->
+            // The first reading shows no recording: the gate opens.
+            assertEquals(expected = Call(), actual = step.state.call)
+            assertTrue(actual = gateOpen(step = step))
+            assertEquals(expected = 1, actual = step.effects.size)
+        },
+        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 0)), event = recordings(voice = 1)) { step ->
+            // A later reading keeps the wait.
+            assertFalse(actual = step.state.call.otherRecords)
+            assertEquals(expected = 20, actual = step.state.call.otherSince)
         },
         Case(row = Row.A2, given = whileUp, event = AudioEvent.RoomLeft) { step ->
             assertTrue(actual = step.state.life is Life.Kept)
@@ -630,6 +675,7 @@ class CallAudioMachineTest {
             AudioEvent.OwnRecordings(audio = audio, running = 1),
             AudioEvent.OwnRecordings(audio = audio, running = 0),
             AudioEvent.OwnRecordings(audio = audio, running = 2),
+            AudioEvent.OwnRecordings(audio = audio, running = 0, stopping = 1),
             AudioEvent.Recordings(audio = audio, voice = 1),
             AudioEvent.Recordings(audio = audio, voice = 2),
             AudioEvent.LinkState(audio = audio, report = LinkReport.Open),
@@ -705,7 +751,8 @@ class CallAudioMachineTest {
             assertEquals(expected = call.otherShows != call.otherRecords, actual = call.otherSince != null, message = where)
         }
         val ended: Boolean = event is AudioEvent.TimerEnded && event.timer.kind == TimerKind.OtherRecording
-        if (before.life !is Life.Off && after.life !is Life.Off && !ended) {
+        val firstReading: Boolean = event is AudioEvent.Recordings && !before.call.recordingsRead
+        if (before.life !is Life.Off && after.life !is Life.Off && !ended && !firstReading) {
             assertEquals(expected = before.call.otherRecords, actual = call.otherRecords, message = where)
         }
         // A loss of the focus with no end alone is no call: music does not stop the microphone.
@@ -727,7 +774,11 @@ class CallAudioMachineTest {
         // During a call no audio of the microphone goes out and no selection goes to the device switch.
         val selections: List<String> = selects(step = step)
         if (after.life !is Life.Off) {
-            assertEquals(expected = !after.call.active, actual = shown.gateOpen, message = where)
+            // The gate is closed during a call, and before the first reading of the recordings after the start.
+            assertEquals(expected = !after.call.active && after.call.recordingsRead, actual = shown.gateOpen, message = where)
+            if (event is AudioEvent.Recordings) {
+                assertTrue(actual = after.call.recordingsRead, message = where)
+            }
         }
         if (after.call.active || after.life is Life.Off) {
             assertEquals(expected = emptyList(), actual = selections, message = where)

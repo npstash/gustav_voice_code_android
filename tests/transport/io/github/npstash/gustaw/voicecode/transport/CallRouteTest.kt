@@ -160,10 +160,16 @@ private class FakeSystem(private val scope: TestScope) {
     fun newSelections(): List<String> = selections.map { it.second }.also { selections.clear() }
 
     fun start() {
+        val before: Int = calls.size
         machine.send(event = AudioEvent.Start)
         route.onModeCall(active = false)
         route.onOwnRecording(active = ownRecording)
         reportRecordings()
+        // The audio devices give these events in one turn, and the gate is a state: the session sees only the
+        // last value. A gate that closed at the start and opened at the first reading is no change.
+        if (calls.drop(n = before) == listOf(true, false)) {
+            repeat(times = 2) { calls.removeAt(index = calls.lastIndex) }
+        }
         route.onRoute(kind = AudioDeviceKind.Speaker)
         route.onDevices(devices = devices, selectedId = selected)
         recorder()
@@ -803,13 +809,30 @@ class CallRouteTest {
         advanceTimeBy(delayTime = 600.milliseconds)
         assertEquals(expected = listOf(true, false), actual = system.calls)
 
-        // A call that runs when the audio starts: its recording shows it.
+        // A call that runs when the audio starts: its recording shows it at once, and the gate did not open.
         system.machine.send(event = AudioEvent.Stop)
         system.calls.clear()
         system.otherRecordings = 1
         system.start()
-        advanceTimeBy(delayTime = 1.seconds)
         assertEquals(expected = listOf(true), actual = system.calls)
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = listOf(true), actual = system.calls)
+        // Its end has the wait, as each later change.
+        system.otherRecordings = 0
+        advanceTimeBy(delayTime = 400.milliseconds)
+        assertEquals(expected = listOf(true), actual = system.calls)
+        advanceTimeBy(delayTime = 200.milliseconds)
+        assertEquals(expected = listOf(true, false), actual = system.calls)
+
+        // The first start of the audio with a call of another app: the same.
+        val late = FakeSystem(scope = this)
+        late.otherRecordings = 1
+        late.start()
+        assertEquals(expected = listOf(true), actual = late.calls)
+        // A start with no other recording gives no change of the gate for the session.
+        val free = FakeSystem(scope = this)
+        free.start()
+        assertEquals(expected = emptyList(), actual = free.calls)
     }
 
     @Test

@@ -156,7 +156,10 @@ internal class CallAudio(
         audioManager.registerAudioRecordingCallback(started.onRecordings, main)
         // The route of the system at this time is from before the start: only a later event shows a voice link.
         route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = audioManager.mode)))
-        route.send(event = AudioEvent.OwnRecordings(audio = audio, running = ownRecorders.running))
+        // The recorders of the app come before the first reading of the recordings: the machine needs them for it.
+        route.send(
+            event = AudioEvent.OwnRecordings(audio = audio, running = ownRecorders.running, stopping = ownRecorders.stopping),
+        )
         sendRecordings(audio = audio)
         created.start()
     }
@@ -191,7 +194,11 @@ internal class CallAudio(
     }
 
     private fun sendOwnRecordings() {
-        active?.let { route.send(event = AudioEvent.OwnRecordings(audio = it.audio, running = ownRecorders.running)) }
+        active?.let {
+            route.send(
+                event = AudioEvent.OwnRecordings(audio = it.audio, running = ownRecorders.running, stopping = ownRecorders.stopping),
+            )
+        }
     }
 
     private fun voiceAttributes(): AudioAttributes = AudioAttributes.Builder()

@@ -10,10 +10,18 @@ internal class RoomKey
 internal class OwnRecorders {
     private val rooms: MutableSet<RoomKey> = mutableSetOf()
     private val recording: MutableSet<RoomKey> = mutableSetOf()
+    private val ending: MutableSet<RoomKey> = mutableSetOf()
 
     /** The number of the recorders that run. */
     val running: Int
         get() = recording.size
+
+    /**
+     * The number of the recorders whose room ended while they ran, and whose stop did not come yet. Android can
+     * still have such a recording in its list.
+     */
+    val stopping: Int
+        get() = ending.size
 
     fun roomStarted(room: RoomKey) {
         rooms += room
@@ -22,13 +30,15 @@ internal class OwnRecorders {
     /** The room ended: its recorder is gone with it. */
     fun roomEnded(room: RoomKey) {
         rooms -= room
-        recording -= room
+        if (recording.remove(room)) {
+            ending += room
+        }
     }
 
     /** The recorder of the room started or stopped. */
     fun report(room: RoomKey, running: Boolean) {
         when {
-            room !in rooms -> Unit
+            room !in rooms -> if (!running) ending -= room
             running -> recording += room
             else -> recording -= room
         }

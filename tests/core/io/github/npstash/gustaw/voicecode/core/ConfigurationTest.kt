@@ -63,7 +63,7 @@ class ConfigurationTest {
 
     @Test
     fun aLocalFileThatIsNotJsonGivesTheDefaultsAndAReason() {
-        for (text in listOf("{not json", "[1, 2]", "")) {
+        for (text in listOf("{not json", "[1, 2]")) {
             val loaded: LoadedConfig = Configuration(store = FakeConfigStore(local = text)).load()
             assertEquals(expected = "", actual = loaded.config.user)
             assertEquals(expected = 1, actual = loaded.problems.size)
@@ -126,6 +126,21 @@ class ConfigurationTest {
         val writes: Int = store.writes
         assertIs<SetResult.NotValid>(configuration.set(key = ConfigKey.SpeechSide, text = "phone"))
         assertEquals(expected = writes, actual = store.writes)
+    }
+
+    @Test
+    fun aLocalFileWithNoContentIsAsNoFile() {
+        for (empty in listOf("", " \n\t ")) {
+            val store = FakeConfigStore(local = empty)
+            val configuration = Configuration(store = store)
+            val loaded: LoadedConfig = configuration.load()
+            assertEquals(expected = emptyList(), actual = loaded.problems)
+            assertTrue(actual = loaded.values.all { it.source == ValueSource.Default })
+            // A write is possible: the file has no value that it can lose.
+            assertEquals(expected = SetResult.Written, actual = configuration.set(key = ConfigKey.User, text = "tester"))
+            assertEquals(expected = setOf("user"), actual = localKeys(store = store).keys)
+            assertEquals(expected = "tester", actual = configuration.load().config.user)
+        }
     }
 
     @Test

@@ -180,6 +180,10 @@ class Configuration(private val store: ConfigStore) {
                 return LocalFile(values = emptyMap(), problem = "The local file cannot be read: ${read.reason}")
             is LocalText.Present -> read.text
         }
+        if (text.isBlank()) {
+            // A file with no content is as no file: it has no value that a write can lose.
+            return LocalFile(values = emptyMap(), problem = null)
+        }
         val file: JsonObject = parseObject(text = text)
             ?: return LocalFile(values = emptyMap(), problem = "The local file is not a valid JSON object")
         return LocalFile(values = file, problem = null)

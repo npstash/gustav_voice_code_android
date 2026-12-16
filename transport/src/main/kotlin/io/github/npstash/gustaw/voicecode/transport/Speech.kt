@@ -1,29 +1,37 @@
 package io.github.npstash.gustaw.voicecode.transport
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
+import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
 import io.github.npstash.gustaw.voicecode.core.ports.PlayResult
 import io.github.npstash.gustaw.voicecode.core.ports.SoundData
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
 import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
-import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The maximum wait for the start of one speech engine. */
+private val ENGINE_START_WAIT: Duration = 2.seconds
 
 /** The audio of the speech and of the sounds goes to the device of the call. */
 private fun callAttributes(contentType: Int): AudioAttributes = AudioAttributes.Builder()
@@ -31,10 +39,16 @@ private fun callAttributes(contentType: Int): AudioAttributes = AudioAttributes.
     .setContentType(contentType)
     .build()
 
-/** The speech engine of Android. It starts at the first use. */
+/**
+ * The speech engines of Android. The check starts the default engine of the system. If it does not start for
+ * the app, or has no voice for a language, the check starts each other engine of the phone, in their order.
+ */
 internal class AndroidSpeechEngine(private val context: Context, private val log: AppLog) : SpeechEngine {
-    private var engine: CompletableDeferred<TextToSpeech?>? = null
-    private var started: TextToSpeech? = null
+    private class Started(val tts: TextToSpeech, val name: String)
+
+    private class Engine(val packageName: String, val label: String)
+
+    private var started: Started? = null
     private val waiting: ConcurrentHashMap<String, (PlayResult) -> Unit> = ConcurrentHashMap()
     private val counter: AtomicLong = AtomicLong()
 
@@ -59,33 +73,65 @@ internal class AndroidSpeechEngine(private val context: Context, private val log
         }
     }
 
-    private suspend fun ready(): TextToSpeech? {
-        engine?.let { return it.await() }
-        val result: CompletableDeferred<TextToSpeech?> = CompletableDeferred()
-        engine = result
-        var created: TextToSpeech? = null
-        created = TextToSpeech(context) { status ->
-            val tts: TextToSpeech? = created
-            if (status == TextToSpeech.SUCCESS && tts != null) {
+    override suspend fun prepare(languages: List<String>): EngineCheck {
+        started?.let { return EngineCheck.Usable(name = it.name) }
+        val reasons: MutableList<String> = mutableListOf()
+        for (engine in engines()) {
+            val tts: TextToSpeech? = create(engine = engine, reasons = reasons, languages = languages)
+            if (tts != null) {
                 tts.setAudioAttributes(callAttributes(contentType = AudioAttributes.CONTENT_TYPE_SPEECH))
                 tts.setOnUtteranceProgressListener(listener)
-                started = tts
-                result.complete(tts)
-            } else {
-                log.warning(message = "The speech engine of Android did not start: status $status")
-                result.complete(null)
+                started = Started(tts = tts, name = engine.label)
+                log.info(message = "The speech engine of the app is ${engine.label} (${engine.packageName})")
+                return EngineCheck.Usable(name = engine.label)
             }
         }
-        return result.await()
+        return EngineCheck.NotUsable(reason = reasons.joinToString(separator = "; ").ifEmpty { "the phone has no engine" })
+    }
+
+    /** The speech engines of the phone: the default engine of the system first. */
+    private fun engines(): List<Engine> {
+        val default: String? = Settings.Secure.getString(context.contentResolver, Settings.Secure.TTS_DEFAULT_SYNTH)
+        val packages: PackageManager = context.packageManager
+        return packages.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
+            .map { Engine(packageName = it.serviceInfo.packageName, label = it.loadLabel(packages).toString()) }
+            .distinctBy { it.packageName }
+            .sortedByDescending { it.packageName == default }
+    }
+
+    /** Starts the engine. Gives it only if it started for the app and has a voice for each language. */
+    private suspend fun create(engine: Engine, reasons: MutableList<String>, languages: List<String>): TextToSpeech? {
+        val status: CompletableDeferred<Int> = CompletableDeferred()
+        val tts = TextToSpeech(context, { status.complete(it) }, engine.packageName)
+        val result: Int? = try {
+            withTimeoutOrNull(timeout = ENGINE_START_WAIT) { status.await() }
+        } catch (error: CancellationException) {
+            // The connect ended during the check: the engine object does not stay.
+            tts.shutdown()
+            throw error
+        }
+        if (result != TextToSpeech.SUCCESS) {
+            reasons += "${engine.packageName} did not start for the app (status $result)"
+            tts.shutdown()
+            return null
+        }
+        val missing: List<String> =
+            languages.filter { tts.isLanguageAvailable(Locale.forLanguageTag(it)) < TextToSpeech.LANG_AVAILABLE }
+        if (missing.isNotEmpty()) {
+            reasons += "${engine.packageName} has no voice for ${missing.joinToString()}"
+            tts.shutdown()
+            return null
+        }
+        return tts
     }
 
     override suspend fun canSpeak(language: String): Boolean {
-        val tts: TextToSpeech = ready() ?: return false
+        val tts: TextToSpeech = started?.tts ?: return false
         return tts.isLanguageAvailable(Locale.forLanguageTag(language)) >= TextToSpeech.LANG_AVAILABLE
     }
 
     override suspend fun speak(text: String, language: String): PlayResult {
-        val tts: TextToSpeech = ready() ?: return PlayResult.Failed
+        val tts: TextToSpeech = started?.tts ?: return PlayResult.Failed
         if (tts.setLanguage(Locale.forLanguageTag(language)) < TextToSpeech.LANG_AVAILABLE) {
             log.warning(message = "The speech engine has no voice for the language $language")
         }
@@ -100,13 +146,12 @@ internal class AndroidSpeechEngine(private val context: Context, private val log
     }
 
     override fun stop() {
-        started?.stop()
+        started?.tts?.stop()
     }
 
     override fun shutdown() {
-        val tts: TextToSpeech? = started
+        val tts: TextToSpeech? = started?.tts
         started = null
-        engine = null
         waiting.clear()
         tts?.shutdown()
     }
@@ -212,9 +257,4 @@ internal class AndroidSoundPlayer(private val log: AppLog) : SoundPlayer {
     override fun stop() {
         playing?.pause()
     }
-}
-
-/** The gate is always open. It installs no processing of the microphone audio. */
-internal class AlwaysOpenGate : VoiceGate {
-    override val open: StateFlow<Boolean> = MutableStateFlow(true)
 }

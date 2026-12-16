@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
 import io.github.npstash.gustaw.voicecode.core.view.DevicesState
+import io.github.npstash.gustaw.voicecode.core.view.WAITING_TEXT
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
 
@@ -53,6 +54,7 @@ internal fun DevicesScreen(state: DevicesState, onAction: (DevicesAction) -> Uni
             detail = "Bluetooth, then a wired headset, then the speaker",
             chosen = state.automatic,
             inUse = false,
+            waiting = false,
             onClick = { onAction(DevicesAction.Automatic) },
         )
         for (device in state.devices) {
@@ -61,6 +63,7 @@ internal fun DevicesScreen(state: DevicesState, onAction: (DevicesAction) -> Uni
                 detail = kindLabel(device.kind),
                 chosen = device.id == state.selectedByUser,
                 inUse = device.selected,
+                waiting = device.waiting,
                 onClick = { onAction(DevicesAction.Select(deviceId = device.id)) },
             )
         }
@@ -68,7 +71,14 @@ internal fun DevicesScreen(state: DevicesState, onAction: (DevicesAction) -> Uni
 }
 
 @Composable
-private fun DeviceRow(title: String, detail: String, chosen: Boolean, inUse: Boolean, onClick: () -> Unit) {
+private fun DeviceRow(
+    title: String,
+    detail: String,
+    chosen: Boolean,
+    inUse: Boolean,
+    waiting: Boolean,
+    onClick: () -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -81,6 +91,14 @@ private fun DeviceRow(title: String, detail: String, chosen: Boolean, inUse: Boo
                     text = detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (waiting) {
+                Text(
+                    text = WAITING_TEXT,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = signalColors.caution,
+                    modifier = Modifier.padding(end = Spacing.s),
                 )
             }
             if (inUse) {

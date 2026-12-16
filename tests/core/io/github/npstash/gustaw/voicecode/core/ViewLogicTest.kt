@@ -23,6 +23,7 @@ import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
 import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
 import io.github.npstash.gustaw.voicecode.core.view.DevicesState
 import io.github.npstash.gustaw.voicecode.core.view.NavigationAction
+import io.github.npstash.gustaw.voicecode.core.view.heardText
 import io.github.npstash.gustaw.voicecode.core.view.SettingError
 import io.github.npstash.gustaw.voicecode.core.view.SettingValue
 import io.github.npstash.gustaw.voicecode.core.view.SettingsAction
@@ -73,7 +74,10 @@ class ViewLogicTest {
         runCurrent()
 
         val state: ConversationState = conversation.state.value
-        assertEquals(expected = listOf("Old command", "Old reply", "Mumble", "The agent started"), actual = texts(state = state))
+        assertEquals(
+            expected = listOf("Old command", "Old reply", "Heard: \"Mumble\"", "The agent started"),
+            actual = texts(state = state),
+        )
         assertEquals(expected = listOf(true, true, false, false), actual = state.entries.map { it.history })
         assertEquals(expected = EntryKind.NotSent, actual = state.entries[2].kind)
         assertFalse(actual = state.historyLoading)
@@ -396,6 +400,60 @@ class ViewLogicTest {
     }
 
     @Test
+    fun aLocalFileThatTheAppCannotReadOrWriteIsAProblemOfTheViewSettings() = runTest {
+        val app = TestApp(scope = this)
+        val before = """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password"}"""
+        app.configStore.local = before
+        app.configStore.readFailure = "config.json: open failed: EACCES (Permission denied)"
+        // The app starts with the default values, and the view says why.
+        val settings = app.core.settings
+        val problem = SettingError(
+            key = null,
+            reason = "The local file cannot be read: config.json: open failed: EACCES (Permission denied)",
+        )
+        assertEquals(expected = listOf(problem), actual = settings.state.value.errors)
+        assertTrue(actual = settings.state.value.values.all { it.source == ValueSource.Default })
+        assertFalse(actual = settings.state.value.errors.any { it.reason.contains(other = "example-password") })
+
+        // A connect says which values are missing.
+        app.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertEquals(expected = AppView.Settings, actual = app.core.navigation.state.value.view)
+        assertEquals(
+            expected = listOf(null, ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Password),
+            actual = settings.state.value.errors.map { it.key },
+        )
+        assertEquals(expected = emptyList(), actual = app.link.calls)
+
+        // A write does not replace the file that the app cannot read.
+        settings.onAction(SettingsAction.Set(key = ConfigKey.User, value = "other"))
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.User))
+        assertEquals(expected = 0, actual = app.configStore.writes)
+        assertEquals(expected = before, actual = app.configStore.local)
+        assertEquals(
+            expected = listOf(problem, SettingError(key = ConfigKey.User, reason = problem.reason + ". The value is not written")),
+            actual = settings.state.value.errors,
+        )
+        assertFalse(actual = settings.state.value.pendingConnect)
+
+        // The file can be read again, and a write fails: the view says so, and the value is as before.
+        app.configStore.readFailure = null
+        app.configStore.writeFailure = "config.json.tmp: open failed: EROFS (Read-only file system)"
+        settings.onAction(SettingsAction.Set(key = ConfigKey.User, value = "other"))
+        assertEquals(
+            expected = listOf(
+                SettingError(
+                    key = ConfigKey.User,
+                    reason = "The local file cannot be written: config.json.tmp: open failed: EROFS (Read-only file system)",
+                ),
+            ),
+            actual = settings.state.value.errors,
+        )
+        assertEquals(expected = "tester", actual = settings.state.value.values.single { it.key == ConfigKey.User }.value)
+        assertEquals(expected = before, actual = app.configStore.local)
+    }
+
+    @Test
     fun settingsWriteAValidValueAndKeepTheOldValueOtherwise() = runTest {
         val app = TestApp(scope = this)
         app.configStore.local = """{"user": "tester", "password": "example-password", "rejoin_interval_s": 0,
@@ -561,5 +619,151 @@ class ViewLogicTest {
         app.core.session.setMic(on = true)
         runCurrent()
         assertTrue(actual = conversation.state.value.micOn)
+    }
+
+    @Test
+    fun conversationShowsATypedCommandOfTheHistoryOneTime() = runTest {
+        // The command gets "no Hello". The new load has the command already in its history.
+        val app: TestApp = connected()
+        app.link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        refuse(app = app, method = RpcMethod.Typed, codes = listOf(2002))
+        app.core.conversation.onAction(ConversationAction.SendTyped(text = "my text"))
+        runCurrent()
+        val request: String = app.core.conversation.state.value.entries.single().request.orEmpty()
+        app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        app.link.content(json = Examples.entry(seq = 2, kind = "typed", text = "my text", history = true, load = 2))
+        app.link.content(json = Examples.entry(seq = 3, text = "An old reply", history = true, load = 2))
+        // The same text again: the newest entry of the history is the command of the app.
+        app.link.content(json = Examples.entry(seq = 4, kind = "typed", text = "my text", history = true, load = 2))
+        app.link.content(json = Examples.historyEnd(seq = 5, count = 3, load = 2))
+        runCurrent()
+        val entries = app.core.conversation.state.value.entries
+        assertEquals(expected = listOf("my text", "An old reply", "my text"), actual = entries.map { it.text })
+        assertEquals(expected = listOf(false, false, false), actual = entries.map { it.local })
+        assertEquals(expected = listOf(null, null, request), actual = entries.map { it.request })
+        app.link.content(json = Examples.delivery(seq = 6, request = request, result = "accepted", load = 2))
+        runCurrent()
+        assertEquals(
+            expected = listOf(null, null, DeliveryStage.Accepted),
+            actual = app.core.conversation.state.value.entries.map { it.delivery?.stage },
+        )
+    }
+
+    @Test
+    fun conversationShowsTheMicrophoneOffInTheStateLine() = runTest {
+        val app: TestApp = connected()
+        val conversation = app.core.conversation
+        app.link.content(json = Examples.state(seq = 1, state = "Listening"))
+        runCurrent()
+        assertFalse(actual = conversation.state.value.microphoneOff)
+        assertEquals(expected = ConversationPhase.Listening, actual = conversation.state.value.shownPhase)
+        assertEquals(expected = "Microphone on", actual = conversation.state.value.microphoneText)
+
+        // With the microphone off, the service does not listen: the state line does not say Listening.
+        conversation.onAction(ConversationAction.SetMic(on = false))
+        runCurrent()
+        assertTrue(actual = conversation.state.value.microphoneOff)
+        assertNull(actual = conversation.state.value.shownPhase)
+        assertEquals(expected = "Microphone off", actual = conversation.state.value.microphoneText)
+        // The other phases stay.
+        app.link.content(json = Examples.state(seq = 2, state = "Working"))
+        runCurrent()
+        assertTrue(actual = conversation.state.value.microphoneOff)
+        assertEquals(expected = ConversationPhase.Working, actual = conversation.state.value.shownPhase)
+
+        // Without a connection, the switch shows the choice and the state line has no mark.
+        conversation.onAction(ConversationAction.Disconnect)
+        runCurrent()
+        assertFalse(actual = conversation.state.value.micOn)
+        assertFalse(actual = conversation.state.value.microphoneOff)
+    }
+
+    @Test
+    fun anEntryThatWasNotSentShowsEachTextOfTheModelsOneTime() = runTest {
+        assertEquals(
+            expected = "Heard: \"I'll get this.\" or \"Audio test.\"",
+            actual = heardText(text = "I'll get this. / Audio test.", original = "Audio test."),
+        )
+        assertEquals(expected = "Heard: \"Yes.\"", actual = heardText(text = "Yes. / Yes.", original = "Yes."))
+        assertEquals(expected = "Heard: \"Mumble\"", actual = heardText(text = "Mumble", original = null))
+        assertEquals(expected = "Heard: \"Yes.\" or \"Tak.\"", actual = heardText(text = "Yes. / Tak.", original = null))
+        // No part is the original text, or a part is empty: the split is not safe.
+        assertEquals(
+            expected = "Heard: \"Take 1 / 2 of it. / Take half.\"",
+            actual = heardText(text = "Take 1 / 2 of it. / Take half.", original = "Take 1 / 2 of it."),
+        )
+        assertEquals(expected = "Heard: \"Yes. /\"", actual = heardText(text = "Yes. / ", original = "Yes."))
+
+        val app: TestApp = connected()
+        app.link.content(
+            json = Examples.entry(seq = 1, kind = "not_sent", text = "I'll get this. / Audio test.", original = "Audio test."),
+        )
+        app.link.content(json = Examples.entry(seq = 2, kind = "spoken", text = "Yes", original = "Yes."))
+        runCurrent()
+        val entries = app.core.conversation.state.value.entries
+        assertEquals(expected = EntryKind.NotSent, actual = entries[0].kind)
+        assertEquals(expected = "Not sent: too short to be sure", actual = entries[0].title)
+        assertEquals(expected = "Heard: \"I'll get this.\" or \"Audio test.\"", actual = entries[0].text)
+        assertNull(actual = entries[0].original)
+        // Another kind keeps its text, its original text and the label of its kind.
+        assertNull(actual = entries[1].title)
+        assertEquals(expected = "Yes", actual = entries[1].text)
+        assertEquals(expected = "Yes.", actual = entries[1].original)
+    }
+
+    @Test
+    fun devicesShowTheDeviceInUseAndTheDeviceWithoutAVoiceLink() = runTest {
+        val app = TestApp(scope = this)
+        val all = listOf(FakeAudioDevices.speaker, FakeAudioDevices.earpiece, FakeAudioDevices.headset)
+        assertFalse(actual = app.core.devices.state.value.available)
+        runCurrent()
+        // The headset is connected and has no voice link: the call uses the speaker.
+        app.audioDevices.set(devices = all, selectedId = "speaker", waitingId = "bt")
+        runCurrent()
+        val devices = app.core.devices.state.value
+        assertEquals(expected = listOf(true, false, false), actual = devices.devices.map { it.selected })
+        assertEquals(expected = listOf(false, false, true), actual = devices.devices.map { it.waiting })
+        assertTrue(actual = devices.automatic)
+        assertEquals(expected = "Speaker", actual = app.core.conversation.state.value.device)
+        assertEquals(expected = "Car", actual = app.core.conversation.state.value.deviceWaiting)
+        assertEquals(expected = "No voice link to Car.", actual = app.core.conversation.state.value.deviceNote)
+        assertEquals(expected = "Use Car", actual = app.core.conversation.state.value.deviceAction)
+        // The action of the view Conversation asks for the device and does not change the choice.
+        app.core.conversation.onAction(ConversationAction.UseDevice)
+        assertEquals(expected = listOf("use"), actual = app.audioDevices.selections)
+        assertTrue(actual = app.core.devices.state.value.automatic)
+        // The user selects the device that waits: the selection goes out, also for the device of the choice.
+        app.core.devices.onAction(DevicesAction.Select(deviceId = "bt"))
+        app.core.devices.onAction(DevicesAction.Select(deviceId = "bt"))
+        assertEquals(expected = listOf("use", "bt", "bt"), actual = app.audioDevices.selections)
+
+        // The link is open.
+        app.audioDevices.set(devices = all, selectedId = "bt")
+        runCurrent()
+        assertEquals(expected = listOf(false, false, false), actual = app.core.devices.state.value.devices.map { it.waiting })
+        assertNull(actual = app.core.conversation.state.value.deviceWaiting)
+        assertNull(actual = app.core.conversation.state.value.deviceNote)
+        assertNull(actual = app.core.conversation.state.value.deviceAction)
+        assertNull(actual = app.core.conversation.state.value.releaseAction)
+
+        // The call uses the Bluetooth device: the view offers the action that releases it. The choice stays.
+        app.audioDevices.set(devices = all, selectedId = "bt", releaseId = "bt")
+        runCurrent()
+        assertEquals(expected = "Release Car", actual = app.core.conversation.state.value.releaseAction)
+        app.core.conversation.onAction(ConversationAction.ReleaseDevice)
+        assertEquals(expected = "release", actual = app.audioDevices.selections.last())
+        assertEquals(expected = "bt", actual = app.core.devices.state.value.selectedByUser)
+        app.audioDevices.set(devices = all, selectedId = "speaker", waitingId = "bt")
+        runCurrent()
+        assertNull(actual = app.core.conversation.state.value.releaseAction)
+        assertEquals(expected = "Use Car", actual = app.core.conversation.state.value.deviceAction)
+    }
+
+    @Test
+    fun theTextFormOfASettingsActionDoesNotHaveItsValue() {
+        val action = SettingsAction.Set(key = ConfigKey.Password, value = "example-password")
+        assertFalse(actual = action.toString().contains(other = "example-password"))
+        assertTrue(actual = action.toString().contains(other = "Password"))
     }
 }

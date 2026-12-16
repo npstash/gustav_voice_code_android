@@ -17,6 +17,7 @@ enum class RpcMethod(val wireName: String) {
     Typed(wireName = "voice_code.typed"),
     Run(wireName = "voice_code.run"),
     Playback(wireName = "voice_code.playback"),
+    Hold(wireName = "voice_code.hold"),
 }
 
 sealed interface LoginOutcome {
@@ -90,13 +91,25 @@ interface ServiceLink {
 
     suspend fun login(serviceUrl: String, request: LoginRequest, timeout: Duration): LoginOutcome
 
-    /**
-     * Joins the room in the audio mode for calls and publishes the microphone. The track starts muted:
-     * the audio goes out only after `setMicrophoneMuted(false)`.
-     */
+    /** Joins the room. A join switches no audio on: no audio mode, no device selection, no recording. */
     suspend fun join(login: LoginResult): JoinOutcome
 
+    /**
+     * Switches the audio of the call on, if it is off: the audio mode for calls, the device selection and the
+     * voice link. Publishes the microphone of the room, if the room does not have it. The track starts muted:
+     * the audio goes out only after `setMicrophoneMuted(false)`. If the microphone is not published, the audio
+     * is as before the call: off, or kept from the room before.
+     */
+    suspend fun startAudio(): JoinOutcome
+
+    /**
+     * Leaves the room. The recording ends with the room. The audio of the call stays as it is for a limited
+     * time: the link switches it off if no `startAudio` comes in that time.
+     */
     suspend fun leave()
+
+    /** Switches the audio of the call off. */
+    suspend fun stopAudio()
 
     suspend fun setMicrophoneMuted(muted: Boolean)
 

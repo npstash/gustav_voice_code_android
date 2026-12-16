@@ -48,7 +48,7 @@ internal fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> 
         Text(text = "Settings", style = MaterialTheme.typography.titleLarge)
         if (state.pendingConnect) {
             Text(
-                text = "Applies at the next connect",
+                text = "Applies at the next login, also at an automatic one",
                 style = MaterialTheme.typography.labelLarge,
                 color = signalColors.caution,
             )
@@ -112,6 +112,9 @@ private fun SettingCard(value: SettingValue, reasons: List<String>, onEdit: () -
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            value.note?.let { note ->
+                Text(text = note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             for (reason in reasons) {
                 Text(text = reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }

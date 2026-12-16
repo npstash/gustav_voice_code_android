@@ -5,7 +5,11 @@ import io.github.npstash.gustaw.voicecode.core.config.ConfigKey
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ContentItem
 import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
+import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
+import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
+import io.github.npstash.gustaw.voicecode.core.session.NO_ENGINE_TEXT
+import io.github.npstash.gustaw.voicecode.core.session.SpeechEngineUse
 import io.github.npstash.gustaw.voicecode.core.view.CommandsAction
 import io.github.npstash.gustaw.voicecode.core.view.CommandsState
 import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
@@ -15,6 +19,7 @@ import io.github.npstash.gustaw.voicecode.core.view.SettingsAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.TestScope
@@ -161,6 +166,120 @@ class FunctionalTest {
             expected = "\"app\"",
             actual = json(text = app.link.rpc(method = RpcMethod.Hello).last()).jsonObject.getValue("speech_side").toString(),
         )
+    }
+
+    private fun helloSide(app: TestApp): String =
+        json(text = app.link.rpc(method = RpcMethod.Hello).last()).jsonObject.getValue("speech_side").toString()
+
+    private fun engineNote(app: TestApp): String? =
+        app.core.settings.state.value.values.single { it.key == ConfigKey.SpeechSide }.note
+
+    @Test
+    fun withoutASpeechEngineThatTheAppCanUseTheServiceSpeaksAndTheViewsSayWhy() = runTest {
+        val app = TestApp(scope = this)
+        // With the speech side service the app starts no check, and the view Settings has no text about an engine.
+        connect(app = app)
+        assertEquals(expected = 0, actual = app.speechEngine.prepares)
+        assertNull(actual = engineNote(app = app))
+        app.core.conversation.onAction(ConversationAction.Disconnect)
+        runCurrent()
+
+        app.core.settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "app"))
+        assertEquals(expected = "The app checks the speech engine of the phone at the next connect.", actual = engineNote(app = app))
+
+        // No engine of the phone starts for the app: the Hello has the speech side service.
+        app.speechEngine.engineName = null
+        connect(app = app)
+        assertEquals(expected = "\"service\"", actual = helloSide(app = app))
+        assertEquals(expected = NO_ENGINE_TEXT, actual = app.core.conversation.state.value.connectionMessage)
+        assertEquals(expected = SpeechEngineUse.None, actual = app.core.session.speechEngine.value)
+        assertEquals(expected = NO_ENGINE_TEXT, actual = engineNote(app = app))
+        assertTrue(actual = app.log.warnings.any { it.contains(other = "No speech engine that the app can use (no engine starts)") })
+        // The setting stays.
+        assertEquals(expected = "app", actual = app.core.settings.state.value.values.single { it.key == ConfigKey.SpeechSide }.value)
+        assertEquals(expected = "app", actual = app.core.configuration.load().values.single { it.key == ConfigKey.SpeechSide }.text)
+
+        // A rejoin of the same connect starts no new check: the service speaks until the next Connect.
+        assertEquals(expected = 1, actual = app.speechEngine.prepares)
+        app.speechEngine.engineName = "Test engine"
+        val joins: Int = app.link.count(call = "join")
+        app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
+        advanceTimeBy(delayTime = 10.seconds)
+        assertEquals(expected = joins + 1, actual = app.link.count(call = "join"))
+        assertEquals(expected = "\"service\"", actual = helloSide(app = app))
+        assertEquals(expected = 1, actual = app.speechEngine.prepares)
+        app.speechEngine.engineName = null
+
+        // An engine with no voice for one of the languages is not usable.
+        app.core.conversation.onAction(ConversationAction.Disconnect)
+        runCurrent()
+        app.speechEngine.engineName = "Test engine"
+        app.speechEngine.languages -= "pl"
+        connect(app = app)
+        assertEquals(expected = "\"service\"", actual = helloSide(app = app))
+        assertEquals(expected = NO_ENGINE_TEXT, actual = app.core.conversation.state.value.connectionMessage)
+
+        // The user installed an engine and connects again: the app speaks, and the view names the engine.
+        app.core.conversation.onAction(ConversationAction.Disconnect)
+        runCurrent()
+        app.speechEngine.languages += "pl"
+        connect(app = app)
+        assertEquals(expected = "\"app\"", actual = helloSide(app = app))
+        assertNull(actual = app.core.conversation.state.value.connectionMessage)
+        assertEquals(expected = SpeechEngineUse.Used(name = "Test engine"), actual = app.core.session.speechEngine.value)
+        assertEquals(expected = "Speech engine: Test engine", actual = engineNote(app = app))
+    }
+
+    @Test
+    fun aSpeechEngineThatDoesNotSpeakGivesTheSpeechToTheService() = runTest {
+        val app = TestApp(scope = this)
+        app.core.settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "app"))
+        connect(app = app)
+        startItems(app = app)
+        // Two items fail, then one is spoken: the count starts again.
+        app.speechEngine.failing += listOf("One.", "Two.", "Four.", "Five.", "Six.")
+        listOf("One.", "Two.", "Three.", "Four.", "Five.").forEachIndexed { index, text ->
+            app.link.speech(json = Examples.speech(output = "o1", index = index, last = false, text = text))
+        }
+        advanceTimeBy(delayTime = 5.seconds)
+        assertEquals(expected = 1, actual = app.link.rpc(method = RpcMethod.Hello).size)
+        assertEquals(expected = SpeechEngineUse.Used(name = "Test engine"), actual = app.core.session.speechEngine.value)
+
+        // The third item in sequence that fails: a new Hello in the same room, with the speech side service.
+        app.link.speech(json = Examples.speech(output = "o1", index = 5, last = false, text = "Six."))
+        app.link.speech(json = Examples.speech(output = "o1", index = 6, last = true, text = "Seven."))
+        advanceTimeBy(delayTime = 5.seconds)
+        app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        runCurrent()
+        assertEquals(expected = 2, actual = app.link.rpc(method = RpcMethod.Hello).size)
+        assertEquals(expected = "\"service\"", actual = helloSide(app = app))
+        assertEquals(expected = 1, actual = app.link.count(call = "join"))
+        assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
+        assertEquals(expected = NO_ENGINE_TEXT, actual = app.core.conversation.state.value.connectionMessage)
+        assertEquals(expected = SpeechEngineUse.None, actual = app.core.session.speechEngine.value)
+        assertEquals(expected = NO_ENGINE_TEXT, actual = engineNote(app = app))
+        // The app reported each item that it took, and it speaks no item after the change.
+        assertEquals(
+            expected = listOf("failed", "failed", "ended", "failed", "failed", "failed"),
+            actual = app.link.rpc(method = RpcMethod.Playback)
+                .map { json(text = it).jsonObject.getValue("event").toString().trim('"') }
+                .filter { it != "started" },
+        )
+        assertFalse(actual = app.speechEngine.spoken.any { it.contains(other = "Seven.") })
+
+        // A rejoin of the same connect keeps the speech side service, with no new check.
+        val prepares: Int = app.speechEngine.prepares
+        app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
+        advanceTimeBy(delayTime = 1.seconds)
+        assertEquals(expected = 2, actual = app.link.count(call = "join"))
+        assertEquals(expected = "\"service\"", actual = helloSide(app = app))
+        assertEquals(expected = prepares, actual = app.speechEngine.prepares)
+
+        // The next connect of the user checks the engine again.
+        app.core.conversation.onAction(ConversationAction.Disconnect)
+        runCurrent()
+        connect(app = app)
+        assertEquals(expected = "\"app\"", actual = helloSide(app = app))
     }
 
     @Test

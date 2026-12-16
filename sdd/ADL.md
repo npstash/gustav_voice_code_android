@@ -106,3 +106,102 @@
 - 20261215-73 Opus-5.5 8d62de878007 A Hello with the RPC error 1400 gets the same tries as one with the error bad_request
 - 20261215-74 Opus-5.5 8d62de878007 The view Conversation takes the microphone choice only from the session, not from the item state of the service
 - 20261215-75 Opus-5.5 8d62de878007 The wait for the return of the service does not end a reconnect of the SDK
+- 20261215-76 Fable-5.2 9de7ecaefca6 The app selects the audio device of the call from the real route of the system, not only from the connected devices
+- 20261215-77 Fable-5.2 9de7ecaefca6 The class of transport that selects the audio device has no Android type; the audio devices of transport only give it the events of Android
+- 20261215-78 Fable-5.2 9de7ecaefca6 The app changes the route only through the device switch of the SDK and sets no communication device itself
+- 20261215-79 Fable-5.2 9de7ecaefca6 A Bluetooth device whose voice link is closed while it stays connected gives the next device of the automatic order that is not a Bluetooth device
+- 20261215-80 Fable-5.2 9de7ecaefca6 The app tries to open a closed voice link again after 2 s, 5 s and 15 s, then each 30 s, while the device is the choice
+- 20261215-81 Fable-5.2 9de7ecaefca6 A voice link that is not in the real route 4 s after its selection counts as closed
+- 20261215-82 Fable-5.2 9de7ecaefca6 A selection of the user gives a try to open a closed voice link at once and starts the waits again
+- 20261215-83 Fable-5.2 9de7ecaefca6 A change of the devices of the system gives a try at once if the voice link is closed for 5 s or more
+- 20261215-84 Fable-5.2 9de7ecaefca6 During a phone call the app sends no device selection and makes no try; at its end it asks for the voice link at once
+- 20261215-85 Fable-5.2 9de7ecaefca6 The list of the audio devices gives the device in use from the real route and the Bluetooth device that waits for its voice link
+- 20261215-86 Fable-5.2 9de7ecaefca6 The app does not start the recording again after a change of the audio route
+- 20261215-87 Fable-5.2 9de7ecaefca6 During a full reconnect the link handles the event connected of the SDK as the event reconnected
+- 20261215-88 Fable-5.2 9de7ecaefca6 A full reconnect of the SDK with no event for SDK_RECONNECT_MAX gives a rejoin
+- 20261215-89 Fable-5.2 9de7ecaefca6 The state Connected shows no reason of the state before it, only the functions that are off without a permission
+- 20261215-90 Fable-5.2 9de7ecaefca6 A typed entry of the history with the text of a waiting typed command of the app takes the place of the entry of the app; of two such entries the newest one
+- 20261215-91 Fable-5.2 9de7ecaefca6 After a full reconnect the microphone track stays off until the session switches the microphone again
+- 20261215-92 Fable-5.2 9de7ecaefca6 With the microphone off during a connection, the state line shows the mark Microphone off in place of Listening, and the switch has the caution colour
+- 20261215-93 Nestor 9de7ecaefca6 An entry of the kind not_sent shows the title "Not sent: too short to be sure" and the text "Heard:" with each different text of the models one time in quotes, and no original text
+- 20261215-94 Fable-5.2 9de7ecaefca6 The app splits the text of a not_sent entry at " / " only if each part has a text and, with an original text, one part is the original text; else it shows the text whole
+- 20261215-95 Nestor 948466dd6341 A Bluetooth device whose voice link closes without a call is left alone: the app makes no try by itself; this replaces 20261215-80 and 20261215-83
+- 20261215-96 Nestor 948466dd6341 The app uses such a device again when it connects again, when Android reports the link open, when the user selects it or the automatic order, or with the action Use
+- 20261215-97 Nestor 948466dd6341 The action Use with the name of the device is in the view Conversation beside the line about the missing voice link, and in the notification of the foreground service
+- 20261215-98 Nestor 948466dd6341 After a call the app uses the Bluetooth device again by itself if it was in use at the start of the call or the call closed its link, with a limited number of tries; this replaces the try of 20261215-84
+- 20261215-99 Nestor 948466dd6341 A call is a phone call or a call of another app that takes the audio mode or the audio focus
+- 20261215-100 Nestor 948466dd6341 During a call the app sends no audio of the microphone to the service and plays no speech into the call; the microphone switch of the user does not change
+- 20261215-101 Nestor 948466dd6341 The line about a missing voice link is "No voice link to" with the name of the device
+- 20261215-102 Fable-5.2 948466dd6341 The tries after a call come 1 s after its end, then 3 s and 6 s after a try that did not open the link; no try follows the third one
+- 20261215-103 Fable-5.2 948466dd6341 A link that closes at most 3 s before the start of a call or at most 3 s after its end counts as closed by the call
+- 20261215-104 Fable-5.2 948466dd6341 A loss of the audio focus for a time is a call of another app; a loss with no end is not a call
+- 20261215-105 Fable-5.2 948466dd6341 The voice gate is closed during a call; the call gate of transport replaces the always open gate
+- 20261215-106 Fable-5.2 948466dd6341 The room link mutes the playback of the SDK while the voice gate is closed
+- 20261215-107 Fable-5.2 948466dd6341 A Bluetooth device that connects during a call, or that the user asks for during a call, is used after the call
+- 20261215-108 Fable-5.2 948466dd6341 The action Use does not change the choice of the user
+- 20261215-109 Fable-5.2 948466dd6341 The list of the audio devices gives a Bluetooth device as waiting only while its link is down, not while the link opens
+- 20261215-110 Opus-5.5 2dbbc7512969 The room link repeats a request that did not leave the phone because the data channel of the room is not open, for up to 10 s
+- 20261215-111 Nestor 2cb0761ebd83 The app switches the audio on (call mode, device selection, voice link, recording) only after the Welcome of the service; a try that fails before it touches no audio
+- 20261215-112 Nestor 2cb0761ebd83 When a connection that worked is lost, the audio mode, the device and the voice link stay as they are while the app joins again, and the microphone sends nothing
+- 20261215-113 Nestor 2cb0761ebd83 The waits between two logins grow from REJOIN_INTERVAL up to 30 s; a try comes at once when the network returns or changes and when the user selects it; a connection that worked for some time starts the waits again
+- 20261215-114 Fable-5.2 2cb0761ebd83 The audio devices of transport own the device switch of the SDK across the rooms; the SDK gets an audio handler that does nothing
+- 20261215-115 Fable-5.2 2cb0761ebd83 The room link makes and publishes the microphone track only when the session starts the audio after the Welcome
+- 20261215-116 Fable-5.2 2cb0761ebd83 The playback of the SDK is muted while the audio is off
+- 20261215-117 Fable-5.2 2cb0761ebd83 The recording ends with the room at a rejoin: the microphone sign of Android is off until the next Welcome
+- 20261215-118 Fable-5.2 2cb0761ebd83 The audio goes off when no Welcome comes in AUDIO_KEEP_MAX (60 s) after the app left the room, and on again at the next Welcome
+- 20261215-119 Fable-5.2 2cb0761ebd83 The wait between two logins doubles after each try that fails; a connection of REJOIN_STABLE_TIME (30 s) or more starts the waits again
+- 20261215-120 Fable-5.2 2cb0761ebd83 The port NetworkWatch gives the changes of the default network of Android to the session
+- 20261215-121 Fable-5.2 2cb0761ebd83 While the app waits for the next login, the view Conversation shows the button Try now, which sends the action Connect
+- 20261215-122 Fable-5.2 2cb0761ebd83 A change of the network during a try gives the next login with no wait; a Connect of the user outside of a wait starts nothing
+- 20261215-123 Fable-5.2 2cb0761ebd83 The text form of the action that sets a value in the view Settings does not have the value
+- 20261216-01 Nestor de98877d229b The user moves a headset with two hosts by hand: the action Release with the name of the device closes the voice link at once and uses the next device that is not a Bluetooth device; it is in the view Conversation and in the notification, it does not change the choice, and no timed try follows
+- 20261216-02 Nestor de98877d229b After a release the app uses the device again when it connects again, with the action Use, or with a selection in the view Devices
+- 20261216-03 Nestor de98877d229b An end of a voice link that belongs to an earlier link, or that comes before the new link was up, is not an action of the user; a link that does not open at a start of the audio gets a limited number of tries, as after a call
+- 20261216-04 Nestor de98877d229b The audio of the call, the voice link and the calls are state machines: a transition function with states, events and effects and with no Android type, no clock and no coroutine; timers are effects and events with an identity; one transition table; a thin executor runs the effects on one thread; the class of 20261215-77 becomes this machine and its executor
+- 20261216-05 Nestor de98877d229b A typed command shows only the captions waits and failed with the reason
+- 20261216-06 Nestor de98877d229b An entry of the history looks as a new entry
+- 20261216-07 Nestor de98877d229b The timed tries to join again stop after 5 minutes without a connection: the wake lock is released; a return or a change of the network, Try now and Connect give one round of tries; the view and the notification say that the app waits
+- 20261216-08 Nestor de98877d229b A change of a setting applies at the next login, also at an automatic one, and the view Settings says so
+- 20261216-09 Nestor de98877d229b Speech that comes during a call is spoken after the call: the app sends voice_code.hold when the voice gate closes and opens, and again after each Welcome during a call; the mute of the playback stays
+- 20261216-10 Fable-5.2 de98877d229b The call audio machine has three machines that share facts: the life of the audio, the call of the system, and the voice link of the wanted Bluetooth device
+- 20261216-11 Fable-5.2 de98877d229b The selection of the device switch, the timers, the list of the devices and the voice gate are made from the state in one place after each transition; a transition sends none of them itself
+- 20261216-12 Fable-5.2 de98877d229b The life machine of transport keeps the audio for AUDIO_KEEP_MAX after the end of a room; the session has no timer for the audio; this replaces the place of 20261215-118
+- 20261216-13 Fable-5.2 de98877d229b Each event of the system has the number of the start of the audio of its listener; the machine ignores an event of an earlier start and a timer that its state does not have
+- 20261216-14 Fable-5.2 de98877d229b The settle time is CALL_WINDOW (3 s) after the start of the audio, after the end of a call and after the app left a link that was open or opening; in it an end of an open link gives new tries, and a Bluetooth device that shows up gets new tries if its link does not open
+- 20261216-15 Fable-5.2 de98877d229b In the state Opening the report of an end of a voice link is ignored in the settle time: the timer LINK_OPEN_WAIT tells if the link opens
+- 20261216-16 Fable-5.2 de98877d229b The app does not read the route that the system has at the start of the audio; only a later event of the route shows a voice link
+- 20261216-17 Fable-5.2 de98877d229b A route of the system that shows a Bluetooth device does not take a device that the user released
+- 20261216-18 Fable-5.2 de98877d229b A link that the user asked for with Use or with a selection gets no new try, also in the settle time and during the tries after a call
+- 20261216-19 Fable-5.2 de98877d229b A release during a call, and a release during the tries, ends the restore of the device; a release of the user is kept across a call
+- 20261216-20 Fable-5.2 de98877d229b A microphone that is not published at the start of the audio leaves the audio as it was: off after a start from off, kept with its running time limit else
+- 20261216-21 Fable-5.2 de98877d229b The foreground service stays while the app makes no timed try, so that the change of the network and the notification can start a try; only the wake lock is released
+- 20261216-22 Fable-5.2 de98877d229b One round of tries after the end of the timed tries has REJOIN_ROUND_TIME (1 min), with the waits from REJOIN_INTERVAL
+- 20261216-23 Fable-5.2 de98877d229b The notification has the action Try now while the app makes no timed try
+- 20261216-24 Fable-5.2 de98877d229b A typed command whose call has no answer yet shows no caption
+- 20261216-25 Fable-5.2 de98877d229b The hold of the outputs goes out in the queue of the playback reports, before the speech player stops; with the speech side app the player drops its items with no playback report
+- 20261216-26 Fable-5.2 de98877d229b A hold that the service refuses with bad_request or with the RPC error 1400 gives one INFO line and no other effect
+- 20261216-27 Fable-5.2 de98877d229b A room without the microphone track after a full reconnect of the SDK still gives a new join; the app does not publish the track itself
+- 20261216-28 Fable-5.2 de98877d229b The measuring program of the audio round trip is a Python program in tests/roundtrip with its own runtime in .local_assets; it reads the key and the secret of the LiveKit server only from the environment
+- 20261216-29 Fable-5.2 c215dac93f9d A voice link that ends while the app has no room is never an action of the user: the link is parked, the app sends no selection, and the next room starts the tries of a call
+- 20261216-30 Fable-5.2 c215dac93f9d While the audio is on without a room, the audio devices play their own silent track with the usage for voice communication, so that Android leaves the audio mode for calls to the app; no recording runs
+- 20261216-31 Fable-5.2 c215dac93f9d A report of a closed voice link removes a Bluetooth route from the facts of the call audio machine
+- 20261216-32 Fable-5.2 c215dac93f9d The audio devices give the audio mode, the change of the focus, the state of the voice link and the number of the recordings to the machine as they are; the transition function decides what they mean
+- 20261216-33 Fable-5.2 c215dac93f9d A call has three sources: a phone call mode, a loss of the focus for a time, and two or more recordings for voice communication on the phone; a loss of the focus with no end alone is no call
+- 20261216-34 Fable-5.2 c215dac93f9d After a loss of the focus with no end the app asks for the focus again at the next room and at the end of the next call, with its own request, and never during a call
+- 20261216-35 Fable-5.2 c215dac93f9d The end of a call starts the settle time only when the route shows the link as up; an ask of the user starts the settle time; this replaces the end of a call in 20261216-14
+- 20261216-36 Fable-5.2 c215dac93f9d A link that does not open at the start of the audio gets one new try; a link after a call or after a time without a room gets three new tries
+- 20261216-37 Fable-5.2 c215dac93f9d The action Release is offered while the link is up, while the app asks for it, while it waits for a new try, and while the link is parked
+- 20261216-38 Fable-5.2 c215dac93f9d An error of the read or the write of the local file is a result of the port ConfigStore with its reason; the app starts with the default values, and it does not write a local file that it cannot read
+- 20261216-39 Fable-5.2 c215dac93f9d With the speech side app the session checks the speech engine before each Hello of a login; with no usable engine the Hello has the speech side service for this connection, the setting stays, and the views say why
+- 20261216-40 Fable-5.2 c215dac93f9d A usable speech engine starts for the app and has a voice for English and for Polish; the default engine of the system comes first, then each other engine of the package manager
+- 20261216-41 Fable-5.2 c215dac93f9d After 3 speech items in sequence that the engine does not speak, the app sends Hello again with the speech side service in the same room; the service speaks until the next Connect of the user; the items after the failure get no report
+- 20261216-42 Fable-5.2 c215dac93f9d The view Settings shows at the speech side app the result of the last check of the engine; before the first check it says that the check comes at the next connect
+- 20261216-43 Fable-5.2 2f95d335c218 The source of a call "another app records" counts only the recordings of other apps: the state callback of the recorder of the SDK takes the own recording out of the number; this replaces the number of two recordings in 20261216-33
+- 20261216-44 Fable-5.2 2f95d335c218 The source "another app records" follows the reports of the recordings only after they stayed the same for OTHER_RECORDING_WAIT, at its start and at its end
+- 20261216-45 Fable-5.2 2f95d335c218 Without a room no step gives a release that the user did not do: a call that ends with no Bluetooth route and an ask with no try left give a parked link
+- 20261216-46 Fable-5.2 2f95d335c218 The app makes no request for the audio focus itself: only the start of the audio asks for it, and after a loss with no end the app stays without the focus until then; this replaces 20261216-34
+- 20261216-47 Fable-5.2 2f95d335c218 The result "no usable speech engine" stays until the next Connect of the user: a rejoin starts no new check
+- 20261216-48 Fable-5.2 2f95d335c218 The app does not write a local file that is not a valid JSON object: the same rule as for a file that it cannot read
+- 20261216-49 Fable-5.2 db0182042b64 The class Microphone watches the recorder of the SDK: a recorder that runs while the track is off is stopped by a change of the track from on to off, in which a buffer callback gives only silence
+- 20261216-50 Fable-5.2 db0182042b64 The audio devices count the recorders of the app for each room; a room that the app left has no entry, and a late report of it changes nothing; this replaces the one fact of 20261216-43
+- 20261216-51 Fable-5.2 220d585155b4 The app stops a recorder of the SDK only while its own class Microphone wants the track off, not when the SDK or the server switched the track off; it makes one stop for each start of the recorder

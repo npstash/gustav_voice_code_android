@@ -39,10 +39,37 @@ data class EntryDelivery(
     val reason: String? = null,
 )
 
+/** The title of a spoken command that the service did not send to the agent. */
+const val NOT_SENT_TITLE: String = "Not sent: too short to be sure"
+
+/** The text of the state line and of the microphone switch while the microphone is off. */
+const val MICROPHONE_OFF_TEXT: String = "Microphone off"
+const val MICROPHONE_ON_TEXT: String = "Microphone on"
+
+/** The label of the action that starts the next login at once, while the app waits for it. */
+const val RETRY_TEXT: String = "Try now"
+
+/** The separator that the service puts between the texts of its models in an entry that it did not send. */
+private const val MODEL_TEXT_SEPARATOR: String = " / "
+
+/**
+ * The text of an entry that the service did not send: each different text of the models one time, in quotes.
+ * The split is safe if each part has a text and, with an original text, one part is the original text.
+ * A text that cannot be split safely shows whole.
+ */
+fun heardText(text: String, original: String?): String {
+    val parts: List<String> = text.split(MODEL_TEXT_SEPARATOR).map { it.trim() }
+    val safe: Boolean = parts.none { it.isEmpty() } && (original == null || original.trim() in parts)
+    val texts: List<String> = if (safe) parts.distinct() else listOf(text.trim())
+    return "Heard: " + texts.joinToString(separator = " or ") { "\"$it\"" }
+}
+
 data class ConversationEntry(
     val id: Long?,
     val kind: EntryKind,
     val text: String,
+    /** The title of the entry in place of the label of its kind, or null. */
+    val title: String? = null,
     val original: String? = null,
     val language: String? = null,
     val noticeKind: String? = null,
@@ -60,6 +87,8 @@ data class ConversationState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionMessage: String? = null,
     val micOn: Boolean = true,
+    /** The app waits for the next login: Connect gives the login at once. */
+    val canRetry: Boolean = false,
     val conversationState: ConversationPhase? = null,
     val agent: String? = null,
     val agentState: AgentState? = null,
@@ -67,11 +96,40 @@ data class ConversationState(
     val status: String? = null,
     val entries: List<ConversationEntry> = emptyList(),
     val historyLoading: Boolean = false,
+    /** The name of the audio device that the call uses now. */
     val device: String? = null,
+    /** The name of the selected Bluetooth device while it has no voice link, or null. */
+    val deviceWaiting: String? = null,
+    /** The name of the Bluetooth device that the call uses and that the user can release, or null. */
+    val deviceRelease: String? = null,
     val canSend: Boolean = false,
     /** The load of the content: the load of the last item `Connected`. */
     val load: Int = 0,
-)
+) {
+    /** The service gets no audio of the microphone because the user switched it off, during a connection. */
+    val microphoneOff: Boolean
+        get() = connection == ConnectionState.Connected && !micOn
+
+    /** The text of the microphone switch. */
+    val microphoneText: String
+        get() = if (micOn) MICROPHONE_ON_TEXT else MICROPHONE_OFF_TEXT
+
+    /** The phase of the conversation for the state line. With the microphone off, the service does not listen. */
+    val shownPhase: ConversationPhase?
+        get() = if (microphoneOff && conversationState == ConversationPhase.Listening) null else conversationState
+
+    /** The line about the audio device that has no voice link, or null. */
+    val deviceNote: String?
+        get() = deviceWaiting?.let { "No voice link to $it." }
+
+    /** The label of the action that asks for this device, or null. */
+    val deviceAction: String?
+        get() = deviceWaiting?.let { "Use $it" }
+
+    /** The label of the action that releases the Bluetooth device in use, or null. */
+    val releaseAction: String?
+        get() = deviceRelease?.let { "Release $it" }
+}
 
 sealed interface ConversationAction {
     data object Connect : ConversationAction
@@ -83,6 +141,12 @@ sealed interface ConversationAction {
     data class SendTyped(val text: String) : ConversationAction
 
     data object OpenDevices : ConversationAction
+
+    /** Asks for the Bluetooth device that has no voice link. */
+    data object UseDevice : ConversationAction
+
+    /** Closes the voice link of the Bluetooth device in use, so that the user can move the device. */
+    data object ReleaseDevice : ConversationAction
 }
 
 /** The logic of the view Conversation: turns the actions and the content items into states. */
@@ -91,7 +155,7 @@ class ConversationLogic(
     private val configuration: Configuration,
     private val navigation: NavigationLogic,
     private val settings: SettingsLogic,
-    devices: AudioDevices,
+    private val devices: AudioDevices,
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
@@ -103,12 +167,16 @@ class ConversationLogic(
     init {
         // The session is the only owner of the microphone choice of the user.
         scope.launch {
-            session.state.collect { current: SessionState -> mutableState.update { it.copy(micOn = current.micOn) } }
+            session.state.collect { current: SessionState ->
+                mutableState.update { it.copy(micOn = current.micOn, canRetry = current.waiting) }
+            }
         }
         scope.launch {
             devices.list.collect { list: AudioDeviceList ->
                 val name: String? = list.devices.firstOrNull { it.id == list.selectedId }?.name
-                mutableState.update { it.copy(device = name) }
+                val waiting: String? = list.devices.firstOrNull { it.id == list.waitingId }?.name
+                val release: String? = list.devices.firstOrNull { it.id == list.releaseId }?.name
+                mutableState.update { it.copy(device = name, deviceWaiting = waiting, deviceRelease = release) }
             }
         }
     }
@@ -120,6 +188,8 @@ class ConversationLogic(
             is ConversationAction.SetMic -> session.setMic(on = action.on)
             is ConversationAction.SendTyped -> sendTyped(text = action.text.trim())
             is ConversationAction.OpenDevices -> navigation.onAction(NavigationAction.Open(view = AppView.Devices))
+            is ConversationAction.UseDevice -> devices.useWaiting()
+            is ConversationAction.ReleaseDevice -> devices.releaseBluetooth()
         }
     }
 
@@ -229,11 +299,13 @@ class ConversationLogic(
     )
 
     private fun onEntry(state: ConversationState, item: EntryItem): ConversationState {
+        val notSent: Boolean = item.kind == EntryKind.NotSent
         val entry = ConversationEntry(
             id = item.id,
             kind = item.kind,
-            text = item.text,
-            original = item.original,
+            text = if (notSent) heardText(text = item.text, original = item.original) else item.text,
+            title = if (notSent) NOT_SENT_TITLE else null,
+            original = if (notSent) null else item.original,
             language = item.language,
             noticeKind = item.noticeKind,
             agent = item.agent,
@@ -244,6 +316,21 @@ class ConversationLogic(
             // The first entry of the history replaces the entries of the service. The entries of the app stay after it.
             val (own: List<ConversationEntry>, others: List<ConversationEntry>) = state.entries.partition { it.local }
             val before: List<ConversationEntry> = if (state.historyLoading) others else emptyList()
+            if (item.kind == EntryKind.Typed) {
+                // The history has a typed command of the app that waits for its result: its entry takes the place
+                // of the entry of the app. The newest entry of the history with the text is the command.
+                val waiting: ConversationEntry? = own.firstOrNull { it.text == item.text }
+                    ?: before.lastOrNull { it.history && it.request != null && it.text == item.text }
+                if (waiting != null) {
+                    val merged: ConversationEntry = entry.copy(request = waiting.request, delivery = waiting.delivery)
+                    val earlier: List<ConversationEntry> =
+                        before.map { if (it === waiting) it.copy(request = null, delivery = null) else it }
+                    return state.copy(
+                        entries = trim(entries = earlier + merged + own.filter { it !== waiting }),
+                        historyLoading = true,
+                    )
+                }
+            }
             return state.copy(entries = trim(entries = before + entry + own), historyLoading = true)
         }
         if (item.kind != EntryKind.Typed) {

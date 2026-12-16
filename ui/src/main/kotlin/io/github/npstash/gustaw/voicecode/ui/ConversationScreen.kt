@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,9 +38,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
@@ -51,6 +52,8 @@ import io.github.npstash.gustaw.voicecode.core.view.ConversationEntry
 import io.github.npstash.gustaw.voicecode.core.view.ConversationState
 import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
 import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
+import io.github.npstash.gustaw.voicecode.core.view.MICROPHONE_OFF_TEXT
+import io.github.npstash.gustaw.voicecode.core.view.RETRY_TEXT
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
 import java.time.Instant
@@ -94,18 +97,25 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                     OutlinedButton(onClick = { onAction(ConversationAction.Disconnect) }) { Text(text = "Disconnect") }
                 }
             }
-            state.connectionMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.connection == ConnectionState.Connected) {
-                        signalColors.caution
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                )
+            if (state.connectionMessage != null || state.canRetry) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = state.connectionMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.connection == ConnectionState.Connected) {
+                            signalColors.caution
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.canRetry) {
+                        Spacer(modifier = Modifier.width(Spacing.s))
+                        Button(onClick = { onAction(ConversationAction.Connect) }) { Text(text = RETRY_TEXT) }
+                    }
+                }
             }
-            if (state.conversationState != null || state.agent != null) {
+            if (state.conversationState != null || state.agent != null || state.microphoneOff) {
                 ConversationLine(state = state)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -113,15 +123,46 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                     checked = state.micOn,
                     onCheckedChange = { on -> onAction(ConversationAction.SetMic(on = on)) },
                     enabled = !idle,
+                    colors = SwitchDefaults.colors(
+                        uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+                        uncheckedTrackColor = signalColors.caution,
+                        uncheckedBorderColor = signalColors.caution,
+                    ),
                 )
                 Spacer(modifier = Modifier.width(Spacing.s))
                 Text(
-                    text = if (state.micOn) "Microphone on" else "Microphone off",
+                    text = state.microphoneText,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (state.microphoneOff) FontWeight.Bold else null,
+                    color = if (state.microphoneOff) signalColors.caution else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = { onAction(ConversationAction.OpenDevices) }) {
                     Text(text = state.device ?: "Audio device", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            state.releaseAction?.let { label ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { onAction(ConversationAction.ReleaseDevice) }) {
+                        Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            state.deviceNote?.let { note ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = signalColors.caution,
+                        modifier = Modifier.weight(1f),
+                    )
+                    state.deviceAction?.let { label ->
+                        Spacer(modifier = Modifier.width(Spacing.s))
+                        Button(onClick = { onAction(ConversationAction.UseDevice) }) {
+                            Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
@@ -132,7 +173,17 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
 private fun ConversationLine(state: ConversationState) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            state.conversationState?.let { phase ->
+            if (state.microphoneOff) {
+                Text(
+                    text = MICROPHONE_OFF_TEXT,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .background(color = signalColors.caution, shape = MaterialTheme.shapes.small)
+                        .padding(horizontal = Spacing.s, vertical = Spacing.xs),
+                )
+            }
+            state.shownPhase?.let { phase ->
                 Text(
                     text = phaseLabel(phase),
                     style = MaterialTheme.typography.labelLarge,
@@ -207,7 +258,7 @@ private fun EntryRow(entry: ConversationEntry) {
         fromUser -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
-    Box(modifier = Modifier.fillMaxWidth().alpha(if (entry.history) 0.7f else 1f), contentAlignment = alignment) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Column(
             modifier = Modifier
                 .widthIn(max = 320.dp)
@@ -215,7 +266,8 @@ private fun EntryRow(entry: ConversationEntry) {
                 .padding(horizontal = Spacing.m, vertical = Spacing.s),
         ) {
             Text(
-                text = listOfNotNull(entryLabel(entry.kind), clockTime(entry.time)).joinToString(separator = " · "),
+                text = listOfNotNull(entry.title ?: entryLabel(entry.kind), clockTime(entry.time))
+                    .joinToString(separator = " · "),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (entry.kind == EntryKind.NotSent) signalColors.caution else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -232,28 +284,26 @@ private fun EntryRow(entry: ConversationEntry) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            entry.delivery?.let { delivery -> DeliveryLine(delivery = delivery) }
+            entry.delivery?.let { delivery -> deliveryCaption(delivery = delivery) }?.let { caption ->
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (entry.delivery?.stage == DeliveryStage.Failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        signalColors.caution
+                    },
+                )
+            }
         }
     }
 }
 
-@Composable
-private fun DeliveryLine(delivery: EntryDelivery) {
-    val reason: String = delivery.reason?.let { ": $it" }.orEmpty()
-    Text(
-        text = when (delivery.stage) {
-            DeliveryStage.Sending -> "sending"
-            DeliveryStage.Waiting -> "waits"
-            DeliveryStage.Accepted -> "accepted"
-            DeliveryStage.Failed -> "failed$reason"
-        },
-        style = MaterialTheme.typography.labelMedium,
-        color = when (delivery.stage) {
-            DeliveryStage.Accepted -> signalColors.positive
-            DeliveryStage.Failed -> MaterialTheme.colorScheme.error
-            else -> signalColors.caution
-        },
-    )
+/** The caption of a typed command: only a command that waits or that failed has one. */
+private fun deliveryCaption(delivery: EntryDelivery): String? = when (delivery.stage) {
+    DeliveryStage.Waiting -> "waits"
+    DeliveryStage.Failed -> "failed" + delivery.reason?.let { ": $it" }.orEmpty()
+    DeliveryStage.Sending, DeliveryStage.Accepted -> null
 }
 
 @Composable

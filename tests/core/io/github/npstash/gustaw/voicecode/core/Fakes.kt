@@ -13,10 +13,13 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
+import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
+import io.github.npstash.gustaw.voicecode.core.ports.LocalText
 import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.LoginOutcome
+import io.github.npstash.gustaw.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.Permissions
 import io.github.npstash.gustaw.voicecode.core.ports.PlayResult
@@ -35,6 +38,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -62,6 +66,10 @@ class FakeServiceLink : ServiceLink {
     /** The answers of the next logins. An empty list gives a successful login. */
     val loginAnswers: ArrayDeque<LoginOutcome?> = ArrayDeque()
     var joinOutcome: JoinOutcome = JoinOutcome.Joined
+    var audioOutcome: JoinOutcome = JoinOutcome.Joined
+
+    /** The audio of the call is on. The call `stopAudio` is in the list only if it switched the audio off. */
+    var audioOn: Boolean = false
     var welcomeSpeechSide: SpeechSide? = null
     var administrator: Boolean = true
     var rpcAnswer: (RpcCall) -> RpcOutcome? = { null }
@@ -111,8 +119,23 @@ class FakeServiceLink : ServiceLink {
         return joinOutcome
     }
 
+    override suspend fun startAudio(): JoinOutcome {
+        calls += "startAudio"
+        if (audioOutcome is JoinOutcome.Joined) {
+            audioOn = true
+        }
+        return audioOutcome
+    }
+
     override suspend fun leave() {
         calls += "leave"
+    }
+
+    override suspend fun stopAudio() {
+        if (audioOn) {
+            calls += "stopAudio"
+        }
+        audioOn = false
     }
 
     override suspend fun setMicrophoneMuted(muted: Boolean) {
@@ -155,8 +178,14 @@ class FakeAudioDevices : AudioDevices {
     /** The selections of the logic: a device ID, or `automatic`. */
     val selections: MutableList<String> = mutableListOf()
 
-    fun set(devices: List<AudioDevice>, selectedId: String?) {
-        mutableList.value = AudioDeviceList(active = true, devices = devices, selectedId = selectedId)
+    fun set(devices: List<AudioDevice>, selectedId: String?, waitingId: String? = null, releaseId: String? = null) {
+        mutableList.value = AudioDeviceList(
+            active = true,
+            devices = devices,
+            selectedId = selectedId,
+            waitingId = waitingId,
+            releaseId = releaseId,
+        )
     }
 
     override fun select(deviceId: String) {
@@ -166,6 +195,14 @@ class FakeAudioDevices : AudioDevices {
 
     override fun selectAutomatic() {
         selections += "automatic"
+    }
+
+    override fun useWaiting() {
+        selections += "use"
+    }
+
+    override fun releaseBluetooth() {
+        selections += "release"
     }
 
     companion object {
@@ -184,6 +221,17 @@ class FakeSpeechEngine : SpeechEngine {
     /** Each text with its language, and the stops, in their order. */
     val spoken: MutableList<String> = mutableListOf()
     var speakTime: Duration = 100.milliseconds
+
+    /** The name of the engine that the app can use, or null if no engine starts for the app. */
+    var engineName: String? = "Test engine"
+    var prepares: Int = 0
+
+    override suspend fun prepare(languages: List<String>): EngineCheck {
+        prepares += 1
+        val name: String = engineName ?: return EngineCheck.NotUsable(reason = "no engine starts")
+        val missing: List<String> = languages.filter { it !in this.languages }
+        return if (missing.isEmpty()) EngineCheck.Usable(name = name) else EngineCheck.NotUsable(reason = "no voice for $missing")
+    }
 
     override suspend fun canSpeak(language: String): Boolean = language in languages
 
@@ -224,6 +272,16 @@ class FakeSoundPlayer : SoundPlayer {
     override fun stop() = Unit
 }
 
+class FakeNetwork : NetworkWatch {
+    private val mutableChanges: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
+    override val changes: Flow<Unit> = mutableChanges
+
+    /** The network of the phone returns or changes. */
+    fun change() {
+        mutableChanges.tryEmit(Unit)
+    }
+}
+
 class FakeGate : VoiceGate {
     override val open: MutableStateFlow<Boolean> = MutableStateFlow(true)
 }
@@ -231,13 +289,22 @@ class FakeGate : VoiceGate {
 class FakeConfigStore(var defaults: String = DEFAULTS_JSON, var local: String? = LOCAL_JSON) : ConfigStore {
     var writes: Int = 0
 
+    /** The reason for which the local file cannot be read, or cannot be written. */
+    var readFailure: String? = null
+    var writeFailure: String? = null
+
     override fun readDefaults(): String = defaults
 
-    override fun readLocal(): String? = local
+    override fun readLocal(): LocalText {
+        readFailure?.let { return LocalText.NotReadable(reason = it) }
+        return local?.let { LocalText.Present(text = it) } ?: LocalText.Absent
+    }
 
-    override fun writeLocal(text: String) {
+    override fun writeLocal(text: String): String? {
+        writeFailure?.let { return it }
         writes += 1
         local = text
+        return null
     }
 }
 
@@ -259,6 +326,10 @@ class FakeForeground : ForegroundControl {
 
     override fun update(state: ConnectionState) {
         calls += "update:$state"
+    }
+
+    override fun setIdle(idle: Boolean) {
+        calls += "idle:$idle"
     }
 
     override fun stop() {
@@ -325,6 +396,7 @@ class TestApp(scope: TestScope) {
     val speechEngine: FakeSpeechEngine = FakeSpeechEngine()
     val soundPlayer: FakeSoundPlayer = FakeSoundPlayer()
     val gate: FakeGate = FakeGate()
+    val network: FakeNetwork = FakeNetwork()
     val configStore: FakeConfigStore = FakeConfigStore()
     val foreground: FakeForeground = FakeForeground()
     val permissions: FakePermissions = FakePermissions()
@@ -338,6 +410,7 @@ class TestApp(scope: TestScope) {
                 speechEngine = speechEngine,
                 soundPlayer = soundPlayer,
                 voiceGate = gate,
+                networkWatch = network,
                 configStore = configStore,
                 foregroundControl = foreground,
                 permissions = permissions,

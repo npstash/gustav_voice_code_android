@@ -21,6 +21,9 @@ private const val NOTIFICATION_ID: Int = 1
 private const val ACTION_SHOW: String = "io.github.npstash.gustaw.voicecode.SHOW"
 private const val ACTION_END: String = "io.github.npstash.gustaw.voicecode.END"
 private const val ACTION_DISCONNECT: String = "io.github.npstash.gustaw.voicecode.DISCONNECT"
+private const val ACTION_USE_DEVICE: String = "io.github.npstash.gustaw.voicecode.USE_DEVICE"
+private const val ACTION_RELEASE_DEVICE: String = "io.github.npstash.gustaw.voicecode.RELEASE_DEVICE"
+private const val ACTION_RETRY: String = "io.github.npstash.gustaw.voicecode.RETRY"
 private const val EXTRA_STATE: String = "state"
 private const val WAKE_LOCK_TAG: String = "voicecode:connection"
 
@@ -33,7 +36,47 @@ private fun stateText(context: Context, state: ConnectionState): String = contex
     },
 )
 
-private fun notification(context: Context, state: ConnectionState): Notification {
+/**
+ * What the notification shows beside the state of the connection: the label of the action for a device without
+ * a voice link, the label of the action that releases the Bluetooth device in use, and if the app makes no
+ * timed try to connect.
+ */
+data class NotificationContent(
+    val useAction: String? = null,
+    val releaseAction: String? = null,
+    val idle: Boolean = false,
+)
+
+/** Keeps the processor on with the screen off, on battery too, while the app connects or is connected. */
+class ConnectionWakeLock(private val context: Context) {
+    private var lock: PowerManager.WakeLock? = null
+
+    @SuppressLint("WakelockTimeout")
+    fun hold() {
+        if (lock == null) {
+            lock = context.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+                .also { it.acquire() }
+        }
+    }
+
+    fun release() {
+        lock?.let { if (it.isHeld) it.release() }
+        lock = null
+    }
+}
+
+private fun serviceAction(context: Context, request: Int, action: String, label: String): Notification.Action {
+    val intent: PendingIntent = PendingIntent.getService(
+        context,
+        request,
+        Intent(context, VoiceService::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    return Notification.Action.Builder(null, label, intent).build()
+}
+
+private fun notification(context: Context, state: ConnectionState, content: NotificationContent): Notification {
     val manager: NotificationManager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
         NotificationChannel(CHANNEL_ID, context.getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW),
@@ -44,22 +87,39 @@ private fun notification(context: Context, state: ConnectionState): Notification
         Intent(context, MainActivity::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    val disconnect: PendingIntent = PendingIntent.getService(
-        context,
-        1,
-        Intent(context, VoiceService::class.java).setAction(ACTION_DISCONNECT),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-    return Notification.Builder(context, CHANNEL_ID)
+    val builder: Notification.Builder = Notification.Builder(context, CHANNEL_ID)
         .setContentTitle(context.getString(R.string.app_name))
-        .setContentText(stateText(context = context, state = state))
+        .setContentText(
+            if (content.idle) context.getString(R.string.state_idle) else stateText(context = context, state = state),
+        )
         .setSmallIcon(R.drawable.ic_notification)
         .setContentIntent(open)
         .setOngoing(true)
         .addAction(
-            Notification.Action.Builder(null, context.getString(R.string.notification_disconnect), disconnect).build(),
+            serviceAction(
+                context = context,
+                request = 1,
+                action = ACTION_DISCONNECT,
+                label = context.getString(R.string.notification_disconnect),
+            ),
         )
-        .build()
+    if (content.idle) {
+        builder.addAction(
+            serviceAction(
+                context = context,
+                request = 4,
+                action = ACTION_RETRY,
+                label = context.getString(R.string.notification_retry),
+            ),
+        )
+    }
+    content.useAction?.let { label ->
+        builder.addAction(serviceAction(context = context, request = 2, action = ACTION_USE_DEVICE, label = label))
+    }
+    content.releaseAction?.let { label ->
+        builder.addAction(serviceAction(context = context, request = 3, action = ACTION_RELEASE_DEVICE, label = label))
+    }
+    return builder.build()
 }
 
 /**
@@ -67,19 +127,18 @@ private fun notification(context: Context, state: ConnectionState): Notification
  * while the app is connected or reconnecting, also with the screen off.
  */
 class VoiceService : Service() {
-    private var wakeLock: PowerManager.WakeLock? = null
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // An action of the notification has no state: the notification keeps the state of the session.
         val state: ConnectionState =
             intent?.getStringExtra(EXTRA_STATE)?.let { name -> ConnectionState.entries.firstOrNull { it.name == name } }
-                ?: ConnectionState.Connecting
+                ?: graph().core.session.state.value.connection
         // Each start of a foreground service must show its notification, also a start that ends the service.
         try {
             startForeground(
                 NOTIFICATION_ID,
-                notification(context = this, state = state),
+                notification(context = this, state = state, content = graph().foreground.content),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
             )
         } catch (error: IllegalStateException) {
@@ -95,14 +154,16 @@ class VoiceService : Service() {
                 stopSelf()
             }
             ACTION_DISCONNECT -> graph().core.conversation.onAction(ConversationAction.Disconnect)
-            else -> holdWakeLock()
+            ACTION_USE_DEVICE -> graph().core.conversation.onAction(ConversationAction.UseDevice)
+            ACTION_RELEASE_DEVICE -> graph().core.conversation.onAction(ConversationAction.ReleaseDevice)
+            ACTION_RETRY -> graph().core.conversation.onAction(ConversationAction.Connect)
+            else -> graph().wakeLock.hold()
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        graph().wakeLock.release()
         super.onDestroy()
     }
 
@@ -113,21 +174,37 @@ class VoiceService : Service() {
         graph().core.session.fail(message = "The foreground service did not start: ${error.javaClass.simpleName}")
         stopSelf()
     }
-
-    /** Keeps the processor on with the screen off, on battery too, while the service runs. */
-    @SuppressLint("WakelockTimeout")
-    private fun holdWakeLock() {
-        if (wakeLock == null) {
-            wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
-                .also { it.acquire() }
-        }
-    }
 }
 
 /** Starts and ends the foreground service, and updates its notification. */
-class ServiceForegroundControl(private val context: Context, private val log: AppLog) : ForegroundControl {
+class ServiceForegroundControl(
+    private val context: Context,
+    private val wakeLock: ConnectionWakeLock,
+    private val log: AppLog,
+) : ForegroundControl {
     private var started: Boolean = false
+    private var shown: ConnectionState = ConnectionState.Connecting
+
+    var content: NotificationContent = NotificationContent()
+        private set
+
+    /** Shows or removes the actions for the Bluetooth device in the notification. */
+    fun showDeviceActions(use: String?, release: String?) {
+        content = content.copy(useAction = use, releaseAction = release)
+        update(state = shown)
+    }
+
+    /** The service stays, so that a change of the network and the notification can start a try. */
+    override fun setIdle(idle: Boolean) {
+        if (idle == content.idle) {
+            return
+        }
+        content = content.copy(idle = idle)
+        if (started) {
+            if (idle) wakeLock.release() else wakeLock.hold()
+        }
+        update(state = shown)
+    }
 
     override fun start(state: ConnectionState): Boolean {
         started = false
@@ -144,13 +221,17 @@ class ServiceForegroundControl(private val context: Context, private val log: Ap
     }
 
     override fun update(state: ConnectionState) {
+        shown = state
         if (started) {
-            context.getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, notification(context = context, state = state))
+            context.getSystemService(NotificationManager::class.java).notify(
+                NOTIFICATION_ID,
+                notification(context = context, state = state, content = content),
+            )
         }
     }
 
     override fun stop() {
+        content = content.copy(idle = false)
         if (!started) {
             return
         }

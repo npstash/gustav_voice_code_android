@@ -83,6 +83,12 @@ data class PlaybackReport(
     val event: PlaybackEvent,
 )
 
+/** Active: the service holds the outputs of the conversation until the hold ends. */
+@Serializable
+data class Hold(
+    val active: Boolean,
+)
+
 @Serializable
 data class Accepted(
     val request: String? = null,

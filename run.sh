@@ -190,10 +190,12 @@ case "$command" in
             echo "No file $file" >&2
             exit 1
         fi
-        device_state="$(adb get-state 2>/dev/null | tr -d '\r' || true)"
+        # The message of adb stays visible: it tells the cause, e.g. no adb program, no device, a device that
+        # is not authorized, or more than one device.
+        device_state="$(adb get-state | tr -d '\r' || true)"
         if [[ "$device_state" != "device" ]]; then
-            echo "No device is ready: adb get-state gives '${device_state:-no answer}'." >&2
-            echo "Connect the device, allow USB debugging on it, and run this command again." >&2
+            echo "No device is ready: adb get-state gives '${device_state:-no state}'. The line before this one gives the cause." >&2
+            echo "No adb program: set ADB. More than one device: set ANDROID_SERIAL. Else connect the device and allow USB debugging on it." >&2
             exit 1
         fi
         if [[ "${2:-}" == "--internal" ]]; then

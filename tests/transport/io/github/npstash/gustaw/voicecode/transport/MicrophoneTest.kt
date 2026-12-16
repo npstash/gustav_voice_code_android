@@ -3,6 +3,7 @@ package io.github.npstash.gustaw.voicecode.transport
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
+import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,9 +39,9 @@ private class FakeRoom(private val scope: TestScope) : MicrophoneTrack {
     private inner class Publication : MicrophonePublication {
         override var muted: Boolean = false
             set(value) {
-                // The SDK does nothing for the same value, and it switches the track for a new one.
+                // The SDK does nothing for the same value, and it switches its track itself for a new one.
                 if (value != field) {
-                    enabled = !value
+                    sdkTrack = !value
                     field = value
                 }
             }
@@ -60,10 +61,11 @@ private class FakeRoom(private val scope: TestScope) : MicrophoneTrack {
     /** Gets each report of the recorder. */
     var onRecorder: (Boolean) -> Unit = {}
 
-    /** The track gives only silence during a change that stops the recorder. */
-    private var silence: Boolean = false
+    /** The gate of the app for the buffers of the recorder: the real class. */
+    private val gate: SilenceGate = SilenceGate(setTrack = { on -> sdkTrack = on })
 
-    override var enabled: Boolean = false
+    /** The track of the SDK. The SDK and the server can switch it without the gate. */
+    private var sdkTrack: Boolean = false
         set(value) {
             val before: Boolean = field
             field = value
@@ -71,6 +73,13 @@ private class FakeRoom(private val scope: TestScope) : MicrophoneTrack {
             if (publication != null && before != value) {
                 setRecorder(runs = value)
             }
+        }
+
+    override var enabled: Boolean
+        get() = sdkTrack
+        set(value) {
+            gate.switch(on = value)
+            listen()
         }
 
     override var publication: MicrophonePublication? = Publication()
@@ -83,10 +92,27 @@ private class FakeRoom(private val scope: TestScope) : MicrophoneTrack {
 
     override fun stopRecorder() {
         forcedStops += 1
-        silence = true
-        enabled = true
-        enabled = false
-        silence = false
+        gate.stopRecorder()
+        listen()
+    }
+
+    /** The server mutes or unmutes the publication: the SDK switches its track. */
+    fun serverMute(muted: Boolean) {
+        publication?.muted = muted
+        listen()
+    }
+
+    /** The room sends the buffer of the recorder now: tells if the sound of the microphone is in it. */
+    fun hearsNow(): Boolean {
+        if (!sdkTrack || publication == null) {
+            return false
+        }
+        val buffer: ByteBuffer = ByteBuffer.allocateDirect(BUFFER_SIZE)
+        for (index in 0 until BUFFER_SIZE) {
+            buffer.put(index, 1)
+        }
+        gate.filter(buffer = buffer, bytesRead = BUFFER_SIZE)
+        return (0 until BUFFER_SIZE).any { buffer.get(it) != 0.toByte() }
     }
 
     /** The recorder starts by itself, e.g. after a change of the audio of the system. */
@@ -104,7 +130,7 @@ private class FakeRoom(private val scope: TestScope) : MicrophoneTrack {
     }
 
     private fun listen() {
-        heard = heard || (enabled && publication != null && !silence)
+        heard = heard || hearsNow()
     }
 
     fun removePublication() {
@@ -120,6 +146,10 @@ private class FakeRoom(private val scope: TestScope) : MicrophoneTrack {
             setRecorder(runs = true)
         }
         removed = null
+    }
+
+    private companion object {
+        const val BUFFER_SIZE: Int = 8
     }
 }
 
@@ -195,6 +225,25 @@ class MicrophoneTest {
         advanceTimeBy(delayTime = 1.seconds)
         assertFalse(actual = quiet.room.recorder)
         assertFalse(actual = quiet.room.heard)
+    }
+
+    @Test
+    fun aMuteOfTheServerWithTheSwitchOnGetsNoStopOfTheAppAndTheSoundComesBack() = runTest {
+        val setup = Setup(scope = this)
+        advanceTimeBy(delayTime = 1.seconds)
+        setup.microphone.setMuted(muted = false)
+        assertTrue(actual = setup.room.hearsNow())
+        val stops: Int = setup.room.forcedStops
+
+        // The server mutes the track. The recorder starts by itself in this time.
+        setup.room.serverMute(muted = true)
+        assertFalse(actual = setup.room.hearsNow())
+        setup.room.startRecorder()
+        advanceTimeBy(delayTime = 2.seconds)
+        // The switch of the user is on: the app does not stop the recorder, and it starts no silence.
+        assertEquals(expected = stops, actual = setup.room.forcedStops)
+        setup.room.serverMute(muted = false)
+        assertTrue(actual = setup.room.hearsNow())
     }
 
     @Test

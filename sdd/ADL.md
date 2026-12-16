@@ -204,3 +204,4 @@
 - 20261216-48 Fable-5.2 2f95d335c218 The app does not write a local file that is not a valid JSON object: the same rule as for a file that it cannot read
 - 20261216-49 Fable-5.2 db0182042b64 The class Microphone watches the recorder of the SDK: a recorder that runs while the track is off is stopped by a change of the track from on to off, in which a buffer callback gives only silence
 - 20261216-50 Fable-5.2 db0182042b64 The audio devices count the recorders of the app for each room; a room that the app left has no entry, and a late report of it changes nothing; this replaces the one fact of 20261216-43
+- 20261216-51 Fable-5.2 220d585155b4 The app stops a recorder of the SDK only while its own class Microphone wants the track off, not when the SDK or the server switched the track off; it makes one stop for each start of the recorder

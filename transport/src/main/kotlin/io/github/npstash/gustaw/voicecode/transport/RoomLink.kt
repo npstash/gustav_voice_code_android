@@ -29,7 +29,6 @@ import io.livekit.android.room.track.Track
 import io.livekit.android.rpc.RpcError
 import io.livekit.android.util.flow
 import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -47,7 +46,7 @@ import livekit.org.webrtc.audio.JavaAudioDeviceModule
  * it replaces the audio of the recorder with silence, before the SDK can send it.
  */
 private class SdkMicrophoneTrack(private val room: Room, private val track: LocalAudioTrack) : MicrophoneTrack {
-    private val silent: AtomicBoolean = AtomicBoolean(true)
+    private val gate: SilenceGate = SilenceGate(setTrack = { on -> track.enabled = on })
 
     init {
         track.setAudioBufferCallback(
@@ -60,11 +59,7 @@ private class SdkMicrophoneTrack(private val room: Room, private val track: Loca
                     bytesRead: Int,
                     captureTimeNs: Long,
                 ): Long {
-                    if (silent.get()) {
-                        for (index in 0 until minOf(bytesRead, buffer.capacity())) {
-                            buffer.put(index, 0)
-                        }
-                    }
+                    gate.filter(buffer = buffer, bytesRead = bytesRead)
                     // No time of the capture is given, as without this callback.
                     return 0L
                 }
@@ -83,21 +78,10 @@ private class SdkMicrophoneTrack(private val room: Room, private val track: Loca
     override var enabled: Boolean
         get() = track.enabled
         set(value) {
-            if (!value) {
-                silent.set(true)
-            }
-            track.enabled = value
-            if (value) {
-                silent.set(false)
-            }
+            gate.switch(on = value)
         }
 
-    override fun stopRecorder() {
-        // The buffer has only silence during this change.
-        silent.set(true)
-        track.enabled = true
-        track.enabled = false
-    }
+    override fun stopRecorder() = gate.stopRecorder()
 
     override val publication: MicrophonePublication?
         get() = room.localParticipant.getTrackPublicationByName(MICROPHONE_TRACK)?.let { Publication(publication = it) }
@@ -152,7 +136,6 @@ internal class RoomLink(
             return JoinOutcome.NotPossible(message = "The address of the room is not a wss:// address")
         }
         val recorder = RoomKey()
-        audio.onRoomStarted(room = recorder)
         val room: Room = LiveKit.create(
             appContext = context,
             options = RoomOptions(
@@ -212,6 +195,8 @@ internal class RoomLink(
         )
         val active = Joined(room = room, recorder = recorder, jobs = jobs, texts = texts)
         joined = active
+        // From here a leave ends the room: no key of a room stays in the audio devices.
+        audio.onRoomStarted(room = recorder)
         return try {
             room.connect(login.url, login.token)
             log.info(message = "Joined the room ${login.room} as ${login.identity}")

@@ -67,6 +67,8 @@ internal class Microphone(
     private var reconnected: Boolean = false
     private var last: MicrophonePublication? = null
     private var wait: Job? = null
+    /** This class wants the track off. The SDK or the server can switch the track too: that is not this fact. */
+    private var off: Boolean = true
     private var recorderRuns: Boolean = false
     private var recorderWatch: Job? = null
 
@@ -83,16 +85,16 @@ internal class Microphone(
     private fun watchRecorder() {
         recorderWatch?.cancel()
         recorderWatch = null
-        if (!recorderRuns || track.enabled) {
+        if (!recorderRuns || !off) {
             return
         }
         recorderWatch = scope.launch {
             delay(duration = RECORDER_OFF_WAIT)
-            if (recorderRuns && !track.enabled) {
+            if (recorderRuns && off) {
                 log.info(message = "The recorder of the SDK runs while the microphone is off: the app stops it")
                 track.stopRecorder()
                 delay(duration = RECORDER_OFF_WAIT)
-                if (recorderRuns && !track.enabled) {
+                if (recorderRuns && off) {
                     log.warning(message = "The recorder of the SDK still runs while the microphone is off")
                 }
             }
@@ -165,6 +167,7 @@ internal class Microphone(
      */
     private fun apply() {
         val silent: Boolean = muted || reconnecting || reconnected
+        off = silent
         if (silent) {
             track.enabled = false
         }
@@ -182,6 +185,7 @@ internal class Microphone(
     private fun offerAgain() {
         if (track.publication == null) {
             last?.muted = false
+            off = true
             track.enabled = false
             watchRecorder()
         }

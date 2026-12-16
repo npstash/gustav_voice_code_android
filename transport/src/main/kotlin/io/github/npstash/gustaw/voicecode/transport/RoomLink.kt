@@ -16,6 +16,7 @@ import io.livekit.android.AudioType
 import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
 import io.livekit.android.RoomOptions
+import io.livekit.android.audio.AudioBufferCallback
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
@@ -27,6 +28,8 @@ import io.livekit.android.room.track.LocalTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.rpc.RpcError
 import io.livekit.android.util.flow
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -39,8 +42,36 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 
-/** The microphone track of the SDK. It finds the publication by its name in the room. */
+/**
+ * The microphone track of the SDK. It finds the publication by its name in the room. While the track is off,
+ * it replaces the audio of the recorder with silence, before the SDK can send it.
+ */
 private class SdkMicrophoneTrack(private val room: Room, private val track: LocalAudioTrack) : MicrophoneTrack {
+    private val silent: AtomicBoolean = AtomicBoolean(true)
+
+    init {
+        track.setAudioBufferCallback(
+            object : AudioBufferCallback {
+                override fun onBuffer(
+                    buffer: ByteBuffer,
+                    audioFormat: Int,
+                    channelCount: Int,
+                    sampleRate: Int,
+                    bytesRead: Int,
+                    captureTimeNs: Long,
+                ): Long {
+                    if (silent.get()) {
+                        for (index in 0 until minOf(bytesRead, buffer.capacity())) {
+                            buffer.put(index, 0)
+                        }
+                    }
+                    // No time of the capture is given, as without this callback.
+                    return 0L
+                }
+            },
+        )
+    }
+
     private class Publication(private val publication: LocalTrackPublication) : MicrophonePublication {
         override var muted: Boolean
             get() = publication.muted
@@ -52,8 +83,21 @@ private class SdkMicrophoneTrack(private val room: Room, private val track: Loca
     override var enabled: Boolean
         get() = track.enabled
         set(value) {
+            if (!value) {
+                silent.set(true)
+            }
             track.enabled = value
+            if (value) {
+                silent.set(false)
+            }
         }
+
+    override fun stopRecorder() {
+        // The buffer has only silence during this change.
+        silent.set(true)
+        track.enabled = true
+        track.enabled = false
+    }
 
     override val publication: MicrophonePublication?
         get() = room.localParticipant.getTrackPublicationByName(MICROPHONE_TRACK)?.let { Publication(publication = it) }
@@ -71,17 +115,28 @@ internal class RoomLink(
 ) : ServiceLink {
     private class Joined(
         val room: Room,
+        /** The key of the recorder of this room for the audio devices. */
+        val recorder: Any,
         val jobs: MutableList<Job>,
         val texts: Channel<CompletableDeferred<LinkEvent?>>,
         var microphone: Microphone? = null,
     )
 
     private val loginClient: LoginClient = LoginClient()
-    private val recorderState: JavaAudioDeviceModule.AudioRecordStateCallback =
-        object : JavaAudioDeviceModule.AudioRecordStateCallback {
-            override fun onWebRtcAudioRecordStart() = audio.onOwnRecording(active = true)
 
-            override fun onWebRtcAudioRecordStop() = audio.onOwnRecording(active = false)
+    /** The state callback of the recorder of one room. The recorder calls it on its own thread. */
+    private fun recorderState(key: Any): JavaAudioDeviceModule.AudioRecordStateCallback =
+        object : JavaAudioDeviceModule.AudioRecordStateCallback {
+            override fun onWebRtcAudioRecordStart() = report(running = true)
+
+            override fun onWebRtcAudioRecordStop() = report(running = false)
+
+            private fun report(running: Boolean) {
+                scope.launch {
+                    audio.onOwnRecording(room = key, running = running)
+                    joined?.takeIf { it.recorder === key }?.microphone?.onRecorder(running = running)
+                }
+            }
         }
     private val eventQueue: Channel<LinkEvent> = Channel(capacity = Channel.UNLIMITED)
     private var joined: Joined? = null
@@ -96,6 +151,8 @@ internal class RoomLink(
         if (!login.url.startsWith("wss://")) {
             return JoinOutcome.NotPossible(message = "The address of the room is not a wss:// address")
         }
+        val recorder = Any()
+        audio.onRoomStarted(room = recorder)
         val room: Room = LiveKit.create(
             appContext = context,
             options = RoomOptions(
@@ -111,7 +168,7 @@ internal class RoomLink(
                     audioOutputType = AudioType.CallAudioType(),
                     audioHandler = audio.sdkHandler,
                     // The SDK itself only writes a log line at the start and at the stop of its recorder.
-                    javaAudioDeviceModuleCustomizer = { builder -> builder.setAudioRecordStateCallback(recorderState) },
+                    javaAudioDeviceModuleCustomizer = { builder -> builder.setAudioRecordStateCallback(recorderState(key = recorder)) },
                 ),
             ),
         )
@@ -153,7 +210,7 @@ internal class RoomLink(
                     .collect { playing -> room.setSpeakerMute(!playing) }
             },
         )
-        val active = Joined(room = room, jobs = jobs, texts = texts)
+        val active = Joined(room = room, recorder = recorder, jobs = jobs, texts = texts)
         joined = active
         return try {
             room.connect(login.url, login.token)
@@ -231,6 +288,7 @@ internal class RoomLink(
         active.texts.close()
         active.room.disconnect()
         active.room.release()
+        audio.onRoomEnded(room = active.recorder)
         audio.roomLeft()
         log.info(message = "Left the room")
     }

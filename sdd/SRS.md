@@ -82,6 +82,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The user switches the microphone off or on (UI-01).
 - **Basic Flow:** The app shall mute or unmute its audio track. The connection and the speech of the replies continue. After a connect, the microphone is on.
+- While the microphone is off, the app shall run no recording of the microphone, also after a reconnect (REQ-004) and after a call (REQ-010) with the switch off. A recording that the SDK starts in this state shall end in 1 s, and no audio of the microphone shall go out in this time.
 
 #### REQ-008 — Call mode
 

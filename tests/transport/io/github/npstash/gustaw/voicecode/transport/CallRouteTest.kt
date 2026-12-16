@@ -138,7 +138,8 @@ private class FakeSystem(private val scope: TestScope) {
 
         fun onRecordings(voice: Int) = machine.send(event = AudioEvent.Recordings(audio = audio, voice = voice))
 
-        fun onOwnRecording(active: Boolean) = machine.send(event = AudioEvent.OwnRecording(audio = audio, active = active))
+        fun onOwnRecording(active: Boolean) =
+            machine.send(event = AudioEvent.OwnRecordings(audio = audio, running = if (active) 1 else 0))
 
         fun use() = machine.send(event = AudioEvent.Use)
 

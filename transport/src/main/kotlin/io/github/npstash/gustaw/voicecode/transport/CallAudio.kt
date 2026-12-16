@@ -77,8 +77,8 @@ internal class CallAudio(
     private var active: Active? = null
     private var silence: AudioTrack? = null
 
-    /** The recorder of the SDK runs, as its state callback reports it. */
-    private var ownRecording: Boolean = false
+    /** The recorders of the SDK that run, as their state callbacks report it. A room is a key of the room link. */
+    private val ownRecorders: OwnRecorders<Any> = OwnRecorders()
 
     private val mutableGate: MutableStateFlow<Boolean> = MutableStateFlow(true)
     private val mutableOn: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -156,7 +156,7 @@ internal class CallAudio(
         audioManager.registerAudioRecordingCallback(started.onRecordings, main)
         // The route of the system at this time is from before the start: only a later event shows a voice link.
         route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = audioManager.mode)))
-        route.send(event = AudioEvent.OwnRecording(audio = audio, active = ownRecording))
+        route.send(event = AudioEvent.OwnRecordings(audio = audio, running = ownRecorders.running))
         sendRecordings(audio = audio)
         created.start()
     }
@@ -170,15 +170,28 @@ internal class CallAudio(
     private fun voiceRecordings(configs: List<AudioRecordingConfiguration>): Int =
         configs.count { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_COMMUNICATION }
 
+    /** A room starts: its recorder can report from now. */
+    fun onRoomStarted(room: Any) {
+        ownRecorders.roomStarted(room = room)
+    }
+
+    /** A room ended: its recorder does not count any more, also if its stop comes later or never. */
+    fun onRoomEnded(room: Any) {
+        ownRecorders.roomEnded(room = room)
+        sendOwnRecordings()
+    }
+
     /**
-     * The recorder of the SDK started or stopped. The recorder calls this function on its own thread. Android
-     * does not tell which app has a recording: this report takes the recording of the app out of the count.
+     * The recorder of the room started or stopped. Android does not tell which app has a recording: this
+     * report takes the recordings of the app out of the count.
      */
-    fun onOwnRecording(active: Boolean) {
-        main.post {
-            ownRecording = active
-            this.active?.let { route.send(event = AudioEvent.OwnRecording(audio = it.audio, active = active)) }
-        }
+    fun onOwnRecording(room: Any, running: Boolean) {
+        ownRecorders.report(room = room, running = running)
+        sendOwnRecordings()
+    }
+
+    private fun sendOwnRecordings() {
+        active?.let { route.send(event = AudioEvent.OwnRecordings(audio = it.audio, running = ownRecorders.running)) }
     }
 
     private fun voiceAttributes(): AudioAttributes = AudioAttributes.Builder()

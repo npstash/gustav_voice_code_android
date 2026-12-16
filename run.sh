@@ -186,31 +186,60 @@ case "$command" in
         adb shell am force-stop "$app_id" ;;
     config)
         file="${1:?Usage: run.sh config FILE [--internal]}"
+        if [[ ! -f "$file" ]]; then
+            echo "No file $file" >&2
+            exit 1
+        fi
+        device_state="$(adb get-state 2>/dev/null | tr -d '\r' || true)"
+        if [[ "$device_state" != "device" ]]; then
+            echo "No device is ready: adb get-state gives '${device_state:-no answer}'." >&2
+            echo "Connect the device, allow USB debugging on it, and run this command again." >&2
+            exit 1
+        fi
         if [[ "${2:-}" == "--internal" ]]; then
-            # The file goes through the input of the command: no copy of it stays in a shared folder of the device.
-            adb shell "run-as $app_id sh -c 'mkdir -p files && cat > files/config.json'" <"$file"
+            folder="files"
         else
-            # The app writes the file itself: a file that the shell user pushes can have rights that the app
-            # cannot read. Without run-as, the file is pushed.
-            target="/sdcard/Android/data/$app_id/files/config.json"
-            adb shell mkdir -p "/sdcard/Android/data/$app_id/files"
-            if ! adb shell "run-as $app_id true" >/dev/null 2>&1; then
-                # run-as needs the debug build of the app on the device.
-                echo "run-as is not possible for $app_id: the app is not installed, or it is not the debug build." >&2
-                echo "The file is pushed as the shell user. The app can have no right to read it:" >&2
-                echo "open the view Settings; if it says 'The local file cannot be read', install the debug build and run this command again." >&2
-                adb push "$(host_path "$file")" "$target"
-                exit 0
-            fi
-            if ! adb shell "run-as $app_id sh -c 'cat > $target'" <"$file"; then
-                echo "The app could not write $target: a file of another user can be there. Remove it on the device (adb shell rm $target) and run this command again." >&2
+            folder="/sdcard/Android/data/$app_id/files"
+            adb shell mkdir -p "$folder"
+        fi
+        target="$folder/config.json"
+        # The file goes into a temporary file next to the target, and a move puts it in place: a transfer that
+        # fails leaves the file from before, and no empty file.
+        temporary="$folder/config.json.new"
+        if ! adb shell "run-as $app_id true" >/dev/null 2>&1; then
+            # run-as needs the debug build of the app on the device.
+            echo "run-as is not possible for $app_id: the app is not installed, or it is not the debug build." >&2
+            if [[ "$folder" == "files" ]]; then
+                echo "The internal folder of the app needs run-as. Nothing is written." >&2
                 exit 1
             fi
-            # The check reads the file as the app, and prints nothing of it.
-            if ! adb shell "run-as $app_id sh -c 'cat $target > /dev/null'"; then
-                echo "The app cannot read $target: remove the file on the device (adb shell rm $target) and run this command again." >&2
+            echo "The file is pushed as the shell user. The app can have no right to read it:" >&2
+            echo "open the view Settings; if it says 'The local file cannot be read', install the debug build and run this command again." >&2
+            if ! adb push "$(host_path "$file")" "$temporary" || ! adb shell mv "$temporary" "$target"; then
+                adb shell rm -f "$temporary" || true
+                echo "The transfer into the folder $folder failed. The file $target is as before." >&2
                 exit 1
             fi
+            exit 0
+        fi
+        # The app writes the file itself: a file that the shell user pushes can have rights that the app cannot
+        # read. With --internal, no copy of the file stays in a shared folder of the device.
+        size="$(wc -c <"$file" | tr -d ' ')"
+        written=""
+        if adb shell "run-as $app_id sh -c 'mkdir -p $folder && cat > $temporary'" <"$file"; then
+            written="$(adb shell "run-as $app_id sh -c 'wc -c < $temporary'" | tr -d ' \r\n' || true)"
+        fi
+        if [[ "$written" != "$size" ]] || ! adb shell "run-as $app_id mv $temporary $target"; then
+            adb shell "run-as $app_id rm -f $temporary" || true
+            echo "The app could not write the file into the folder $folder (${written:-0} of $size bytes)." >&2
+            echo "The file $target is as before. A file or a folder of another user can be in the way:" >&2
+            echo "look at the folder (adb shell ls -la $folder), remove what is in the way, and run this command again." >&2
+            exit 1
+        fi
+        # The check reads the file as the app, and prints nothing of it.
+        if ! adb shell "run-as $app_id sh -c 'cat $target > /dev/null'"; then
+            echo "The app cannot read $target in the folder $folder: remove the file on the device (adb shell rm $target) and run this command again." >&2
+            exit 1
         fi ;;
     config-show)
         # Prints the keys and the values that are not secret. It prints no part of the password.

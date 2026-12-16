@@ -202,3 +202,5 @@
 - 20261216-46 Fable-5.2 2f95d335c218 The app makes no request for the audio focus itself: only the start of the audio asks for it, and after a loss with no end the app stays without the focus until then; this replaces 20261216-34
 - 20261216-47 Fable-5.2 2f95d335c218 The result "no usable speech engine" stays until the next Connect of the user: a rejoin starts no new check
 - 20261216-48 Fable-5.2 2f95d335c218 The app does not write a local file that is not a valid JSON object: the same rule as for a file that it cannot read
+- 20261216-49 Fable-5.2 db0182042b64 The class Microphone watches the recorder of the SDK: a recorder that runs while the track is off is stopped by a change of the track from on to off, in which a buffer callback gives only silence
+- 20261216-50 Fable-5.2 db0182042b64 The audio devices count the recorders of the app for each room; a room that the app left has no entry, and a late report of it changes nothing; this replaces the one fact of 20261216-43

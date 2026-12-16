@@ -4,6 +4,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -12,6 +13,12 @@ import kotlinx.coroutines.launch
 
 /** The maximum wait for the publication of the microphone in a connected room, before the app joins again. */
 internal val MICROPHONE_RETURN_WAIT: Duration = 5.seconds
+
+/**
+ * The wait before the app stops a recorder of the SDK that runs while the track is off. The reports of a
+ * start and of a stop of the recorder come some time after the change.
+ */
+internal val RECORDER_OFF_WAIT: Duration = 300.milliseconds
 
 /** A publication of the microphone track. It shows the mute to the service. */
 internal interface MicrophonePublication {
@@ -26,6 +33,12 @@ internal interface MicrophoneTrack {
 
     /** The publication that the room has now, or null. */
     val publication: MicrophonePublication?
+
+    /**
+     * Stops the recorder of the SDK while the track is off. The SDK stops its recorder only at a change of the
+     * track from on to off: this function makes such a change, and no audio of the microphone goes out in it.
+     */
+    fun stopRecorder()
 }
 
 /**
@@ -36,6 +49,10 @@ internal interface MicrophoneTrack {
  * the SDK publishes the track again at the correct time. If no publication comes, it ends the connection.
  *
  * The changes of the publication and the events of the room can come in each order.
+ *
+ * The SDK starts its recorder when the room starts to send the track, also when the track is off, and it stops
+ * the recorder only at a change of the track from on to off. Thus this class watches the recorder: a recorder
+ * that runs while the track is off is stopped.
  */
 internal class Microphone(
     private val track: MicrophoneTrack,
@@ -50,6 +67,37 @@ internal class Microphone(
     private var reconnected: Boolean = false
     private var last: MicrophonePublication? = null
     private var wait: Job? = null
+    private var recorderRuns: Boolean = false
+    private var recorderWatch: Job? = null
+
+    /** The recorder of the SDK of this room started or stopped. */
+    fun onRecorder(running: Boolean) {
+        recorderRuns = running
+        watchRecorder()
+    }
+
+    /**
+     * Stops the recorder if it still runs with the track off after the wait. A stop that is on its way needs
+     * no action: its report comes in the wait.
+     */
+    private fun watchRecorder() {
+        recorderWatch?.cancel()
+        recorderWatch = null
+        if (!recorderRuns || track.enabled) {
+            return
+        }
+        recorderWatch = scope.launch {
+            delay(duration = RECORDER_OFF_WAIT)
+            if (recorderRuns && !track.enabled) {
+                log.info(message = "The recorder of the SDK runs while the microphone is off: the app stops it")
+                track.stopRecorder()
+                delay(duration = RECORDER_OFF_WAIT)
+                if (recorderRuns && !track.enabled) {
+                    log.warning(message = "The recorder of the SDK still runs while the microphone is off")
+                }
+            }
+        }
+    }
 
     fun setMuted(muted: Boolean) {
         this.muted = muted
@@ -107,6 +155,8 @@ internal class Microphone(
     /** Ends the work for this room. */
     fun close() {
         stopWait()
+        recorderWatch?.cancel()
+        recorderWatch = null
     }
 
     /**
@@ -122,6 +172,7 @@ internal class Microphone(
             track.publication?.muted = silent
         }
         track.enabled = !silent
+        watchRecorder()
     }
 
     /**
@@ -132,6 +183,7 @@ internal class Microphone(
         if (track.publication == null) {
             last?.muted = false
             track.enabled = false
+            watchRecorder()
         }
     }
 

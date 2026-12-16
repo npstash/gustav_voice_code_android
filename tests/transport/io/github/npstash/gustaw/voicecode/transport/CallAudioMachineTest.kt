@@ -162,13 +162,13 @@ class CallAudioMachineTest {
             assertFalse(actual = gateOpen(step = step))
             assertTrue(actual = step.effects.filterIsInstance<AudioEffect.Log>().any { it.message.contains(other = "another app records") })
         },
-        Case(row = Row.C1, given = noHeadset.copy(call = Call(focus = Focus.Lost, voiceRecordings = 2, ownRecording = true, otherSince = 6)), event = timer(kind = TimerKind.OtherRecording, id = 6)) { step ->
+        Case(row = Row.C1, given = noHeadset.copy(call = Call(focus = Focus.Lost, voiceRecordings = 2, ownRecordings = 1, otherSince = 6)), event = timer(kind = TimerKind.OtherRecording, id = 6)) { step ->
             // After a loss of the focus with no end the app still sees a call of another app that records.
             assertFalse(actual = gateOpen(step = step))
         },
-        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 1, ownRecording = true)), event = recordings(voice = 2)) { step ->
+        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 1, ownRecordings = 1)), event = recordings(voice = 2)) { step ->
             // A second recording shows: it is no call yet.
-            assertEquals(expected = Call(voiceRecordings = 2, ownRecording = true, otherSince = 20), actual = step.state.call)
+            assertEquals(expected = Call(voiceRecordings = 2, ownRecordings = 1, otherSince = 20), actual = step.state.call)
             assertEquals(expected = listOf<AudioEffect>(AudioEffect.StartTimer(timer = AudioTimer(kind = TimerKind.OtherRecording, id = 20), duration = 500.milliseconds)), actual = step.effects)
         },
         Case(row = Row.C6, given = noHeadset, event = recordings(voice = 1)) { step ->
@@ -176,21 +176,21 @@ class CallAudioMachineTest {
             assertEquals(expected = 20, actual = step.state.call.otherSince)
             assertFalse(actual = step.state.call.active)
         },
-        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 1, ownRecording = true)), event = AudioEvent.OwnRecording(audio = AUDIO, active = false)) { step ->
+        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 1, ownRecordings = 1)), event = AudioEvent.OwnRecordings(audio = AUDIO, running = 0)) { step ->
             // The own recorder stopped, and Android did not report it yet.
             assertEquals(expected = 20, actual = step.state.call.otherSince)
             assertFalse(actual = step.state.call.active)
         },
-        Case(row = Row.C7, given = noHeadset.copy(call = Call(voiceRecordings = 1, otherSince = 6)), event = AudioEvent.OwnRecording(audio = AUDIO, active = true)) { step ->
+        Case(row = Row.C7, given = noHeadset.copy(call = Call(voiceRecordings = 1, otherSince = 6)), event = AudioEvent.OwnRecordings(audio = AUDIO, running = 1)) { step ->
             // The recording was the own one.
-            assertEquals(expected = Call(voiceRecordings = 1, ownRecording = true), actual = step.state.call)
+            assertEquals(expected = Call(voiceRecordings = 1, ownRecordings = 1), actual = step.state.call)
             assertEquals(expected = listOf(TimerKind.OtherRecording), actual = cancelled(step = step))
             assertEquals(expected = 1, actual = step.effects.size)
         },
         Case(row = Row.C7, given = noHeadset.copy(call = Call(voiceRecordings = 1, otherSince = 6)), event = recordings(voice = 0)) { step ->
             assertEquals(expected = Call(), actual = step.state.call)
         },
-        Case(row = Row.C2, given = noHeadset.copy(call = Call(voiceRecordings = 2, ownRecording = true, otherRecords = true)), event = AudioEvent.OwnRecording(audio = AUDIO, active = false)) { step ->
+        Case(row = Row.C2, given = noHeadset.copy(call = Call(voiceRecordings = 2, ownRecordings = 1, otherRecords = true)), event = AudioEvent.OwnRecordings(audio = AUDIO, running = 0)) { step ->
             // The closed gate mutes the track, and the SDK stops the own recorder: the call stays.
             assertTrue(actual = step.state.call.active)
             assertEquals(expected = emptyList(), actual = step.effects)
@@ -224,11 +224,11 @@ class CallAudioMachineTest {
             assertEquals(expected = Focus.Lost, actual = step.state.call.focus)
             assertTrue(actual = gateOpen(step = step))
         },
-        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 2, ownRecording = true, otherRecords = true)), event = recordings(voice = 1)) { step ->
+        Case(row = Row.C6, given = noHeadset.copy(call = Call(voiceRecordings = 2, ownRecordings = 1, otherRecords = true)), event = recordings(voice = 1)) { step ->
             // The own recorder stopped at the mute, and the report of Android came first: the call stays.
             assertTrue(actual = step.state.call.active)
             assertEquals(expected = 20, actual = step.state.call.otherSince)
-            val own: Step = reduce(state = step.state, event = AudioEvent.OwnRecording(audio = AUDIO, active = false))
+            val own: Step = reduce(state = step.state, event = AudioEvent.OwnRecordings(audio = AUDIO, running = 0))
             assertTrue(actual = Row.C7 in own.rows)
             assertEquals(expected = Call(voiceRecordings = 1, otherRecords = true), actual = own.state.call)
             assertEquals(expected = listOf(TimerKind.OtherRecording), actual = cancelled(step = own))
@@ -256,11 +256,22 @@ class CallAudioMachineTest {
             assertEquals(expected = listOf(false), actual = step.effects.map { it !is AudioEffect.Log })
             assertTrue(actual = view(state = step.state).gateOpen)
         },
-        Case(row = Row.C5, given = whileUp.copy(call = Call(ownRecording = true)), event = recordings(voice = 1)) { step ->
+        Case(row = Row.C5, given = whileUp.copy(call = Call(ownRecordings = 1)), event = recordings(voice = 1)) { step ->
             // The one recording is the own one.
             assertEquals(expected = emptyList(), actual = step.effects)
         },
-        Case(row = Row.C5, given = whileUp, event = AudioEvent.OwnRecording(audio = AUDIO, active = true)) { step ->
+        Case(row = Row.C5, given = whileUp.copy(call = Call(voiceRecordings = 2, ownRecordings = 1, otherSince = 6)), event = AudioEvent.OwnRecordings(audio = AUDIO, running = 2)) { step ->
+            // The recorders of two rooms of the app run at the same time: no recording of another app.
+            assertTrue(actual = Row.C7 in step.rows)
+            assertEquals(expected = Call(voiceRecordings = 2, ownRecordings = 2), actual = step.state.call)
+        },
+        Case(row = Row.C6, given = whileUp.copy(call = Call(voiceRecordings = 2, ownRecordings = 2)), event = AudioEvent.OwnRecordings(audio = AUDIO, running = 1)) { step ->
+            // One of them stopped, and Android did not report it yet: no call in the wait.
+            assertFalse(actual = step.state.call.active)
+            val reported: Step = reduce(state = step.state, event = recordings(voice = 1))
+            assertEquals(expected = Call(voiceRecordings = 1, ownRecordings = 1), actual = reported.state.call)
+        },
+        Case(row = Row.C5, given = whileUp, event = AudioEvent.OwnRecordings(audio = AUDIO, running = 1)) { step ->
             assertEquals(expected = emptyList(), actual = step.effects)
         },
         Case(row = Row.C5, given = whileUp, event = AudioEvent.Mode(audio = AUDIO, mode = SystemMode.InCommunication)) { step ->
@@ -616,8 +627,9 @@ class CallAudioMachineTest {
             AudioEvent.FocusChanged(audio = audio, change = FocusChange.Gain),
             AudioEvent.FocusChanged(audio = audio, change = FocusChange.Loss),
             AudioEvent.Recordings(audio = audio, voice = 0),
-            AudioEvent.OwnRecording(audio = audio, active = true),
-            AudioEvent.OwnRecording(audio = audio, active = false),
+            AudioEvent.OwnRecordings(audio = audio, running = 1),
+            AudioEvent.OwnRecordings(audio = audio, running = 0),
+            AudioEvent.OwnRecordings(audio = audio, running = 2),
             AudioEvent.Recordings(audio = audio, voice = 1),
             AudioEvent.Recordings(audio = audio, voice = 2),
             AudioEvent.LinkState(audio = audio, report = LinkReport.Open),

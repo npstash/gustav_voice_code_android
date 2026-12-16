@@ -130,8 +130,8 @@ internal data class Call(
     val focus: Focus = Focus.Held,
     /** The number of recordings for voice communication on the phone. Android does not tell whose they are. */
     val voiceRecordings: Int = 0,
-    /** The recorder of the app runs, as the recorder itself reports it. */
-    val ownRecording: Boolean = false,
+    /** The number of the recorders of the app that run, as the recorders themselves report it. */
+    val ownRecordings: Int = 0,
     /** The timer of the time in which the reports do not agree with `otherRecords`, or null. */
     val otherSince: Int? = null,
     /** Another app records: the reports showed it for the whole wait, and did not show its end for the whole wait. */
@@ -142,7 +142,7 @@ internal data class Call(
 
     /** The reports show a recording that is not the one of the app. */
     val otherShows: Boolean
-        get() = voiceRecordings > (if (ownRecording) 1 else 0)
+        get() = voiceRecordings > ownRecordings
 
     val active: Boolean
         get() = phone || focus == Focus.LostForATime || otherRecords
@@ -242,8 +242,8 @@ internal sealed interface AudioEvent {
     /** The phone has this number of recordings for voice communication now, of all apps. */
     data class Recordings(override val audio: Int, val voice: Int) : System
 
-    /** The recorder of the app started or stopped. */
-    data class OwnRecording(override val audio: Int, val active: Boolean) : System
+    /** A recorder of the app started or stopped, or its room ended: this number of recorders of the app runs. */
+    data class OwnRecordings(override val audio: Int, val running: Int) : System
 
     /** The user asks for the Bluetooth device that has no voice link. */
     data object Use : AudioEvent
@@ -580,7 +580,7 @@ private class Transition(var state: AudioState) {
             }
             is AudioEvent.Mode -> onCall(call = state.call.copy(mode = event.mode))
             is AudioEvent.Recordings -> onRecordings(call = state.call.copy(voiceRecordings = event.voice))
-            is AudioEvent.OwnRecording -> onRecordings(call = state.call.copy(ownRecording = event.active))
+            is AudioEvent.OwnRecordings -> onRecordings(call = state.call.copy(ownRecordings = event.running))
             is AudioEvent.FocusChanged -> when (event.change) {
                 FocusChange.Gain -> onCall(call = state.call.copy(focus = Focus.Held))
                 FocusChange.LossForATime -> onCall(call = state.call.copy(focus = Focus.LostForATime))

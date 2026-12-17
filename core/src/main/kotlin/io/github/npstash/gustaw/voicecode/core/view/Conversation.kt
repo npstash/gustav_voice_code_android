@@ -13,8 +13,6 @@ import io.github.npstash.gustaw.voicecode.core.model.EntryItem
 import io.github.npstash.gustaw.voicecode.core.model.EntryKind
 import io.github.npstash.gustaw.voicecode.core.model.HistoryEndItem
 import io.github.npstash.gustaw.voicecode.core.model.StateItem
-import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
-import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.session.CallResult
 import io.github.npstash.gustaw.voicecode.core.session.ConnectStart
 import io.github.npstash.gustaw.voicecode.core.session.Session
@@ -41,10 +39,6 @@ data class EntryDelivery(
 
 /** The title of a spoken command that the service did not send to the agent. */
 const val NOT_SENT_TITLE: String = "Not sent: too short to be sure"
-
-/** The text of the state line and of the microphone switch while the microphone is off. */
-const val MICROPHONE_OFF_TEXT: String = "Microphone off"
-const val MICROPHONE_ON_TEXT: String = "Microphone on"
 
 /** The label of the action that starts the next login at once, while the app waits for it. */
 const val RETRY_TEXT: String = "Try now"
@@ -81,12 +75,28 @@ data class ConversationEntry(
     val delivery: EntryDelivery? = null,
     /** The entry is from the app: the service did not send it yet. */
     val local: Boolean = false,
-)
+) {
+    /** The entry is a text of the agent: the user can copy it. */
+    val canCopy: Boolean
+        get() = kind == EntryKind.Reply || kind == EntryKind.Notice
+
+    /** The service can speak the entry again: a text of the agent that the history of the service has. */
+    val hasReplay: Boolean
+        get() = canCopy && id != null
+}
+
+/** A replay that the service did not start. */
+data class ReplayFailure(val entryId: Long, val message: String)
 
 data class ConversationState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionMessage: String? = null,
+    /** The setting of the microphone. It can differ from the fact, e.g. while the voice is off. */
     val micOn: Boolean = true,
+    /** The setting of the audio in both directions. */
+    val voiceOn: Boolean = true,
+    /** A call of the phone or of another app has the audio. */
+    val callActive: Boolean = false,
     /** The app waits for the next login: Connect gives the login at once. */
     val canRetry: Boolean = false,
     val conversationState: ConversationPhase? = null,
@@ -96,39 +106,37 @@ data class ConversationState(
     val status: String? = null,
     val entries: List<ConversationEntry> = emptyList(),
     val historyLoading: Boolean = false,
-    /** The name of the audio device that the call uses now. */
-    val device: String? = null,
-    /** The name of the selected Bluetooth device while it has no voice link, or null. */
-    val deviceWaiting: String? = null,
-    /** The name of the Bluetooth device that the call uses and that the user can release, or null. */
-    val deviceRelease: String? = null,
+    /** The ID of the entry that the service speaks again, or that waits for it. */
+    val replay: Long? = null,
+    val replayFailure: ReplayFailure? = null,
     val canSend: Boolean = false,
     /** The load of the content: the load of the last item `Connected`. */
     val load: Int = 0,
 ) {
-    /** The service gets no audio of the microphone because the user switched it off, during a connection. */
-    val microphoneOff: Boolean
-        get() = connection == ConnectionState.Connected && !micOn
+    /** The app connects or is connected: the user can change the settings of the audio. */
+    val canSetMic: Boolean
+        get() = connection == ConnectionState.Connecting || connection == ConnectionState.Connected ||
+            connection == ConnectionState.Reconnecting
 
-    /** The text of the microphone switch. */
-    val microphoneText: String
-        get() = if (micOn) MICROPHONE_ON_TEXT else MICROPHONE_OFF_TEXT
+    /** During a call, the voice cannot go on. */
+    val canSetVoice: Boolean
+        get() = canSetMic && (voiceOn || !callActive)
 
-    /** The phase of the conversation for the state line. With the microphone off, the service does not listen. */
+    /** The fact: the app can play the speech of the service. */
+    val voiceActive: Boolean
+        get() = connection == ConnectionState.Connected && voiceOn && !callActive
+
+    /** The fact: the audio of the microphone goes to the service. */
+    val micActive: Boolean
+        get() = voiceActive && micOn
+
+    /** The service can speak an entry again. */
+    val canReplay: Boolean
+        get() = voiceActive
+
+    /** The phase of the conversation for the state line. Without audio of the microphone, the service does not listen. */
     val shownPhase: ConversationPhase?
-        get() = if (microphoneOff && conversationState == ConversationPhase.Listening) null else conversationState
-
-    /** The line about the audio device that has no voice link, or null. */
-    val deviceNote: String?
-        get() = deviceWaiting?.let { "No voice link to $it." }
-
-    /** The label of the action that asks for this device, or null. */
-    val deviceAction: String?
-        get() = deviceWaiting?.let { "Use $it" }
-
-    /** The label of the action that releases the Bluetooth device in use, or null. */
-    val releaseAction: String?
-        get() = deviceRelease?.let { "Release $it" }
+        get() = if (!micActive && conversationState == ConversationPhase.Listening) null else conversationState
 }
 
 sealed interface ConversationAction {
@@ -140,13 +148,11 @@ sealed interface ConversationAction {
 
     data class SendTyped(val text: String) : ConversationAction
 
-    data object OpenDevices : ConversationAction
+    /** Switches the audio in both directions off or on. */
+    data class SetVoice(val on: Boolean) : ConversationAction
 
-    /** Asks for the Bluetooth device that has no voice link. */
-    data object UseDevice : ConversationAction
-
-    /** Closes the voice link of the Bluetooth device in use, so that the user can move the device. */
-    data object ReleaseDevice : ConversationAction
+    /** Speaks the entry again. If the entry is spoken again now, or waits for it, stops that. */
+    data class Replay(val entryId: Long) : ConversationAction
 }
 
 /** The logic of the view Conversation: turns the actions and the content items into states. */
@@ -155,7 +161,6 @@ class ConversationLogic(
     private val configuration: Configuration,
     private val navigation: NavigationLogic,
     private val settings: SettingsLogic,
-    private val devices: AudioDevices,
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
@@ -165,18 +170,16 @@ class ConversationLogic(
     val state: StateFlow<ConversationState> = mutableState.asStateFlow()
 
     init {
-        // The session is the only owner of the microphone choice of the user.
+        // The session is the only owner of the settings of the user.
         scope.launch {
             session.state.collect { current: SessionState ->
-                mutableState.update { it.copy(micOn = current.micOn, canRetry = current.waiting) }
-            }
-        }
-        scope.launch {
-            devices.list.collect { list: AudioDeviceList ->
-                val name: String? = list.devices.firstOrNull { it.id == list.selectedId }?.name
-                val waiting: String? = list.devices.firstOrNull { it.id == list.waitingId }?.name
-                val release: String? = list.devices.firstOrNull { it.id == list.releaseId }?.name
-                mutableState.update { it.copy(device = name, deviceWaiting = waiting, deviceRelease = release) }
+                mutableState.update { it.copy(
+                        micOn = current.micOn,
+                        voiceOn = current.voiceOn,
+                        callActive = current.callActive,
+                        canRetry = current.waiting,
+                    )
+                }
             }
         }
     }
@@ -187,9 +190,8 @@ class ConversationLogic(
             is ConversationAction.Disconnect -> session.disconnect()
             is ConversationAction.SetMic -> session.setMic(on = action.on)
             is ConversationAction.SendTyped -> sendTyped(text = action.text.trim())
-            is ConversationAction.OpenDevices -> navigation.onAction(NavigationAction.Open(view = AppView.Devices))
-            is ConversationAction.UseDevice -> devices.useWaiting()
-            is ConversationAction.ReleaseDevice -> devices.releaseBluetooth()
+            is ConversationAction.SetVoice -> session.setVoice(on = action.on)
+            is ConversationAction.Replay -> replay(entryId = action.entryId)
         }
     }
 
@@ -237,6 +239,27 @@ class ConversationLogic(
         }
     }
 
+    private fun replay(entryId: Long) {
+        val state: ConversationState = mutableState.value
+        val start: Boolean = state.replay != entryId
+        if (!state.canReplay || (start && state.entries.none { it.id == entryId && it.hasReplay })) {
+            return
+        }
+        // The state of the service follows: a second tap before it must stop the replay.
+        mutableState.update { it.copy(replay = if (start) entryId else null, replayFailure = null) }
+        scope.launch {
+            val result: CallResult = session.replay(entry = entryId, active = start)
+            if (start && result is CallResult.Failed) {
+                mutableState.update {
+                    it.copy(
+                        replay = if (it.replay == entryId) null else it.replay,
+                        replayFailure = ReplayFailure(entryId = entryId, message = result.message),
+                    )
+                }
+            }
+        }
+    }
+
     private fun setDelivery(request: String, delivery: EntryDelivery) {
         mutableState.update { state ->
             state.copy(entries = state.entries.map { if (it.request == request) it.copy(delivery = delivery) else it })
@@ -255,6 +278,7 @@ class ConversationLogic(
                 agentState = item.agentState,
                 agentChat = item.chat,
                 status = item.status,
+                replay = item.replay,
             )
             is EntryItem -> onEntry(state = start, item = item)
             is HistoryEndItem -> start.copy(historyLoading = false)
@@ -294,6 +318,8 @@ class ConversationLogic(
         agentState = null,
         agentChat = null,
         status = null,
+        replay = null,
+        replayFailure = null,
         entries = emptyList(),
         historyLoading = false,
     )

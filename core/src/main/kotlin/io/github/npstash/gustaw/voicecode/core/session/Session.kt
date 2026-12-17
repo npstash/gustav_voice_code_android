@@ -29,6 +29,7 @@ import io.github.npstash.gustaw.voicecode.core.model.LoginRequest
 import io.github.npstash.gustaw.voicecode.core.model.Parsed
 import io.github.npstash.gustaw.voicecode.core.model.PlaybackReport
 import io.github.npstash.gustaw.voicecode.core.model.ROOM_PROTOCOL
+import io.github.npstash.gustaw.voicecode.core.model.Replay
 import io.github.npstash.gustaw.voicecode.core.model.RpcErrorCode
 import io.github.npstash.gustaw.voicecode.core.model.ServiceErrorCode
 import io.github.npstash.gustaw.voicecode.core.model.SoundsItem
@@ -36,6 +37,7 @@ import io.github.npstash.gustaw.voicecode.core.model.SpeechItem
 import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
 import io.github.npstash.gustaw.voicecode.core.model.SpeechTopicItem
 import io.github.npstash.gustaw.voicecode.core.model.TypedCommand
+import io.github.npstash.gustaw.voicecode.core.model.StateItem
 import io.github.npstash.gustaw.voicecode.core.model.Welcome
 import io.github.npstash.gustaw.voicecode.core.model.Wire
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
@@ -69,6 +71,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
@@ -82,7 +87,12 @@ data class SessionState(
     val user: String? = null,
     val administrator: Boolean? = null,
     val speechSide: SpeechSide? = null,
+    /** The setting of the user for the microphone. */
     val micOn: Boolean = true,
+    /** The setting of the user for the audio in both directions. */
+    val voiceOn: Boolean = true,
+    /** A call of the phone or of another app has the audio. */
+    val callActive: Boolean = false,
     /** The app waits for the next login: a connect of the user gives the login at once. */
     val waiting: Boolean = false,
 )
@@ -190,7 +200,7 @@ class Session(
     private sealed interface Outgoing {
         data class Report(val report: PlaybackReport) : Outgoing
 
-        /** The voice gate closed or opened: the service holds its outputs, or ends the hold. */
+        /** The app can play no speech, or can again: the service drops its speech, or speaks again. */
         data class HoldChange(val active: Boolean) : Outgoing
     }
 
@@ -244,6 +254,9 @@ class Session(
     private var noEngine: String? = null
     private val mutableSpeechEngine: MutableStateFlow<SpeechEngineUse> = MutableStateFlow(SpeechEngineUse.NotChecked)
 
+    /** The conversation entry that the service speaks again, as its last state item told. */
+    private var replayed: Long? = null
+
     /** The number of loads in sequence whose first item did not come. */
     private var emptyLoads: Int = 0
 
@@ -288,6 +301,9 @@ class Session(
                     networkChange = clock.elapsed()
                     wake.trySend(Unit)
                 }
+            }
+            launch {
+                gate.open.collect { open -> mutableState.value = mutableState.value.copy(callActive = !open) }
             }
             link.events.collect { event ->
                 if (linkEvents.trySend(event).isFailure) {
@@ -337,6 +353,24 @@ class Session(
         }
     }
 
+    /**
+     * Switches the audio in both directions off or on. The connection stays. The service drops the speech of the
+     * time without audio. During a call, the audio cannot go on.
+     */
+    fun setVoice(on: Boolean) {
+        val current: SessionState = mutableState.value
+        if (on == current.voiceOn || job?.isActive != true || (on && !gate.open.value)) {
+            return
+        }
+        log.info(message = "The user switched the voice ${if (on) "on" else "off"}")
+        mutableState.value = current.copy(voiceOn = on)
+        link.setVoice(on = on)
+    }
+
+    /** True while the app can play speech and send audio: the voice is on, and no call has the audio. */
+    private val audible: Boolean
+        get() = gate.open.value && mutableState.value.voiceOn
+
     /** A new ID for a typed command or a command run of this connection. */
     fun newRequest(): String {
         requestCount += 1
@@ -350,6 +384,14 @@ class Session(
         method = RpcMethod.Run,
         payload = Wire.commandRun(run = CommandRun(request = request, command = command, choice = choice, value = value)),
     )
+
+    /** The service speaks the conversation entry again, or stops that. */
+    suspend fun replay(entry: Long, active: Boolean): CallResult {
+        if (!active) {
+            speech.cutReplay(entry = entry)
+        }
+        return call(method = RpcMethod.Replay, payload = Wire.replay(replay = Replay(entry = entry, active = active)))
+    }
 
     private fun end(state: SessionState) {
         val active: Job? = job
@@ -398,17 +440,15 @@ class Session(
         mutableState.value.connection == ConnectionState.Connected ||
             mutableState.value.connection == ConnectionState.Reconnecting
 
-    /** The track is live only in the state Connected, with the microphone switch on and the gate open. */
+    /** The track is live only in the state Connected, with the microphone and the voice on, and with no call. */
     private suspend fun applyMic() {
         val live: Boolean = mutableState.value.connection == ConnectionState.Connected &&
-            mutableState.value.micOn && gate.open.value
+            mutableState.value.micOn && audible
         link.setMicrophoneMuted(muted = !live)
     }
 
     private suspend fun run() {
         teardown?.join()
-        // The connect of the user switches the microphone on. A rejoin keeps the choice of the user.
-        mutableState.value = mutableState.value.copy(micOn = true)
         publish(state = SessionState(connection = ConnectionState.Connecting))
         val answer: PermissionAnswer = permissions.request()
         if (!answer.recordAudio) {
@@ -780,8 +820,9 @@ class Session(
             if (welcome.speechSide == SpeechSide.App) speech.start(onReport = sink) else speech.stop()
             applyMic()
         }
-        // The service starts each load without a hold: a call that is active now needs the hold again.
-        if (!gate.open.value) {
+        // The service starts each load without a hold and without a replay.
+        replayed = null
+        if (!audible) {
             holdSink?.invoke(true)
         }
         val waiting: List<LinkEvent.TextItem> = pendingItems.toList()
@@ -850,13 +891,13 @@ class Session(
                 log.warning(message = "The queue of the playback reports is full: a hold change is dropped")
             }
         }
-        // Applies the microphone switch and the gate at the start, then at each change of the gate. While the
-        // gate is closed, the service holds its outputs. The hold goes into the queue before the player stops.
+        // Applies the settings and the gate at the start, then at each change. While the app can play no speech,
+        // the service drops its speech. The hold goes into the queue before the player stops.
         val gateWatch: Job = launch {
             var start = true
-            gate.open.collect { open ->
+            combine(gate.open, mutableState.map { it.voiceOn }) { open, on -> open && on }.distinctUntilChanged().collect { on ->
                 applyMic()
-                if (open) {
+                if (on) {
                     speech.resume()
                     if (!start) onHold(false)
                 } else {
@@ -1085,7 +1126,10 @@ class Session(
             val next: Received = heldContent.remove(expectedSeq) ?: break
             expectedSeq += 1
             progress = true
-            next.item?.let { channel.publish(item = it) }
+            next.item?.let { item ->
+                if (item is StateItem) onReplay(entry = item.replay)
+                channel.publish(item = item)
+            }
         }
         if (progress || heldContent.isEmpty()) {
             orderWait?.cancel()
@@ -1097,6 +1141,15 @@ class Session(
                 orderWait = null
                 acceptGap()
             }
+        }
+    }
+
+    /** The state of the service shows a replay no more: its speech stops, if the app makes it. */
+    private fun onReplay(entry: Long?) {
+        val before: Long? = replayed
+        replayed = entry
+        if (before != null && before != entry) {
+            speech.cutReplay(entry = before)
         }
     }
 
@@ -1136,7 +1189,17 @@ class Session(
 
     private fun publish(state: SessionState) {
         val before: SessionState = mutableState.value
-        mutableState.value = state.copy(micOn = before.micOn)
+        val idle: Boolean = state.connection == ConnectionState.Disconnected ||
+            state.connection == ConnectionState.Failed || state.connection == ConnectionState.Replaced
+        // The settings of the user end with the connection: each Connect starts with both on. A rejoin keeps them.
+        if (idle && !before.voiceOn) {
+            link.setVoice(on = true)
+        }
+        mutableState.value = state.copy(
+            micOn = before.micOn || idle,
+            voiceOn = before.voiceOn || idle,
+            callActive = !gate.open.value,
+        )
         if (state.connection == ConnectionState.Connected || state.connection == ConnectionState.Reconnecting) {
             foreground.update(state = state.connection)
         }

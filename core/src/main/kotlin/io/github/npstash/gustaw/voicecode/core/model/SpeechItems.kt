@@ -59,6 +59,8 @@ data class SpeechItem(
     val language: String,
     val parts: List<SpeechPart>,
     val sound: Int? = null,
+    /** The ID of the conversation entry that the output speaks again, or null. */
+    val replay: Long? = null,
 ) : SpeechTopicItem
 
 /** The sounds that the service sends at the connect. */

@@ -41,8 +41,8 @@ internal class CallAudio(
     private val log: AppLog,
     scope: CoroutineScope,
 ) : AudioDevices {
-    /** The device switch and the listeners of the system of one start of the audio. */
-    private inner class Active(val audio: Int, val handler: AudioSwitchHandler) {
+    /** The listeners of the system of one start of the audio, and its device switch: null while the voice is off. */
+    private inner class Active(val audio: Int, val handler: AudioSwitchHandler?) {
         val onRoute: AudioManager.OnCommunicationDeviceChangedListener =
             AudioManager.OnCommunicationDeviceChangedListener { device ->
                 route.send(event = AudioEvent.Route(audio = audio, kind = kind(info = device)))
@@ -87,6 +87,7 @@ internal class CallAudio(
         scope = scope,
         log = log,
         switchOn = { audio -> switchOn(audio = audio) },
+        watch = { audio -> watchCalls(started = Active(audio = audio, handler = null)) },
         switchOff = { switchOff() },
         select = { deviceId -> selectInSwitch(deviceId = deviceId) },
         keepMode = { on -> if (on) playSilence() else stopSilence() },
@@ -124,6 +125,11 @@ internal class CallAudio(
         route.send(event = AudioEvent.RoomLeft)
     }
 
+    /** The user switched the voice off: the audio goes off, and the app sees only if a call is active. */
+    fun pause() {
+        route.send(event = AudioEvent.Pause)
+    }
+
     /** Switches the audio off: the audio mode, the device selection and the voice link end. */
     fun release() {
         route.send(event = AudioEvent.Stop)
@@ -138,7 +144,6 @@ internal class CallAudio(
             SwitchDevice.Earpiece::class.java,
         )
         val started = Active(audio = audio, handler = created)
-        active = started
         created.registerAudioDeviceChangeListener { devices, selected ->
             val list: List<AudioDevice> =
                 devices.map { AudioDevice(id = id(device = it), name = it.name, kind = kind(device = it)) }
@@ -146,18 +151,25 @@ internal class CallAudio(
             main.post { route.send(event = AudioEvent.Devices(audio = audio, devices = list, selectedId = selectedId)) }
         }
         audioManager.addOnCommunicationDeviceChangedListener(mainExecutor, started.onRoute)
-        audioManager.addOnModeChangedListener(mainExecutor, started.onMode)
         created.registerOnAudioFocusChangeListener(started.onFocus)
         context.registerReceiver(
             started.onVoiceLink,
             IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED),
             Context.RECEIVER_NOT_EXPORTED,
         )
-        audioManager.registerAudioRecordingCallback(started.onRecordings, main)
         // The route of the system at this time is from before the start: only a later event shows a voice link.
+        watchCalls(started = started)
+        created.start()
+    }
+
+    /** Starts the listeners that show a call, and gives the state of the system at this time. */
+    private fun watchCalls(started: Active) {
+        active = started
+        val audio: Int = started.audio
+        audioManager.addOnModeChangedListener(mainExecutor, started.onMode)
+        audioManager.registerAudioRecordingCallback(started.onRecordings, main)
         route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = audioManager.mode)))
         reports.audioStarted(audio = audio, voice = voiceRecordings(configs = audioManager.activeRecordingConfigurations))
-        created.start()
     }
 
     /** Android does not tell which app has a recording: the number is of all apps. */
@@ -237,14 +249,16 @@ internal class CallAudio(
     private fun switchOff() {
         val ended: Active = active ?: return
         active = null
-        ended.handler.stop()
-        audioManager.removeOnCommunicationDeviceChangedListener(ended.onRoute)
+        ended.handler?.let { handler ->
+            handler.stop()
+            audioManager.removeOnCommunicationDeviceChangedListener(ended.onRoute)
+            handler.unregisterOnAudioFocusChangeListener(ended.onFocus)
+            context.unregisterReceiver(ended.onVoiceLink)
+        }
         audioManager.removeOnModeChangedListener(ended.onMode)
-        ended.handler.unregisterOnAudioFocusChangeListener(ended.onFocus)
         audioManager.unregisterAudioRecordingCallback(ended.onRecordings)
         reports.audioEnded()
         stopSilence()
-        context.unregisterReceiver(ended.onVoiceLink)
     }
 
     private fun selectInSwitch(deviceId: String) {
@@ -259,14 +273,6 @@ internal class CallAudio(
 
     override fun selectAutomatic() {
         route.send(event = AudioEvent.Choose(deviceId = null))
-    }
-
-    override fun useWaiting() {
-        route.send(event = AudioEvent.Use)
-    }
-
-    override fun releaseBluetooth() {
-        route.send(event = AudioEvent.Release)
     }
 
     private fun id(device: SwitchDevice): String = "${kind(device = device).name}:${device.name}"
@@ -284,6 +290,7 @@ internal class CallAudio(
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
         AudioDeviceInfo.TYPE_BLE_HEADSET,
         AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        AudioDeviceInfo.TYPE_HEARING_AID,
         -> AudioDeviceKind.Bluetooth
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES,

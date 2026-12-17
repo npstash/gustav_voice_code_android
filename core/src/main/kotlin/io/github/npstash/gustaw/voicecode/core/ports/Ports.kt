@@ -22,15 +22,15 @@ data class AudioDevice(
 /**
  * The audio devices of the call. `active` is false while the audio mode for calls is off.
  * `selectedId` is the device that the call uses now. `waitingId` is the Bluetooth device of the choice while it
- * has no voice link: the call then uses another device. `releaseId` is the Bluetooth device that the call uses
- * and that the user can release.
+ * has no voice link: the call then uses another device. `chosenId` is the device that the user selected, or null
+ * with the automatic order. It stays while the voice is off.
  */
 data class AudioDeviceList(
     val active: Boolean,
     val devices: List<AudioDevice>,
     val selectedId: String?,
     val waitingId: String? = null,
-    val releaseId: String? = null,
+    val chosenId: String? = null,
 )
 
 interface AudioDevices {
@@ -38,16 +38,6 @@ interface AudioDevices {
 
     /** Selects the device. For a Bluetooth device without a voice link, a try to open the link starts at once. */
     fun select(deviceId: String)
-
-    /** Tries at once to open the voice link of the device that waits. The choice does not change. */
-    fun useWaiting()
-
-    /**
-     * Closes the voice link of the Bluetooth device in use at once, and uses the next device that is not a
-     * Bluetooth device. The choice does not change. The device is used again when the user asks, or when it
-     * connects again.
-     */
-    fun releaseBluetooth()
 
     /** Selects the automatic order: Bluetooth, then a wired headset, then the speaker. */
     fun selectAutomatic()

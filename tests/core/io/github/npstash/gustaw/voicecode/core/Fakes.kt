@@ -127,6 +127,14 @@ class FakeServiceLink : ServiceLink {
         return audioOutcome
     }
 
+    /** The setting of the voice that the session gave last. */
+    var voiceOn: Boolean = true
+
+    override fun setVoice(on: Boolean) {
+        calls += "voice:$on"
+        voiceOn = on
+    }
+
     override suspend fun leave() {
         calls += "leave"
     }
@@ -178,36 +186,36 @@ class FakeAudioDevices : AudioDevices {
     /** The selections of the logic: a device ID, or `automatic`. */
     val selections: MutableList<String> = mutableListOf()
 
-    fun set(devices: List<AudioDevice>, selectedId: String?, waitingId: String? = null, releaseId: String? = null) {
+    fun set(devices: List<AudioDevice>, selectedId: String?, waitingId: String? = null) {
         mutableList.value = AudioDeviceList(
             active = true,
             devices = devices,
             selectedId = selectedId,
             waitingId = waitingId,
-            releaseId = releaseId,
+            chosenId = mutableList.value.chosenId?.takeIf { chosen -> devices.any { it.id == chosen } },
         )
     }
 
     override fun select(deviceId: String) {
         selections += deviceId
-        mutableList.value = mutableList.value.copy(selectedId = deviceId)
+        mutableList.value = mutableList.value.copy(selectedId = deviceId, chosenId = deviceId)
     }
 
     override fun selectAutomatic() {
         selections += "automatic"
+        mutableList.value = mutableList.value.copy(chosenId = null)
     }
 
-    override fun useWaiting() {
-        selections += "use"
-    }
-
-    override fun releaseBluetooth() {
-        selections += "release"
+    /** The audio goes off. The choice stays. */
+    fun off() {
+        mutableList.value =
+            AudioDeviceList(active = false, devices = emptyList(), selectedId = null, chosenId = mutableList.value.chosenId)
     }
 
     companion object {
         val speaker: AudioDevice = AudioDevice(id = "speaker", name = "Speaker", kind = AudioDeviceKind.Speaker)
         val earpiece: AudioDevice = AudioDevice(id = "earpiece", name = "Earpiece", kind = AudioDeviceKind.Earpiece)
+        val wired: AudioDevice = AudioDevice(id = "wired", name = "Wired headset", kind = AudioDeviceKind.Wired)
         val headset: AudioDevice = AudioDevice(id = "bt", name = "Car", kind = AudioDeviceKind.Bluetooth)
     }
 }

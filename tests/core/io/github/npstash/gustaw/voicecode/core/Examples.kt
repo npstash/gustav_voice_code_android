@@ -10,10 +10,11 @@ object Examples {
         muted: Boolean = false,
         status: String? = null,
         load: Int = 1,
+        replay: Int? = null,
     ): String =
         """{"type": "state", "seq": $seq, "time": "$TIME", "load": $load, "state": "$state", "muted": $muted, "agent": "claude",
             "agent_state": "idle", "chat": {"id": "c1", "title": "First chat", "workspace": "ws"},
-            "status": ${quote(status)}, "status_language": null}"""
+            "status": ${quote(status)}, "status_language": null, "replay": $replay}"""
 
     fun entry(
         seq: Int,
@@ -55,13 +56,14 @@ object Examples {
         language: String = "en",
         parts: String = """[{"text": ${quote(text)}, "language": "$language"}]""",
         load: Int = 1,
+        replay: Int? = null,
     ): String =
         """{"type": "speech", "load": $load, "output": "$output", "index": $index, "last": $last, "kind": "reply",
-            "text": ${quote(text)}, "language": "$language", "parts": $parts, "sound": null}"""
+            "text": ${quote(text)}, "language": "$language", "parts": $parts, "sound": null, "replay": $replay}"""
 
     fun sound(output: String, number: Int, load: Int = 1): String =
         """{"type": "speech", "load": $load, "output": "$output", "index": 0, "last": true, "kind": "sound", "text": "",
-            "language": "en", "parts": [], "sound": $number}"""
+            "language": "en", "parts": [], "sound": $number, "replay": null}"""
 
     /** The item `sounds` with three sounds. Each one is the base64 of a short byte sequence. */
     const val SOUNDS: String =

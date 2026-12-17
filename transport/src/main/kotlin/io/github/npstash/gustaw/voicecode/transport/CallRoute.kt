@@ -16,6 +16,7 @@ internal class CallRoute(
     private val scope: CoroutineScope,
     private val log: AppLog,
     private val switchOn: (audio: Int) -> Unit,
+    private val watch: (audio: Int) -> Unit,
     private val switchOff: () -> Unit,
     private val select: (deviceId: String) -> Unit,
     private val keepMode: (on: Boolean) -> Unit,
@@ -47,6 +48,7 @@ internal class CallRoute(
     private fun run(effect: AudioEffect) {
         when (effect) {
             is AudioEffect.SwitchOn -> switchOn(effect.audio)
+            is AudioEffect.Watch -> watch(effect.audio)
             is AudioEffect.SwitchOff -> switchOff()
             is AudioEffect.Select -> select(effect.deviceId)
             is AudioEffect.KeepMode -> keepMode(effect.on)

@@ -1355,7 +1355,7 @@ class SessionTest {
     }
 
     @Test
-    fun theServiceHoldsItsOutputsWhileTheVoiceGateIsClosed() = runTest {
+    fun theServiceDropsItsSpeechWhileTheVoiceGateIsClosed() = runTest {
         val setup: Setup = connected()
         fun holds(): List<String> = setup.app.link.rpc(method = RpcMethod.Hold)
         setup.app.link.content(json = Examples.catalog(seq = 1))
@@ -1408,6 +1408,97 @@ class SessionTest {
     }
 
     @Test
+    fun theVoiceOffDropsTheSpeechAndStaysOffAcrossACallAndARejoin() = runTest {
+        val setup: Setup = connected()
+        val link = setup.app.link
+        fun holds(): List<String> = link.rpc(method = RpcMethod.Hold)
+        link.content(json = Examples.catalog(seq = 1))
+        runCurrent()
+        link.calls.clear()
+        setup.app.core.session.setVoice(on = false)
+        setup.app.core.session.setVoice(on = false)
+        runCurrent()
+        // The connection stays. The service drops its speech, the microphone is muted and the audio is off.
+        assertEquals(expected = setOf("mute:true", "voice:false", "call:voice_code.hold"), actual = link.calls.toSet())
+        assertEquals(expected = 3, actual = link.calls.size)
+        assertEquals(expected = listOf("""{"active":true}"""), actual = holds())
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        // The setting of the microphone changes nothing now.
+        setup.app.core.session.setMic(on = false)
+        setup.app.core.session.setMic(on = true)
+        runCurrent()
+        assertEquals(expected = true, actual = link.muted.last())
+
+        // A call starts and ends: the voice stays off, and the hold stays.
+        setup.app.gate.open.value = false
+        runCurrent()
+        setup.app.core.session.setVoice(on = true)
+        setup.app.gate.open.value = true
+        runCurrent()
+        assertFalse(actual = setup.state.voiceOn)
+        assertEquals(expected = 1, actual = holds().size)
+
+        // A rejoin keeps the voice off: the hold goes out after the Welcome.
+        advanceTimeBy(delayTime = 1.minutes)
+        link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
+        runCurrent()
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertFalse(actual = setup.state.voiceOn)
+        assertEquals(expected = listOf("""{"active":true}""", """{"active":true}"""), actual = holds())
+        assertEquals(expected = false, actual = link.voiceOn)
+        assertEquals(expected = true, actual = link.muted.last())
+
+        // The voice on: the microphone follows its setting, and the hold ends.
+        setup.app.core.session.setVoice(on = true)
+        runCurrent()
+        assertEquals(expected = """{"active":false}""", actual = holds().last())
+        assertEquals(expected = true, actual = link.voiceOn)
+        assertEquals(expected = false, actual = link.muted.last())
+
+        // A Connect of the user starts with the voice on.
+        setup.app.core.session.setVoice(on = false)
+        setup.app.core.session.disconnect()
+        runCurrent()
+        setup.app.core.session.setVoice(on = false)
+        setup.app.core.session.connect()
+        runCurrent()
+        assertTrue(actual = setup.state.voiceOn)
+        assertEquals(expected = true, actual = link.voiceOn)
+    }
+
+    @Test
+    fun withTheSpeechSideAppTheStopOfAReplayCutsOnlyItsItems() = runTest {
+        val setup = Setup(scope = this)
+        setup.app.configStore.local =
+            """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password",
+                "speech_side": "app"}"""
+        setup.app.core.session.connect()
+        runCurrent()
+        setup.app.speechEngine.speakTime = 1.seconds
+        val link = setup.app.link
+        val spoken: List<String> = setup.app.speechEngine.spoken
+        link.content(json = Examples.state(seq = 1, replay = 7))
+        link.speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "One.", replay = 7))
+        link.speech(json = Examples.speech(output = "o1", index = 1, last = true, text = "Two.", replay = 7))
+        advanceTimeBy(delayTime = 500.milliseconds)
+        // The service shows another replay: the first one stops at once, with no more report.
+        link.content(json = Examples.state(seq = 2, replay = 8))
+        link.speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Three.", replay = 8))
+        link.speech(json = Examples.speech(output = "o1", index = 1, last = true, text = "Two.", replay = 7))
+        advanceTimeBy(delayTime = 3.seconds)
+        assertEquals(expected = listOf("en:One.", "stop", "en:Three."), actual = spoken)
+        assertEquals(expected = 3, actual = link.rpc(method = RpcMethod.Playback).size)
+
+        // The stop of a replay that waits does not cut the output that plays.
+        link.speech(json = Examples.speech(output = "o3", index = 0, last = true, text = "A reply."))
+        runCurrent()
+        setup.app.core.session.replay(entry = 9, active = false)
+        advanceTimeBy(delayTime = 3.seconds)
+        assertEquals(expected = listOf("en:One.", "stop", "en:Three.", "en:A reply."), actual = spoken)
+        assertEquals(expected = 5, actual = link.rpc(method = RpcMethod.Playback).size)
+    }
+
+    @Test
     fun withTheSpeechSideAppAHoldGoesOutBeforeThePlayerStopsAndDropsItsItems() = runTest {
         val setup = Setup(scope = this)
         setup.app.configStore.local =
@@ -1438,7 +1529,7 @@ class SessionTest {
         assertEquals(expected = listOf("en:One.", "stop"), actual = setup.app.speechEngine.spoken)
         assertEquals(expected = 1, actual = setup.app.link.rpc(method = RpcMethod.Playback).size)
 
-        // After the hold, the service sends the output again as a new output: the app speaks it.
+        // After the hold, the app speaks each new output.
         setup.app.gate.open.value = true
         runCurrent()
         assertEquals(expected = """{"active":false}""", actual = setup.app.link.rpc(method = RpcMethod.Hold).last())

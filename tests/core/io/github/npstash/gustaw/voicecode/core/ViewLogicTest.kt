@@ -6,7 +6,6 @@ import io.github.npstash.gustaw.voicecode.core.model.AgentState
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustaw.voicecode.core.model.EntryKind
-import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
@@ -22,6 +21,7 @@ import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
 import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
 import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
 import io.github.npstash.gustaw.voicecode.core.view.DevicesState
+import io.github.npstash.gustaw.voicecode.core.view.ReplayFailure
 import io.github.npstash.gustaw.voicecode.core.view.NavigationAction
 import io.github.npstash.gustaw.voicecode.core.view.heardText
 import io.github.npstash.gustaw.voicecode.core.view.SettingError
@@ -247,8 +247,8 @@ class ViewLogicTest {
         assertEquals(expected = emptyList(), actual = app.link.calls)
 
         app.core.navigation.onAction(NavigationAction.Back)
-        app.core.conversation.onAction(ConversationAction.OpenDevices)
-        assertEquals(expected = AppView.Devices, actual = app.core.navigation.state.value.view)
+        app.core.navigation.onAction(NavigationAction.Open(view = AppView.Commands))
+        assertEquals(expected = AppView.Commands, actual = app.core.navigation.state.value.view)
     }
 
     @Test
@@ -358,45 +358,32 @@ class ViewLogicTest {
     }
 
     @Test
-    fun devicesMarkTheSelectedDeviceAndGoBackToTheAutomaticOrder() = runTest {
+    fun theDeviceListHasAFixedOrderAndNoEarpiece() = runTest {
         val app = TestApp(scope = this)
         val devices = app.core.devices
         runCurrent()
         assertEquals(expected = DevicesState(), actual = devices.state.value)
-        assertTrue(actual = devices.state.value.automatic)
+        // Without the audio, a selection goes nowhere.
+        devices.onAction(DevicesAction.Automatic)
+        assertEquals(expected = emptyList(), actual = app.audioDevices.selections)
 
-        app.audioDevices.set(
-            devices = listOf(FakeAudioDevices.speaker, FakeAudioDevices.earpiece, FakeAudioDevices.headset),
-            selectedId = "bt",
-        )
+        val all = listOf(FakeAudioDevices.speaker, FakeAudioDevices.wired, FakeAudioDevices.earpiece, FakeAudioDevices.headset)
+        app.audioDevices.set(devices = all, selectedId = "bt")
         runCurrent()
         assertTrue(actual = devices.state.value.available)
-        assertEquals(expected = listOf(false, false, true), actual = devices.state.value.devices.map { it.selected })
-        assertEquals(expected = AudioDeviceKind.Bluetooth, actual = devices.state.value.devices[2].kind)
-        assertEquals(expected = "Car", actual = app.core.conversation.state.value.device)
+        assertTrue(actual = devices.state.value.automatic)
+        assertEquals(expected = listOf("bt", "wired", "speaker"), actual = devices.state.value.devices.map { it.id })
+        assertEquals(expected = listOf(true, false, false), actual = devices.state.value.devices.map { it.selected })
 
         devices.onAction(DevicesAction.Select(deviceId = "speaker"))
         devices.onAction(DevicesAction.Select(deviceId = "not-in-the-list"))
         runCurrent()
         assertEquals(expected = listOf("speaker"), actual = app.audioDevices.selections)
-        assertFalse(actual = devices.state.value.automatic)
-        assertEquals(expected = listOf(true, false, false), actual = devices.state.value.devices.map { it.selected })
-        assertEquals(expected = "Speaker", actual = app.core.conversation.state.value.device)
-
-        devices.onAction(DevicesAction.Select(deviceId = "bt"))
-        runCurrent()
-        // The selected device disconnects: the automatic order applies.
-        app.audioDevices.set(devices = listOf(FakeAudioDevices.speaker, FakeAudioDevices.earpiece), selectedId = "speaker")
-        runCurrent()
-        assertTrue(actual = devices.state.value.automatic)
-        assertEquals(expected = listOf("speaker", "bt", "automatic"), actual = app.audioDevices.selections)
-        assertEquals(expected = listOf("speaker", "earpiece"), actual = devices.state.value.devices.map { it.id })
-
-        devices.onAction(DevicesAction.Select(deviceId = "earpiece"))
+        assertEquals(expected = "speaker", actual = devices.state.value.selectedByUser)
+        assertEquals(expected = listOf(false, false, true), actual = devices.state.value.devices.map { it.selected })
         devices.onAction(DevicesAction.Automatic)
         runCurrent()
         assertTrue(actual = devices.state.value.automatic)
-        assertEquals(expected = "automatic", actual = app.audioDevices.selections.last())
     }
 
     @Test
@@ -651,32 +638,114 @@ class ViewLogicTest {
     }
 
     @Test
-    fun conversationShowsTheMicrophoneOffInTheStateLine() = runTest {
+    fun theButtonsShowTheSettingAndTheFact() = runTest {
         val app: TestApp = connected()
         val conversation = app.core.conversation
         app.link.content(json = Examples.state(seq = 1, state = "Listening"))
         runCurrent()
-        assertFalse(actual = conversation.state.value.microphoneOff)
-        assertEquals(expected = ConversationPhase.Listening, actual = conversation.state.value.shownPhase)
-        assertEquals(expected = "Microphone on", actual = conversation.state.value.microphoneText)
+        fun state() = conversation.state.value
+        assertEquals(expected = listOf(true, true), actual = listOf(state().micActive, state().voiceActive))
+        assertEquals(expected = ConversationPhase.Listening, actual = state().shownPhase)
 
-        // With the microphone off, the service does not listen: the state line does not say Listening.
+        // The voice off: the setting of the microphone stays and can change. The service does not listen.
+        conversation.onAction(ConversationAction.SetVoice(on = false))
+        runCurrent()
+        assertEquals(expected = listOf(true, false), actual = listOf(state().micOn, state().voiceOn))
+        assertEquals(expected = listOf(false, false), actual = listOf(state().micActive, state().voiceActive))
+        assertTrue(actual = state().canSetMic && state().canSetVoice && state().canSend)
+        assertNull(actual = state().shownPhase)
         conversation.onAction(ConversationAction.SetMic(on = false))
+        conversation.onAction(ConversationAction.SetVoice(on = true))
         runCurrent()
-        assertTrue(actual = conversation.state.value.microphoneOff)
-        assertNull(actual = conversation.state.value.shownPhase)
-        assertEquals(expected = "Microphone off", actual = conversation.state.value.microphoneText)
-        // The other phases stay.
+        assertEquals(expected = listOf(false, true), actual = listOf(state().micActive, state().voiceActive))
+        // The other phases stay with the microphone off.
         app.link.content(json = Examples.state(seq = 2, state = "Working"))
+        conversation.onAction(ConversationAction.SetMic(on = true))
         runCurrent()
-        assertTrue(actual = conversation.state.value.microphoneOff)
-        assertEquals(expected = ConversationPhase.Working, actual = conversation.state.value.shownPhase)
+        assertEquals(expected = ConversationPhase.Working, actual = state().shownPhase)
 
-        // Without a connection, the switch shows the choice and the state line has no mark.
+        // A call: both are not active. The voice can go off, and then not on.
+        app.gate.open.value = false
+        runCurrent()
+        assertEquals(expected = listOf(true, true), actual = listOf(state().micOn, state().voiceOn))
+        assertEquals(expected = listOf(false, false), actual = listOf(state().micActive, state().voiceActive))
+        assertTrue(actual = state().canSetMic && state().canSetVoice)
+        conversation.onAction(ConversationAction.SetVoice(on = false))
+        runCurrent()
+        assertFalse(actual = state().canSetVoice)
+        conversation.onAction(ConversationAction.SetVoice(on = true))
+        runCurrent()
+        assertFalse(actual = state().voiceOn)
+        app.gate.open.value = true
+        runCurrent()
+        assertTrue(actual = state().canSetVoice)
+        assertFalse(actual = state().voiceActive)
+
+        // Without a connection, both buttons are off limits, and the settings start again.
         conversation.onAction(ConversationAction.Disconnect)
         runCurrent()
-        assertFalse(actual = conversation.state.value.micOn)
-        assertFalse(actual = conversation.state.value.microphoneOff)
+        assertEquals(expected = listOf(true, true), actual = listOf(state().micOn, state().voiceOn))
+        assertFalse(actual = state().canSetMic || state().canSetVoice || state().voiceActive || state().micActive)
+    }
+
+    @Test
+    fun aReplyCanBeSpokenAgainAndStopped() = runTest {
+        val app: TestApp = connected()
+        val conversation = app.core.conversation
+        app.link.content(json = Examples.entry(seq = 1, id = 11, kind = "reply", text = "One.", history = true))
+        app.link.content(json = Examples.entry(seq = 2, id = 12, kind = "notice", text = "Two."))
+        app.link.content(json = Examples.entry(seq = 3, id = 13, kind = "spoken", text = "Mine"))
+        runCurrent()
+        fun state() = conversation.state.value
+        fun replays(): List<String> = app.link.rpc(method = RpcMethod.Replay)
+        assertEquals(expected = listOf(true, true, false), actual = state().entries.map { it.hasReplay && it.canCopy })
+
+        // The state of the app shows the replay at once: a second tap stops it, also before the service tells it.
+        conversation.onAction(ConversationAction.Replay(entryId = 11))
+        assertEquals(expected = 11L, actual = state().replay)
+        conversation.onAction(ConversationAction.Replay(entryId = 11))
+        assertNull(actual = state().replay)
+        runCurrent()
+        assertEquals(expected = listOf("""{"entry":11,"active":true}""", """{"entry":11,"active":false}"""), actual = replays())
+
+        // Another entry takes the place. The service tells the end.
+        conversation.onAction(ConversationAction.Replay(entryId = 11))
+        conversation.onAction(ConversationAction.Replay(entryId = 12))
+        app.link.content(json = Examples.state(seq = 4, replay = 12))
+        runCurrent()
+        assertEquals(expected = 12L, actual = state().replay)
+        assertEquals(expected = """{"entry":12,"active":true}""", actual = replays().last())
+        app.link.content(json = Examples.state(seq = 5))
+        runCurrent()
+        assertNull(actual = state().replay)
+
+        // An own command and an unknown entry have no replay.
+        conversation.onAction(ConversationAction.Replay(entryId = 13))
+        conversation.onAction(ConversationAction.Replay(entryId = 99))
+        runCurrent()
+        assertEquals(expected = 4, actual = replays().size)
+
+        // A refused replay shows its reason at the entry, until the next replay.
+        app.link.rpcAnswer = { call ->
+            if (call.method == RpcMethod.Replay) RpcOutcome.Error(code = 2006, message = "unknown entry") else null
+        }
+        conversation.onAction(ConversationAction.Replay(entryId = 11))
+        runCurrent()
+        assertNull(actual = state().replay)
+        assertEquals(expected = ReplayFailure(entryId = 11, message = "unknown entry"), actual = state().replayFailure)
+        app.link.rpcAnswer = { null }
+        conversation.onAction(ConversationAction.Replay(entryId = 11))
+        runCurrent()
+        assertNull(actual = state().replayFailure)
+
+        // With the voice off and during a call there is no replay.
+        conversation.onAction(ConversationAction.SetVoice(on = false))
+        runCurrent()
+        assertFalse(actual = state().canReplay)
+        val sent: Int = replays().size
+        conversation.onAction(ConversationAction.Replay(entryId = 12))
+        runCurrent()
+        assertEquals(expected = sent, actual = replays().size)
     }
 
     @Test
@@ -713,51 +782,35 @@ class ViewLogicTest {
     }
 
     @Test
-    fun devicesShowTheDeviceInUseAndTheDeviceWithoutAVoiceLink() = runTest {
-        val app = TestApp(scope = this)
+    fun aTapOnTheDeviceWithoutAVoiceLinkAsksAgainAndTheVoiceOffKeepsTheList() = runTest {
+        val app: TestApp = connected()
         val all = listOf(FakeAudioDevices.speaker, FakeAudioDevices.earpiece, FakeAudioDevices.headset)
-        assertFalse(actual = app.core.devices.state.value.available)
-        runCurrent()
+        fun state() = app.core.devices.state.value
         // The headset is connected and has no voice link: the call uses the speaker.
         app.audioDevices.set(devices = all, selectedId = "speaker", waitingId = "bt")
         runCurrent()
-        val devices = app.core.devices.state.value
-        assertEquals(expected = listOf(true, false, false), actual = devices.devices.map { it.selected })
-        assertEquals(expected = listOf(false, false, true), actual = devices.devices.map { it.waiting })
-        assertTrue(actual = devices.automatic)
-        assertEquals(expected = "Speaker", actual = app.core.conversation.state.value.device)
-        assertEquals(expected = "Car", actual = app.core.conversation.state.value.deviceWaiting)
-        assertEquals(expected = "No voice link to Car.", actual = app.core.conversation.state.value.deviceNote)
-        assertEquals(expected = "Use Car", actual = app.core.conversation.state.value.deviceAction)
-        // The action of the view Conversation asks for the device and does not change the choice.
-        app.core.conversation.onAction(ConversationAction.UseDevice)
-        assertEquals(expected = listOf("use"), actual = app.audioDevices.selections)
-        assertTrue(actual = app.core.devices.state.value.automatic)
-        // The user selects the device that waits: the selection goes out, also for the device of the choice.
+        assertEquals(expected = listOf(true, false), actual = state().devices.map { it.waiting })
+        assertEquals(expected = listOf(false, true), actual = state().devices.map { it.selected })
+        // Each tap goes out, also for the device of the choice.
         app.core.devices.onAction(DevicesAction.Select(deviceId = "bt"))
         app.core.devices.onAction(DevicesAction.Select(deviceId = "bt"))
-        assertEquals(expected = listOf("use", "bt", "bt"), actual = app.audioDevices.selections)
+        assertEquals(expected = listOf("bt", "bt"), actual = app.audioDevices.selections)
 
-        // The link is open.
-        app.audioDevices.set(devices = all, selectedId = "bt")
+        // The voice off: the devices and the choice stay in the list, with no mark, and a tap does nothing.
+        app.core.session.setVoice(on = false)
+        app.audioDevices.off()
         runCurrent()
-        assertEquals(expected = listOf(false, false, false), actual = app.core.devices.state.value.devices.map { it.waiting })
-        assertNull(actual = app.core.conversation.state.value.deviceWaiting)
-        assertNull(actual = app.core.conversation.state.value.deviceNote)
-        assertNull(actual = app.core.conversation.state.value.deviceAction)
-        assertNull(actual = app.core.conversation.state.value.releaseAction)
+        assertFalse(actual = state().available)
+        assertEquals(expected = listOf("bt", "speaker"), actual = state().devices.map { it.id })
+        assertTrue(actual = state().devices.none { it.selected || it.waiting })
+        assertEquals(expected = "bt", actual = state().selectedByUser)
+        app.core.devices.onAction(DevicesAction.Select(deviceId = "speaker"))
+        assertEquals(expected = 2, actual = app.audioDevices.selections.size)
 
-        // The call uses the Bluetooth device: the view offers the action that releases it. The choice stays.
-        app.audioDevices.set(devices = all, selectedId = "bt", releaseId = "bt")
+        // The end of the connection clears the list.
+        app.core.session.disconnect()
         runCurrent()
-        assertEquals(expected = "Release Car", actual = app.core.conversation.state.value.releaseAction)
-        app.core.conversation.onAction(ConversationAction.ReleaseDevice)
-        assertEquals(expected = "release", actual = app.audioDevices.selections.last())
-        assertEquals(expected = "bt", actual = app.core.devices.state.value.selectedByUser)
-        app.audioDevices.set(devices = all, selectedId = "speaker", waitingId = "bt")
-        runCurrent()
-        assertNull(actual = app.core.conversation.state.value.releaseAction)
-        assertEquals(expected = "Use Car", actual = app.core.conversation.state.value.deviceAction)
+        assertEquals(expected = emptyList(), actual = state().devices)
     }
 
     @Test

@@ -125,6 +125,9 @@ internal class RoomLink(
     private val eventQueue: Channel<LinkEvent> = Channel(capacity = Channel.UNLIMITED)
     private var joined: Joined? = null
 
+    /** The setting of the user: off means that the app uses no audio. */
+    private var voiceOn: Boolean = true
+
     override val events: Flow<LinkEvent> = eventQueue.receiveAsFlow()
 
     override suspend fun login(serviceUrl: String, request: LoginRequest, timeout: Duration): LoginOutcome =
@@ -214,12 +217,12 @@ internal class RoomLink(
         val active: Joined = joined ?: return JoinOutcome.Failed(message = "Not in the room")
         // Audio that the app kept from the room before stays as it is until the microphone is in the new room.
         val wasOff: Boolean = !audio.on.value
-        if (wasOff) {
+        if (wasOff && voiceOn) {
             audio.start()
         }
         val outcome: JoinOutcome = if (active.microphone != null) JoinOutcome.Joined else publishMicrophone(active = active)
         when {
-            outcome is JoinOutcome.Joined -> audio.start()
+            outcome is JoinOutcome.Joined -> if (voiceOn) audio.start() else audio.pause()
             wasOff -> audio.release()
         }
         return outcome
@@ -258,6 +261,15 @@ internal class RoomLink(
             throw error
         } catch (error: Exception) {
             JoinOutcome.Failed(message = error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    override fun setVoice(on: Boolean) {
+        voiceOn = on
+        when {
+            !on -> audio.pause()
+            // Without the microphone of a room, the next start of the audio uses the setting.
+            joined?.microphone != null -> audio.start()
         }
     }
 

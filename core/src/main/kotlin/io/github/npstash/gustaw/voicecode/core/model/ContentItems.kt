@@ -166,6 +166,8 @@ data class StateItem(
     override val load: Int,
     val state: ConversationPhase,
     val muted: Boolean,
+    /** The ID of the conversation entry that the service speaks again, or that waits for it. */
+    val replay: Long? = null,
     val agent: String,
     @SerialName("agent_state") val agentState: AgentState? = null,
     val chat: AgentChat? = null,

@@ -83,9 +83,16 @@ data class PlaybackReport(
     val event: PlaybackEvent,
 )
 
-/** Active: the service holds the outputs of the conversation until the hold ends. */
+/** Active: the service speaks nothing until the hold ends, and drops the speech of this time. */
 @Serializable
 data class Hold(
+    val active: Boolean,
+)
+
+/** Active: the service speaks the conversation entry with this ID again. Not active: it stops that. */
+@Serializable
+data class Replay(
+    val entry: Long,
     val active: Boolean,
 )
 
@@ -107,5 +114,7 @@ object ServiceErrorCode {
     const val UNSUPPORTED_PROTOCOL: Int = 2003
     const val NOT_ALLOWED: Int = 2004
     const val UNKNOWN_COMMAND: Int = 2005
-    val all: IntRange = BAD_REQUEST..UNKNOWN_COMMAND
+    const val UNKNOWN_ENTRY: Int = 2006
+    const val SPEECH_OFF: Int = 2007
+    val all: IntRange = BAD_REQUEST..SPEECH_OFF
 }

@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class AppView {
     Conversation,
     Commands,
-    Devices,
     Settings,
 }
 

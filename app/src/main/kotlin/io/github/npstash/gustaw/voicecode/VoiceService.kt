@@ -21,9 +21,9 @@ private const val NOTIFICATION_ID: Int = 1
 private const val ACTION_SHOW: String = "io.github.npstash.gustaw.voicecode.SHOW"
 private const val ACTION_END: String = "io.github.npstash.gustaw.voicecode.END"
 private const val ACTION_DISCONNECT: String = "io.github.npstash.gustaw.voicecode.DISCONNECT"
-private const val ACTION_USE_DEVICE: String = "io.github.npstash.gustaw.voicecode.USE_DEVICE"
-private const val ACTION_RELEASE_DEVICE: String = "io.github.npstash.gustaw.voicecode.RELEASE_DEVICE"
-private const val ACTION_RETRY: String = "io.github.npstash.gustaw.voicecode.RETRY"
+private const val ACTION_MIC: String = "io.github.npstash.gustaw.voicecode.MIC"
+private const val ACTION_VOICE: String = "io.github.npstash.gustaw.voicecode.VOICE"
+private const val EXTRA_ON: String = "on"
 private const val EXTRA_STATE: String = "state"
 private const val WAKE_LOCK_TAG: String = "voicecode:connection"
 
@@ -36,14 +36,15 @@ private fun stateText(context: Context, state: ConnectionState): String = contex
     },
 )
 
+/** The settings of the audio, for the actions of the notification. */
+data class AudioActions(val micOn: Boolean = true, val voiceOn: Boolean = true, val canSetVoice: Boolean = true)
+
 /**
- * What the notification shows beside the state of the connection: the label of the action for a device without
- * a voice link, the label of the action that releases the Bluetooth device in use, and if the app makes no
- * timed try to connect.
+ * What the notification shows beside the state of the connection: the actions for the audio, and if the app makes
+ * no timed try to connect.
  */
 data class NotificationContent(
-    val useAction: String? = null,
-    val releaseAction: String? = null,
+    val audio: AudioActions = AudioActions(),
     val idle: Boolean = false,
 )
 
@@ -66,14 +67,14 @@ class ConnectionWakeLock(private val context: Context) {
     }
 }
 
-private fun serviceAction(context: Context, request: Int, action: String, label: String): Notification.Action {
+private fun serviceAction(context: Context, request: Int, action: String, label: Int, on: Boolean = false): Notification.Action {
     val intent: PendingIntent = PendingIntent.getService(
         context,
         request,
-        Intent(context, VoiceService::class.java).setAction(action),
+        Intent(context, VoiceService::class.java).setAction(action).putExtra(EXTRA_ON, on),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    return Notification.Action.Builder(null, label, intent).build()
+    return Notification.Action.Builder(null, context.getString(label), intent).build()
 }
 
 private fun notification(context: Context, state: ConnectionState, content: NotificationContent): Notification {
@@ -100,24 +101,29 @@ private fun notification(context: Context, state: ConnectionState, content: Noti
                 context = context,
                 request = 1,
                 action = ACTION_DISCONNECT,
-                label = context.getString(R.string.notification_disconnect),
+                label = R.string.notification_disconnect,
             ),
         )
-    if (content.idle) {
+    val audio: AudioActions = content.audio
+    builder.addAction(
+        serviceAction(
+            context = context,
+            request = 2,
+            action = ACTION_MIC,
+            label = if (audio.micOn) R.string.notification_mute else R.string.notification_unmute,
+            on = !audio.micOn,
+        ),
+    )
+    if (audio.canSetVoice) {
         builder.addAction(
             serviceAction(
                 context = context,
-                request = 4,
-                action = ACTION_RETRY,
-                label = context.getString(R.string.notification_retry),
+                request = 3,
+                action = ACTION_VOICE,
+                label = if (audio.voiceOn) R.string.notification_voice_off else R.string.notification_voice_on,
+                on = !audio.voiceOn,
             ),
         )
-    }
-    content.useAction?.let { label ->
-        builder.addAction(serviceAction(context = context, request = 2, action = ACTION_USE_DEVICE, label = label))
-    }
-    content.releaseAction?.let { label ->
-        builder.addAction(serviceAction(context = context, request = 3, action = ACTION_RELEASE_DEVICE, label = label))
     }
     return builder.build()
 }
@@ -154,9 +160,8 @@ class VoiceService : Service() {
                 stopSelf()
             }
             ACTION_DISCONNECT -> graph().core.conversation.onAction(ConversationAction.Disconnect)
-            ACTION_USE_DEVICE -> graph().core.conversation.onAction(ConversationAction.UseDevice)
-            ACTION_RELEASE_DEVICE -> graph().core.conversation.onAction(ConversationAction.ReleaseDevice)
-            ACTION_RETRY -> graph().core.conversation.onAction(ConversationAction.Connect)
+            ACTION_MIC -> graph().core.conversation.onAction(ConversationAction.SetMic(on = intent.getBooleanExtra(EXTRA_ON, false)))
+            ACTION_VOICE -> graph().core.conversation.onAction(ConversationAction.SetVoice(on = intent.getBooleanExtra(EXTRA_ON, false)))
             else -> graph().wakeLock.hold()
         }
         return START_NOT_STICKY
@@ -188,9 +193,9 @@ class ServiceForegroundControl(
     var content: NotificationContent = NotificationContent()
         private set
 
-    /** Shows or removes the actions for the Bluetooth device in the notification. */
-    fun showDeviceActions(use: String?, release: String?) {
-        content = content.copy(useAction = use, releaseAction = release)
+    /** Shows the settings of the audio in the actions of the notification. */
+    fun showAudioActions(actions: AudioActions) {
+        content = content.copy(audio = actions)
         update(state = shown)
     }
 

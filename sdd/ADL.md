@@ -211,3 +211,23 @@
 - 20261216-55 Fable-5.2 595b6f617b3b A recorder of the app whose room ended while it ran, and whose stop did not come yet, is no other app at the first reading of the recordings; the wait applies then
 - 20261216-56 Fable-5.2 ff4fb4b38cb0 A stopping recorder of the app counts no more when Android reports no more recordings than the recorders that run, also if its stop never comes
 - 20261216-57 Nestor 8f48db164b8f The app makes no try of its own to open the voice link of a released Bluetooth device, but uses the device again when Android reports the link open, except after the action Release; this makes 20261216-54 precise
+- 20261217-01 Nestor 22e76992ec9d The app waits 5 s for the voice link of a Bluetooth device; this replaces the wait of 2 s
+- 20261217-02 Nestor 22e76992ec9d A report of an open voice link is progress: it starts the wait for the route again one time; only the route shows that the audio uses the link
+- 20261217-03 Nestor 22e76992ec9d A new ask for a voice link after a failed one waits for the report of the end of the earlier link, at the latest 3 s
+- 20261217-04 Nestor 22e76992ec9d The button Voice switches the audio in both directions off and on; the connection, the chat and typed commands continue; it replaces the actions Use and Release of 20261216-01, -02, -37 and -54
+- 20261217-05 Nestor 22e76992ec9d The icon of a button shows the setting and its colour shows the fact: the microphone is red while it is open, the voice is blue while it is on, else gray
+- 20261217-06 Nestor 22e76992ec9d The settings stay through a call and a rejoin; the voice cannot go on during a call; each Connect of the user starts with both on
+- 20261217-07 Nestor 22e76992ec9d Speech of the time of a call or with the voice off is never spoken later; this replaces 20261216-09
+- 20261217-08 Nestor 22e76992ec9d The notification has only Disconnect, the microphone and the voice; Try now is only in the app; this replaces 20261216-23
+- 20261217-09 Nestor 22e76992ec9d The list of the audio devices is in the row of the two buttons: three visible items, the order Automatic, Bluetooth, wired headset, speaker, and no earpiece; the view Devices goes away
+- 20261217-10 Nestor 22e76992ec9d A tap on a device with no voice link asks for the link again
+- 20261217-11 Nestor 22e76992ec9d Each reply and each notice has the icons Copy and Replay, also in the history; the service makes the speech again and the app keeps none
+- 20261217-12 Nestor 22e76992ec9d No replay with the voice off or during a call
+- 20261217-13 Nestor 22e76992ec9d The version with the button Voice and the replay is 0.2.0
+- 20261217-14 Opus-5.5 22e76992ec9d With the voice off the app releases the audio focus and still watches the audio mode and the recordings, so that it knows a call
+- 20261217-15 Opus-5.5 22e76992ec9d The choice of the device stays while the voice is off, and for the settle time after the start of the audio while the device is not in the list
+- 20261217-16 Opus-5.5 22e76992ec9d A choice of a Bluetooth device while an earlier voice link is open waits for its end, as in 20261217-03
+- 20261217-17 Opus-5.5 22e76992ec9d With the voice off the list shows the devices from before, gray and without a mark
+- 20261217-18 Opus-5.5 22e76992ec9d The voice can go off during a call
+- 20261217-19 Opus-5.5 22e76992ec9d The icons that the Material core set does not have are vector paths in the module ui; no new dependency
+- 20261217-20 Opus-5.5 22e76992ec9d The DESIGN describes the rules of the voice link and of a call, and has no transition table any more

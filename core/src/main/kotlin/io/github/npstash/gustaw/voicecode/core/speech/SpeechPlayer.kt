@@ -75,11 +75,20 @@ class SpeechPlayer(
     /** The last outputs that ended. A late item of one of them is dropped. */
     private val ended: ArrayDeque<String> = ArrayDeque()
 
-    /** The service holds its outputs: the player plays nothing and drops each item. */
+    /** The service speaks nothing: the player plays nothing and drops each item. */
     private var held: Boolean = false
 
     /** The number of holds until now. An item that plays when a hold starts is cut, and gets no more report. */
     private var holds: Int = 0
+
+    /** The item that plays now, or null. */
+    private var playing: SpeechItem? = null
+
+    /** The outputs that still have items in the player, and that speak a conversation entry again: the ID of the entry. */
+    private val replays: MutableMap<String, Long> = mutableMapOf()
+
+    /** The last outputs that the app cut: each item of one of them is dropped with no report. */
+    private val cut: ArrayDeque<String> = ArrayDeque()
 
     /** The number of speech items in sequence that the engine did not speak. */
     private var engineFailures: Int = 0
@@ -103,7 +112,7 @@ class SpeechPlayer(
             for (step in steps) {
                 when (step) {
                     // After the engine failed, the items get no report: the service makes their output again.
-                    is Step.Play -> if (!held && !engineDown) play(item = step.item, onReport = onReport)
+                    is Step.Play -> if (!held && !engineDown && step.item.output !in cut) play(item = step.item, onReport = onReport)
                     is Step.Broken -> if (!held && !engineDown) {
                         log.warning(message = "Item ${step.item.index} of output ${step.item.output} is not valid: failed")
                         onReport(report(output = step.item.output, index = step.item.index, event = PlaybackEvent.Failed))
@@ -119,6 +128,9 @@ class SpeechPlayer(
         orderWait = null
         outputs.clear()
         ended.clear()
+        replays.clear()
+        cut.clear()
+        playing = null
         val job: Job = worker ?: return
         worker = null
         queue.close()
@@ -129,8 +141,7 @@ class SpeechPlayer(
 
     /**
      * A hold starts: the playback stops. The player drops the item that plays, each item that waits and each
-     * item that comes during the hold, with no report: the service forgot them. It sends its outputs again
-     * after the hold, as new outputs.
+     * item that comes during the hold, with no report: the service dropped them too.
      */
     fun hold() {
         if (held) {
@@ -142,6 +153,7 @@ class SpeechPlayer(
         orderWait = null
         outputs.clear()
         ended.clear()
+        replays.clear()
         if (worker != null) {
             engine.stop()
             sounds.stop()
@@ -151,6 +163,25 @@ class SpeechPlayer(
     /** The hold ended: the player plays the items that come from now. */
     fun resume() {
         held = false
+    }
+
+    /** The replay of the entry stopped: the player cuts its output, with no report. Each other output continues. */
+    fun cutReplay(entry: Long) {
+        val stopped: Set<String> = replays.filterValues { it == entry }.keys.toSet()
+        for (id in stopped) {
+            replays.remove(id)
+            cut.addLast(id)
+            outputs.removeAll { it.id == id }
+        }
+        while (cut.size > ENDED_OUTPUTS_MAX) {
+            cut.removeFirst()
+        }
+        if (playing?.output in stopped) {
+            engine.stop()
+        }
+        if (stopped.isNotEmpty()) {
+            release()
+        }
     }
 
     /** Ends the playback and the speech engine. */
@@ -174,6 +205,9 @@ class SpeechPlayer(
     }
 
     fun enqueue(item: SpeechItem) {
+        if (item.replay != null && worker != null && !held && item.output !in cut) {
+            replays[item.output] = item.replay
+        }
         accept(output = item.output, step = Step.Play(item = item))
     }
 
@@ -186,7 +220,7 @@ class SpeechPlayer(
         if (worker == null) {
             return
         }
-        if (held) {
+        if (held || output in cut) {
             return
         }
         val known: Output? = outputs.firstOrNull { it.id == output }
@@ -260,9 +294,14 @@ class SpeechPlayer(
     private suspend fun play(item: SpeechItem, onReport: (PlaybackReport) -> Unit) {
         val before: Int = holds
         onReport(report(output = item.output, index = item.index, event = PlaybackEvent.Started))
+        playing = item
         val result: PlayResult = if (item.kind == SpeechKind.Sound) playSound(item = item) else speak(item = item)
-        if (holds != before) {
-            // A hold that started during the item cut it: the service does not wait for its report.
+        playing = null
+        if (item.last) {
+            replays.remove(item.output)
+        }
+        if (holds != before || item.output in cut) {
+            // A hold or the stop of a replay cut the item: the service does not wait for its report.
             return
         }
         val event: PlaybackEvent = if (result == PlayResult.Done) PlaybackEvent.Ended else PlaybackEvent.Failed
@@ -309,7 +348,7 @@ class SpeechPlayer(
             if (part.text.isBlank()) {
                 continue
             }
-            if (held) {
+            if (held || item.output in cut) {
                 return PlayResult.Failed
             }
             // A part in a language without a voice gets the voice of the language of the sentence.

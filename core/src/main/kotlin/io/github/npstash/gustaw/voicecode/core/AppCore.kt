@@ -68,14 +68,13 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     )
     val navigation: NavigationLogic = NavigationLogic()
     val settings: SettingsLogic = SettingsLogic(configuration = configuration, speechEngine = session.speechEngine, scope = scope)
-    val devices: DevicesLogic = DevicesLogic(devices = ports.audioDevices, scope = scope)
+    val devices: DevicesLogic = DevicesLogic(devices = ports.audioDevices, session = session, scope = scope)
     val commands: CommandsLogic = CommandsLogic(session = session, scope = scope)
     val conversation: ConversationLogic = ConversationLogic(
         session = session,
         configuration = configuration,
         navigation = navigation,
         settings = settings,
-        devices = ports.audioDevices,
         scope = scope,
     )
 

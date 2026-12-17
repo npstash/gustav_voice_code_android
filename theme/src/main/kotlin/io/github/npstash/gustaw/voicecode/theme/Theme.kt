@@ -32,6 +32,12 @@ object Spacing {
 data class SignalColors(
     val positive: Color,
     val caution: Color,
+    /** The microphone is open. */
+    val open: Color,
+    /** The voice is on, and the audio device in use. */
+    val active: Color,
+    /** The text and the icons on the colours `open` and `active`. */
+    val onSignal: Color,
 )
 
 private val lightColors: ColorScheme = lightColorScheme(
@@ -76,11 +82,21 @@ private val darkColors: ColorScheme = darkColorScheme(
     onError = Color(Tokens.colorDarkOnError),
 )
 
-private val lightSignals: SignalColors =
-    SignalColors(positive = Color(Tokens.colorLightPositive), caution = Color(Tokens.colorLightCaution))
+private val lightSignals: SignalColors = SignalColors(
+    positive = Color(Tokens.colorLightPositive),
+    caution = Color(Tokens.colorLightCaution),
+    open = Color(Tokens.colorLightOpen),
+    active = Color(Tokens.colorLightActive),
+    onSignal = Color(Tokens.colorLightOnSignal),
+)
 
-private val darkSignals: SignalColors =
-    SignalColors(positive = Color(Tokens.colorDarkPositive), caution = Color(Tokens.colorDarkCaution))
+private val darkSignals: SignalColors = SignalColors(
+    positive = Color(Tokens.colorDarkPositive),
+    caution = Color(Tokens.colorDarkCaution),
+    open = Color(Tokens.colorDarkOpen),
+    active = Color(Tokens.colorDarkActive),
+    onSignal = Color(Tokens.colorDarkOnSignal),
+)
 
 private val localSignals = staticCompositionLocalOf { lightSignals }
 

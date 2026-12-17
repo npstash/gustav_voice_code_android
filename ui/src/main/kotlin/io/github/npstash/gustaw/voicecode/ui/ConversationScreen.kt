@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode.ui
 
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,21 +25,25 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,8 +56,9 @@ import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
 import io.github.npstash.gustaw.voicecode.core.view.ConversationEntry
 import io.github.npstash.gustaw.voicecode.core.view.ConversationState
 import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
+import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
+import io.github.npstash.gustaw.voicecode.core.view.DevicesState
 import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
-import io.github.npstash.gustaw.voicecode.core.view.MICROPHONE_OFF_TEXT
 import io.github.npstash.gustaw.voicecode.core.view.RETRY_TEXT
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
@@ -60,22 +66,34 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 private val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-internal fun ConversationScreen(state: ConversationState, onAction: (ConversationAction) -> Unit) {
+internal fun ConversationScreen(
+    state: ConversationState,
+    devices: DevicesState,
+    onAction: (ConversationAction) -> Unit,
+    onDevices: (DevicesAction) -> Unit,
+) {
     Column(modifier = Modifier.fillMaxSize().imePadding().padding(Spacing.m)) {
-        StatusCard(state = state, onAction = onAction)
+        StatusCard(state = state, devices = devices, onAction = onAction, onDevices = onDevices)
         Spacer(modifier = Modifier.size(Spacing.s))
-        Entries(state = state, modifier = Modifier.weight(1f).fillMaxWidth())
+        Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
         Spacer(modifier = Modifier.size(Spacing.s))
         TypedCommandRow(canSend = state.canSend, onSend = { text -> onAction(ConversationAction.SendTyped(text = text)) })
     }
 }
 
 @Composable
-private fun StatusCard(state: ConversationState, onAction: (ConversationAction) -> Unit) {
+private fun StatusCard(
+    state: ConversationState,
+    devices: DevicesState,
+    onAction: (ConversationAction) -> Unit,
+    onDevices: (DevicesAction) -> Unit,
+) {
     val idle: Boolean = state.connection == ConnectionState.Disconnected ||
         state.connection == ConnectionState.Failed || state.connection == ConnectionState.Replaced
     Card(
@@ -115,56 +133,10 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
                     }
                 }
             }
-            if (state.conversationState != null || state.agent != null || state.microphoneOff) {
+            if (state.conversationState != null || state.agent != null) {
                 ConversationLine(state = state)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(
-                    checked = state.micOn,
-                    onCheckedChange = { on -> onAction(ConversationAction.SetMic(on = on)) },
-                    enabled = !idle,
-                    colors = SwitchDefaults.colors(
-                        uncheckedThumbColor = MaterialTheme.colorScheme.surface,
-                        uncheckedTrackColor = signalColors.caution,
-                        uncheckedBorderColor = signalColors.caution,
-                    ),
-                )
-                Spacer(modifier = Modifier.width(Spacing.s))
-                Text(
-                    text = state.microphoneText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (state.microphoneOff) FontWeight.Bold else null,
-                    color = if (state.microphoneOff) signalColors.caution else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(onClick = { onAction(ConversationAction.OpenDevices) }) {
-                    Text(text = state.device ?: "Audio device", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            state.releaseAction?.let { label ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { onAction(ConversationAction.ReleaseDevice) }) {
-                        Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            state.deviceNote?.let { note ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = note,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = signalColors.caution,
-                        modifier = Modifier.weight(1f),
-                    )
-                    state.deviceAction?.let { label ->
-                        Spacer(modifier = Modifier.width(Spacing.s))
-                        Button(onClick = { onAction(ConversationAction.UseDevice) }) {
-                            Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
+            AudioRow(state = state, devices = devices, onAction = onAction, onDevices = onDevices)
         }
     }
 }
@@ -173,16 +145,6 @@ private fun StatusCard(state: ConversationState, onAction: (ConversationAction) 
 private fun ConversationLine(state: ConversationState) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            if (state.microphoneOff) {
-                Text(
-                    text = MICROPHONE_OFF_TEXT,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .background(color = signalColors.caution, shape = MaterialTheme.shapes.small)
-                        .padding(horizontal = Spacing.s, vertical = Spacing.xs),
-                )
-            }
             state.shownPhase?.let { phase ->
                 Text(
                     text = phaseLabel(phase),
@@ -221,7 +183,7 @@ private fun ConversationLine(state: ConversationState) {
 }
 
 @Composable
-private fun Entries(state: ConversationState, modifier: Modifier) {
+private fun Entries(state: ConversationState, onAction: (ConversationAction) -> Unit, modifier: Modifier) {
     val listState = rememberLazyListState()
     // The newest entry is at the bottom: the list follows it.
     LaunchedEffect(state.entries.size) {
@@ -240,12 +202,12 @@ private fun Entries(state: ConversationState, modifier: Modifier) {
         return
     }
     LazyColumn(modifier = modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        itemsIndexed(items = state.entries) { _, entry -> EntryRow(entry = entry) }
+        itemsIndexed(items = state.entries) { _, entry -> EntryRow(entry = entry, state = state, onAction = onAction) }
     }
 }
 
 @Composable
-private fun EntryRow(entry: ConversationEntry) {
+private fun EntryRow(entry: ConversationEntry, state: ConversationState, onAction: (ConversationAction) -> Unit) {
     val fromUser: Boolean =
         entry.kind == EntryKind.Spoken || entry.kind == EntryKind.Typed || entry.kind == EntryKind.NotSent
     val alignment: Alignment = when {
@@ -295,7 +257,47 @@ private fun EntryRow(entry: ConversationEntry) {
                     },
                 )
             }
+            if (entry.canCopy) {
+                EntryActions(entry = entry, state = state, onAction = onAction)
+            }
         }
+    }
+}
+
+/** The small icons of a text of the agent: copy, and speak again or stop. */
+@Composable
+private fun EntryActions(entry: ConversationEntry, state: ConversationState, onAction: (ConversationAction) -> Unit) {
+    val clipboard: Clipboard = LocalClipboard.current
+    val scope: CoroutineScope = rememberCoroutineScope()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SmallIcon(icon = AudioIcons.copy, description = "Copy", enabled = true) {
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Voice Code", entry.text))) }
+        }
+        val id: Long? = entry.id
+        if (id != null && entry.hasReplay) {
+            val replayed: Boolean = state.replay == id
+            SmallIcon(
+                icon = if (replayed) AudioIcons.stop else AudioIcons.replay,
+                description = if (replayed) "Stop the replay" else "Replay",
+                enabled = state.canReplay,
+            ) {
+                onAction(ConversationAction.Replay(entryId = id))
+            }
+        }
+        state.replayFailure?.takeIf { it.entryId == id }?.let { failure ->
+            Text(
+                text = "No replay: ${failure.message}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmallIcon(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)) {
+        Icon(imageVector = icon, contentDescription = description, modifier = Modifier.size(18.dp))
     }
 }
 

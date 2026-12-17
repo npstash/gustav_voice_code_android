@@ -58,12 +58,9 @@ fun AppUi(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 NavigationBar {
-                    // The view Devices opens from the view Conversation.
-                    val shown: AppView =
-                        if (navigation.view == AppView.Devices) AppView.Conversation else navigation.view
                     for (item in barItems) {
                         NavigationBarItem(
-                            selected = item.view == shown,
+                            selected = item.view == navigation.view,
                             onClick = { onNavigation(NavigationAction.Open(view = item.view)) },
                             icon = { Icon(imageVector = item.icon, contentDescription = null) },
                             label = { Text(text = item.label) },
@@ -74,13 +71,13 @@ fun AppUi(
         ) { padding ->
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 when (navigation.view) {
-                    AppView.Conversation -> ConversationScreen(state = conversation, onAction = onConversation)
-                    AppView.Commands -> CommandsScreen(state = commands, onAction = onCommands)
-                    AppView.Devices -> DevicesScreen(
-                        state = devices,
-                        onAction = onDevices,
-                        onBack = { onNavigation(NavigationAction.Back) },
+                    AppView.Conversation -> ConversationScreen(
+                        state = conversation,
+                        devices = devices,
+                        onAction = onConversation,
+                        onDevices = onDevices,
                     )
+                    AppView.Commands -> CommandsScreen(state = commands, onAction = onCommands)
                     AppView.Settings -> SettingsScreen(state = settings, onAction = onSettings)
                 }
             }

@@ -18,6 +18,7 @@ enum class RpcMethod(val wireName: String) {
     Run(wireName = "voice_code.run"),
     Playback(wireName = "voice_code.playback"),
     Hold(wireName = "voice_code.hold"),
+    Replay(wireName = "voice_code.replay"),
 }
 
 sealed interface LoginOutcome {
@@ -101,6 +102,13 @@ interface ServiceLink {
      * is as before the call: off, or kept from the room before.
      */
     suspend fun startAudio(): JoinOutcome
+
+    /**
+     * The setting of the user for the voice. Off: the audio of the call goes off at once, the room stays, and
+     * `startAudio` switches no audio on. On: the audio goes on again, if the room has the microphone. The setting
+     * stays across the rooms.
+     */
+    fun setVoice(on: Boolean)
 
     /**
      * Leaves the room. The recording ends with the room. The audio of the call stays as it is for a limited

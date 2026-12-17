@@ -7,8 +7,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** The maximum wait for the voice link of a Bluetooth device after the app asked for it. */
-internal val LINK_OPEN_WAIT: Duration = 2.seconds
+/**
+ * The maximum wait for the voice link of a Bluetooth device after the app asked for it, until the route shows the
+ * device. The wait starts again one time when the system reports the link as open.
+ */
+internal val LINK_OPEN_WAIT: Duration = 5.seconds
+
+/** The maximum wait for the end of an earlier voice link before the app asks for the link again. */
+internal val LINK_CLOSE_WAIT: Duration = 3.seconds
 
 /**
  * The settle time: the time in which an end of a voice link is not an action of the user. Also the maximum time
@@ -94,6 +100,9 @@ internal enum class TimerKind {
     /** The app waits for the voice link that it asked for. */
     LinkOpen,
 
+    /** The app waits for the end of the earlier voice link before it asks again. */
+    LinkClose,
+
     /** The app waits before the next try to open the voice link. */
     Retry,
 
@@ -119,6 +128,9 @@ internal sealed interface Life {
 
     /** The app left the room and joins again: the audio stays on for a limited time. */
     data class Kept(val timer: Int) : Life
+
+    /** The user switched the voice off: no audio mode, no device switch and no voice link. The app sees only the calls. */
+    data object Paused : Life
 }
 
 /**
@@ -160,8 +172,20 @@ internal sealed interface Link {
     /** The wanted device is no Bluetooth device. */
     data object None : Link
 
-    /** The app asked for the link. `done` is the number of new tries before this one, of the maximum of `tries`. */
-    data class Opening(val device: String, val timer: Int, val done: Int = 0, val tries: Tries = Tries.None) : Link
+    /**
+     * The app asked for the link. `done` is the number of new tries before this one, of the maximum of `tries`.
+     * `extended`: the system reported the link as open, and the wait for the route started again.
+     */
+    data class Opening(
+        val device: String,
+        val timer: Int,
+        val done: Int = 0,
+        val tries: Tries = Tries.None,
+        val extended: Boolean = false,
+    ) : Link
+
+    /** The app asks for the link as soon as the earlier link is closed. `done` and `tries` are those of this ask. */
+    data class Closing(val device: String, val timer: Int, val done: Int = 0, val tries: Tries = Tries.None) : Link
 
     data class Up(val device: String) : Link
 
@@ -172,19 +196,20 @@ internal sealed interface Link {
     data class Parked(val device: String) : Link
 
     /**
-     * The app leaves the device alone until the user asks. `byUser`: the user released the device.
+     * The app leaves the device alone until the user asks.
      * `recent` is the timer of the time in which a call that starts is the cause of the end of the link.
      */
-    data class Released(val device: String, val byUser: Boolean, val recent: Int?) : Link
+    data class Released(val device: String, val recent: Int?) : Link
 
     /** A call of the system has the audio. `restore`: the app uses the device again after the call. */
-    data class Suspended(val device: String, val restore: Boolean, val byUser: Boolean) : Link
+    data class Suspended(val device: String, val restore: Boolean) : Link
 }
 
 internal val Link.device: String?
     get() = when (this) {
         is Link.None -> null
         is Link.Opening -> device
+        is Link.Closing -> device
         is Link.Up -> device
         is Link.Retrying -> device
         is Link.Parked -> device
@@ -204,10 +229,15 @@ internal data class AudioState(
     val switchSelected: String? = null,
     /** The selections that the device switch did not report yet, in their order. */
     val pending: List<String> = emptyList(),
-    /** The device that the user selected, or null with the automatic order. */
+    /**
+     * The device that the user selected, or null with the automatic order. In the settle time, the device can be
+     * missing in the list: the device switch finds a Bluetooth device some time after its start.
+     */
     val choice: String? = null,
     /** The kind of the device that the system uses for the call, or null if it is not known. */
     val route: AudioDeviceKind? = null,
+    /** The system reported a voice link as open or opening, and did not report its end yet. */
+    val linkBusy: Boolean = false,
     /** The settle time, or null. */
     val settle: Settle? = null,
     val nextTimer: Int = 1,
@@ -219,6 +249,9 @@ internal sealed interface AudioEvent {
 
     /** The app left the room and joins again. */
     data object RoomLeft : AudioEvent
+
+    /** The user switched the voice off. The choice of the device stays. */
+    data object Pause : AudioEvent
 
     /** The connection ended for good. */
     data object Stop : AudioEvent
@@ -249,12 +282,6 @@ internal sealed interface AudioEvent {
     /** A recorder of the app started or stopped, or its room ended: this number of recorders of the app runs. */
     data class OwnRecordings(override val audio: Int, val running: Int, val stopping: Int = 0) : System
 
-    /** The user asks for the Bluetooth device that has no voice link. */
-    data object Use : AudioEvent
-
-    /** The user releases the Bluetooth device that the call uses. */
-    data object Release : AudioEvent
-
     /** The user selects a device, or the automatic order with null. */
     data class Choose(val deviceId: String?) : AudioEvent
 
@@ -265,6 +292,10 @@ internal sealed interface AudioEffect {
     /** Start the device switch and the listeners of the system. They give their events with this number. */
     data class SwitchOn(val audio: Int) : AudioEffect
 
+    /** Start only the listeners that show a call. They give their events with this number. */
+    data class Watch(val audio: Int) : AudioEffect
+
+    /** Stop the device switch and each listener. */
     data object SwitchOff : AudioEffect
 
     /** Play silence for voice communication, or stop it: Android then leaves the audio mode to the app. */
@@ -295,8 +326,10 @@ internal enum class Row(val text: String) {
     A2("On, RoomLeft: Kept; the timer Keep starts"),
     A3("Kept, Start: On"),
     A4("Kept, timer Keep ended: Off; switch off"),
-    A5("On or Kept, Stop: Off; switch off"),
-    A6("Start in On, RoomLeft in Off or Kept, Stop in Off: ignored"),
+    A5("On, Kept or Paused, Stop: Off; switch off"),
+    A6("Start in On, RoomLeft in Off, Kept or Paused, Pause in Paused, Stop in Off: ignored"),
+    A7("Off, On or Kept, Pause: Paused; switch off; the choice stays; the listeners of the calls start"),
+    A8("Paused, Start: as A1; the choice stays"),
     C1("No call, a source of a call starts: the call is active"),
     C2("Call, a source ends or starts and one is active: the call stays active"),
     C3("Call, the last source ends: no call"),
@@ -309,44 +342,48 @@ internal enum class Row(val text: String) {
     F2("Route: the kind of the device of the system"),
     F3("Choose: the choice of the user"),
     F4("A report of a closed voice link: a Bluetooth route is not known any more"),
-    W1("The timer Settle ended: the settle time is over"),
+    F5("A report of an open or opening voice link: a link is busy until the report of its end"),
+    W1("The timer Settle ended: the settle time is over; a choice that is not in the list ends"),
     L1("Each link state, the wanted device is no Bluetooth device: None"),
     L2("A new wanted Bluetooth device, no call, the route shows it: Up"),
     L3("A new wanted Bluetooth device, no call: Opening"),
     L4("A new wanted Bluetooth device, call: Suspended with restore"),
+    L5("A choice of a Bluetooth device after another device, an earlier link is busy: Closing"),
     L10("Opening, Route Bluetooth: Up"),
     L11("Opening, LinkClosed in the settle time: ignored"),
     L12("Opening, LinkClosed or timer LinkOpen ended, no try left: Released"),
     L13("Opening, LinkClosed or timer LinkOpen ended, a try is left: Retrying"),
-    L14("Opening, Release: Released by the user"),
     L16("Opening, LinkClosed or timer LinkOpen ended, no try left, no room: Parked"),
     L15("Opening, a call starts: Suspended with restore"),
+    L17("Opening, the first report of an open link: the timer LinkOpen starts again"),
     L20("Up, the link ends in the settle time: Retrying"),
     L24("Up, the link ends without a room: Parked"),
     L21("Up, the link ends: Released; the timer Recent starts"),
-    L22("Up, Release: Released by the user"),
     L23("Up, a call starts: Suspended with restore"),
     L30("Retrying, timer Retry ended: Opening"),
     L31("Retrying, Route Bluetooth: Up"),
-    L32("Retrying, Use or Choose of the device: Opening with no more try; the settle time starts"),
-    L33("Retrying, Release: Released by the user"),
+    L32("Retrying, Choose of the device: Opening with no more try; the settle time starts"),
     L34("Retrying, a call starts: Suspended with restore"),
-    L40("Released, Use or Choose of the device: Opening with no more try; the settle time starts"),
-    L41("Released not by the user, Route Bluetooth: Up"),
+    L35("Retrying, timer Retry ended, an earlier link is busy: Closing"),
+    L36("Retrying or Released, Choose of the device, an earlier link is busy: Closing with no more try"),
+    L40("Released, Choose of the device: Opening with no more try; the settle time starts"),
+    L41("Released, Route Bluetooth: Up"),
     L42("Released, a call starts: Suspended; restore only in the time of the timer Recent"),
     L43("Released, timer Recent ended: a later call is not the cause"),
     L50("Suspended with restore, the call ends, the route shows Bluetooth: Up; the settle time starts"),
     L51("Suspended with restore, the call ends: Retrying"),
     L52("Suspended without restore, the call ends: Released"),
-    L53("Suspended without restore, Use or Choose of the device: restore"),
-    L54("Suspended, Release: no restore, by the user"),
+    L53("Suspended without restore, Choose of the device: restore"),
     L55("Suspended with restore, the call ends without a room, the route shows no Bluetooth: Parked"),
     L60("Parked, Start: Retrying"),
     L61("Parked, Route Bluetooth: Up"),
-    L62("Parked, Release: Released by the user"),
     L63("Parked, a call starts: Suspended with restore"),
+    L70("Closing, LinkClosed or timer LinkClose ended: Opening; the settle time starts"),
+    L71("Closing, Route Bluetooth: Up"),
+    L72("Closing, Choose of the device: no more try after this one"),
+    L74("Closing, a call starts: Suspended with restore"),
     LI("An event that the link state does not handle: ignored"),
-    X1("Off, an event of the system or of the user: ignored"),
+    X1("Off, an event of the system or of the user; Paused, a choice or a report that shows no call: ignored"),
     X2("An event of the system of an earlier start of the audio: ignored"),
     X3("A timer that the state does not have: ignored"),
     X4("Choose of a device that is not in the list: ignored"),
@@ -368,14 +405,14 @@ private fun current(state: AudioState): String? = state.pending.lastOrNull() ?: 
 
 /** The device that the device switch must have, or null if the app sends no selection now. */
 internal fun target(state: AudioState): String? {
-    if (state.life is Life.Off || state.call.active) {
+    if (state.life is Life.Off || state.life is Life.Paused || state.call.active) {
         return null
     }
     return when (val link: Link = state.link) {
         is Link.None -> wanted(state = state)?.id
         is Link.Opening -> link.device
         is Link.Up -> link.device
-        is Link.Retrying, is Link.Released -> fallback(state = state)?.id
+        is Link.Closing, is Link.Retrying, is Link.Released -> fallback(state = state)?.id
         is Link.Parked, is Link.Suspended -> null
     }
 }
@@ -385,6 +422,7 @@ internal fun timers(state: AudioState): Map<AudioTimer, Duration> = buildMap {
     (state.life as? Life.Kept)?.let { put(AudioTimer(kind = TimerKind.Keep, id = it.timer), AUDIO_KEEP_MAX) }
     when (val link: Link = state.link) {
         is Link.Opening -> put(AudioTimer(kind = TimerKind.LinkOpen, id = link.timer), LINK_OPEN_WAIT)
+        is Link.Closing -> put(AudioTimer(kind = TimerKind.LinkClose, id = link.timer), LINK_CLOSE_WAIT)
         is Link.Retrying -> put(AudioTimer(kind = TimerKind.Retry, id = link.timer), link.tries.waits[link.done])
         is Link.Released -> link.recent?.let { put(AudioTimer(kind = TimerKind.Recent, id = it), CALL_WINDOW) }
         is Link.None, is Link.Up, is Link.Parked, is Link.Suspended -> Unit
@@ -401,6 +439,13 @@ internal fun view(state: AudioState): AudioView {
     if (state.life is Life.Off) {
         return AudioView(list = AudioDeviceList(active = false, devices = emptyList(), selectedId = null), gateOpen = true)
     }
+    val gateOpen: Boolean = !state.call.active && state.call.recordingsRead
+    if (state.life is Life.Paused) {
+        return AudioView(
+            list = AudioDeviceList(active = false, devices = emptyList(), selectedId = null, chosenId = state.choice),
+            gateOpen = gateOpen,
+        )
+    }
     val link: Link = state.link
     val real: AudioDevice? = state.devices.firstOrNull { it.kind == state.route }
     val selectedId: String? = when {
@@ -410,17 +455,17 @@ internal fun view(state: AudioState): AudioView {
         link !is Link.None -> fallback(state = state)?.id
         else -> wanted(state = state)?.id
     }
-    val waiting: Boolean = link is Link.Released || link is Link.Retrying || (link is Link.Suspended && !link.restore)
-    val asked: Boolean = link is Link.Opening || link is Link.Up || link is Link.Retrying || link is Link.Parked
+    val waiting: Boolean = link is Link.Released || link is Link.Retrying || link is Link.Closing ||
+        (link is Link.Suspended && !link.restore)
     return AudioView(
         list = AudioDeviceList(
             active = true,
             devices = state.devices,
             selectedId = selectedId,
             waitingId = if (waiting) link.device else null,
-            releaseId = if (asked) link.device else null,
+            chosenId = state.choice,
         ),
-        gateOpen = !state.call.active && state.call.recordingsRead,
+        gateOpen = gateOpen,
     )
 }
 
@@ -429,6 +474,7 @@ private class Transition(var state: AudioState) {
     val first: MutableList<AudioEffect> = mutableListOf()
     val rows: MutableList<Row> = mutableListOf()
     var switchOff: Boolean = false
+    var watch: Boolean = false
 
     fun row(row: Row) {
         rows += row
@@ -458,6 +504,34 @@ private class Transition(var state: AudioState) {
         state = state.copy(settle = Settle(timer = id, tries = tries))
     }
 
+    /** The audio switches on. The facts of the system start again; the choice of the user stays after a pause. */
+    private fun switchOn(row: Row) {
+        row(row)
+        state = AudioState(
+            life = Life.On,
+            audio = state.audio + 1,
+            nextTimer = state.nextTimer,
+            call = Call(recordingsRead = false),
+            choice = state.choice,
+        )
+        settle()
+        info(message = "The audio of the call is on")
+        first += AudioEffect.SwitchOn(audio = state.audio)
+    }
+
+    private fun pause() {
+        row(Row.A7)
+        switchOff = state.life !is Life.Off
+        watch = true
+        state = AudioState(
+            life = Life.Paused,
+            audio = state.audio + 1,
+            nextTimer = state.nextTimer,
+            call = Call(recordingsRead = false),
+            choice = state.choice,
+        )
+        info(message = "The voice is off: the app uses no audio device")
+    }
 
     fun off(row: Row) {
         row(row)
@@ -469,17 +543,10 @@ private class Transition(var state: AudioState) {
     fun handle(event: AudioEvent) {
         when (event) {
             is AudioEvent.Start -> when (state.life) {
-                is Life.Off -> {
-                    row(Row.A1)
-                    state = AudioState(
-                        life = Life.On,
-                        audio = state.audio + 1,
-                        nextTimer = state.nextTimer,
-                        call = Call(recordingsRead = false),
-                    )
-                    settle()
-                    info(message = "The audio of the call is on")
-                    first += AudioEffect.SwitchOn(audio = state.audio)
+                is Life.Off -> switchOn(row = Row.A1)
+                is Life.Paused -> {
+                    first += AudioEffect.SwitchOff
+                    switchOn(row = Row.A8)
                 }
                 is Life.On -> row(Row.A6)
                 is Life.Kept -> {
@@ -503,17 +570,23 @@ private class Transition(var state: AudioState) {
             } else {
                 row(Row.A6)
             }
+            is AudioEvent.Pause -> if (state.life is Life.Paused) row(Row.A6) else pause()
             is AudioEvent.Stop -> if (state.life is Life.Off) row(Row.A6) else off(row = Row.A5)
             is AudioEvent.TimerEnded -> onTimer(timer = event.timer)
             is AudioEvent.System -> when {
                 state.life is Life.Off -> row(Row.X1)
                 event.audio != state.audio -> row(Row.X2)
+                state.life is Life.Paused && !showsACall(event = event) -> row(Row.X1)
                 else -> onSystem(event = event)
             }
-            is AudioEvent.Use -> if (state.life is Life.Off) row(Row.X1) else ask()
-            is AudioEvent.Release -> if (state.life is Life.Off) row(Row.X1) else release()
-            is AudioEvent.Choose -> if (state.life is Life.Off) row(Row.X1) else choose(deviceId = event.deviceId)
+            is AudioEvent.Choose -> if (state.life is Life.Off || state.life is Life.Paused) row(Row.X1) else choose(deviceId = event.deviceId)
         }
+    }
+
+    /** The reports that the app uses while the voice is off. */
+    private fun showsACall(event: AudioEvent.System): Boolean = when (event) {
+        is AudioEvent.Mode, is AudioEvent.Recordings, is AudioEvent.OwnRecordings -> true
+        is AudioEvent.Devices, is AudioEvent.Route, is AudioEvent.LinkState, is AudioEvent.FocusChanged -> false
     }
 
     private fun onTimer(timer: AudioTimer) {
@@ -528,7 +601,8 @@ private class Transition(var state: AudioState) {
             }
             TimerKind.Settle -> if (state.settle?.timer == timer.id) {
                 row(Row.W1)
-                state = state.copy(settle = null)
+                val choice: String? = state.choice?.takeIf { choice -> state.devices.any { it.id == choice } }
+                state = state.copy(settle = null, choice = choice)
             } else {
                 row(Row.X3)
             }
@@ -551,9 +625,21 @@ private class Transition(var state: AudioState) {
             } else {
                 row(Row.X3)
             }
+            TimerKind.LinkClose -> if (link is Link.Closing && link.timer == timer.id) {
+                warning(message = "The system did not report the end of the earlier voice link in ${LINK_CLOSE_WAIT.inWholeSeconds} s")
+                state = state.copy(linkBusy = false)
+                askAfterClose(link = link)
+            } else {
+                row(Row.X3)
+            }
             TimerKind.Retry -> if (link is Link.Retrying && link.timer == timer.id) {
-                row(Row.L30)
-                link(link = Link.Opening(device = link.device, timer = newTimer(), done = link.done + 1, tries = link.tries))
+                if (state.linkBusy) {
+                    row(Row.L35)
+                    link(link = Link.Closing(device = link.device, timer = newTimer(), done = link.done + 1, tries = link.tries))
+                } else {
+                    row(Row.L30)
+                    link(link = Link.Opening(device = link.device, timer = newTimer(), done = link.done + 1, tries = link.tries))
+                }
             } else {
                 row(Row.X3)
             }
@@ -569,7 +655,7 @@ private class Transition(var state: AudioState) {
                     devices = event.devices,
                     switchSelected = event.selectedId,
                     pending = if (event.devices != state.devices) emptyList() else state.pending.drop(n = answered + 1),
-                    choice = state.choice?.takeIf { choice -> event.devices.any { it.id == choice } },
+                    choice = state.choice?.takeIf { choice -> state.settle != null || event.devices.any { it.id == choice } },
                 )
                 retarget(byUser = false)
             }
@@ -584,9 +670,15 @@ private class Transition(var state: AudioState) {
                         row(Row.F4)
                         state = state.copy(route = null)
                     }
+                    state = state.copy(linkBusy = false)
                     onLinkClosed()
                 }
-                LinkReport.Open, LinkReport.Opening, LinkReport.Other -> row(Row.X5)
+                LinkReport.Open, LinkReport.Opening -> {
+                    row(Row.F5)
+                    state = state.copy(linkBusy = true)
+                    if (event.report == LinkReport.Open) onLinkOpen()
+                }
+                LinkReport.Other -> row(Row.X5)
             }
             is AudioEvent.Mode -> onCall(call = state.call.copy(mode = event.mode))
             is AudioEvent.Recordings -> {
@@ -681,11 +773,15 @@ private class Transition(var state: AudioState) {
         when {
             state.call.active -> {
                 row(Row.L4)
-                link(link = Link.Suspended(device = wanted.id, restore = true, byUser = false))
+                link(link = Link.Suspended(device = wanted.id, restore = true))
             }
             state.route == AudioDeviceKind.Bluetooth && current(state = state) == wanted.id -> {
                 row(Row.L2)
                 link(link = Link.Up(device = wanted.id))
+            }
+            byUser && link is Link.None && state.linkBusy -> {
+                row(Row.L5)
+                link(link = Link.Closing(device = wanted.id, timer = newTimer()))
             }
             else -> {
                 row(Row.L3)
@@ -709,60 +805,51 @@ private class Transition(var state: AudioState) {
         }
     }
 
+    /** The system opened a voice link. Only the route tells that the audio uses it. */
+    private fun onLinkOpen() {
+        val link: Link = state.link
+        if (link is Link.Opening && !link.extended) {
+            row(Row.L17)
+            link(link = link.copy(timer = newTimer(), extended = true))
+        }
+    }
+
+    /** The earlier link is closed, or its end did not come: a late report of it is ignored in the settle time. */
+    private fun askAfterClose(link: Link.Closing) {
+        row(Row.L70)
+        link(link = Link.Opening(device = link.device, timer = newTimer(), done = link.done, tries = link.tries))
+        settle()
+    }
+
+    /** The user asks for the device. An earlier link that is busy must close first. */
+    private fun askNow(row: Row, device: String) {
+        if (state.linkBusy) {
+            row(Row.L36)
+            link(link = Link.Closing(device = device, timer = newTimer()))
+        } else {
+            row(row)
+            link(link = Link.Opening(device = device, timer = newTimer()))
+            settle()
+        }
+    }
+
     /** The user asks for the device of the link. A report of the end of the ask before can still come. */
     private fun ask() {
         when (val link: Link = state.link) {
-            is Link.Released -> {
-                row(Row.L40)
-                link(link = Link.Opening(device = link.device, timer = newTimer()))
-                settle()
-            }
-            is Link.Retrying -> {
-                row(Row.L32)
-                link(link = Link.Opening(device = link.device, timer = newTimer()))
-                settle()
+            is Link.Released -> askNow(row = Row.L40, device = link.device)
+            is Link.Retrying -> askNow(row = Row.L32, device = link.device)
+            is Link.Closing -> {
+                row(Row.L72)
+                link(link = link.copy(done = 0, tries = Tries.None))
             }
             is Link.Suspended -> if (link.restore) {
                 row(Row.LI)
             } else {
                 row(Row.L53)
-                link(link = link.copy(restore = true, byUser = false))
+                link(link = link.copy(restore = true))
             }
             is Link.None, is Link.Opening, is Link.Up, is Link.Parked -> row(Row.LI)
         }
-    }
-
-    private fun release() {
-        val message = "The user released the Bluetooth device. The app uses another device until the user asks for this one"
-        when (val link: Link = state.link) {
-            is Link.Up -> released(row = Row.L22, device = link.device, message = message)
-            is Link.Opening -> released(row = Row.L14, device = link.device, message = message)
-            is Link.Retrying -> {
-                row(Row.L33)
-                info(message = message)
-                link(link = Link.Released(device = link.device, byUser = true, recent = null))
-            }
-            is Link.Parked -> {
-                row(Row.L62)
-                info(message = message)
-                link(link = Link.Released(device = link.device, byUser = true, recent = null))
-            }
-            is Link.Suspended -> if (link.byUser && !link.restore) {
-                row(Row.LI)
-            } else {
-                row(Row.L54)
-                info(message = message)
-                link(link = link.copy(restore = false, byUser = true))
-            }
-            is Link.None, is Link.Released -> row(Row.LI)
-        }
-    }
-
-    private fun released(row: Row, device: String, message: String) {
-        row(row)
-        info(message = message)
-        link(link = Link.Released(device = device, byUser = true, recent = null))
-        settle()
     }
 
     private fun onRoute(bluetooth: Boolean) {
@@ -770,8 +857,9 @@ private class Transition(var state: AudioState) {
         when {
             link is Link.Opening && bluetooth -> up(row = Row.L10, device = link.device)
             link is Link.Retrying && bluetooth -> up(row = Row.L31, device = link.device)
+            link is Link.Closing && bluetooth -> up(row = Row.L71, device = link.device)
             link is Link.Parked && bluetooth -> up(row = Row.L61, device = link.device)
-            link is Link.Released && bluetooth && !link.byUser -> up(row = Row.L41, device = link.device)
+            link is Link.Released && bluetooth -> up(row = Row.L41, device = link.device)
             link is Link.Up && !bluetooth -> closed(device = link.device)
             else -> row(Row.LI)
         }
@@ -791,6 +879,7 @@ private class Transition(var state: AudioState) {
             } else {
                 openFailed(link = link, reason = "The voice link of the Bluetooth device did not open")
             }
+            is Link.Closing -> askAfterClose(link = link)
             is Link.Up -> closed(device = link.device)
             is Link.None, is Link.Retrying, is Link.Parked, is Link.Released, is Link.Suspended -> row(Row.LI)
         }
@@ -814,7 +903,7 @@ private class Transition(var state: AudioState) {
             else -> {
                 row(Row.L21)
                 warning(message = "$reason. The app uses another device until the user asks for this one")
-                link(link = Link.Released(device = device, byUser = false, recent = newTimer()))
+                link(link = Link.Released(device = device, recent = newTimer()))
             }
         }
     }
@@ -831,7 +920,7 @@ private class Transition(var state: AudioState) {
         } else {
             row(Row.L12)
             warning(message = "$reason. The app uses another device until the user asks for this one")
-            link(link = Link.Released(device = link.device, byUser = false, recent = null))
+            link(link = Link.Released(device = link.device, recent = null))
         }
     }
 
@@ -845,10 +934,11 @@ private class Transition(var state: AudioState) {
             is Link.Opening -> suspended(row = Row.L15, device = link.device)
             is Link.Up -> suspended(row = Row.L23, device = link.device)
             is Link.Retrying -> suspended(row = Row.L34, device = link.device)
+            is Link.Closing -> suspended(row = Row.L74, device = link.device)
             is Link.Parked -> suspended(row = Row.L63, device = link.device)
             is Link.Released -> {
                 row(Row.L42)
-                link(link = Link.Suspended(device = link.device, restore = link.recent != null, byUser = link.byUser))
+                link(link = Link.Suspended(device = link.device, restore = link.recent != null))
             }
             is Link.None, is Link.Suspended -> Unit
         }
@@ -856,7 +946,7 @@ private class Transition(var state: AudioState) {
 
     private fun suspended(row: Row, device: String) {
         row(row)
-        link(link = Link.Suspended(device = device, restore = true, byUser = false))
+        link(link = Link.Suspended(device = device, restore = true))
     }
 
     private fun resumeLink() {
@@ -864,7 +954,7 @@ private class Transition(var state: AudioState) {
         when {
             !link.restore -> {
                 row(Row.L52)
-                link(link = Link.Released(device = link.device, byUser = link.byUser, recent = null))
+                link(link = Link.Released(device = link.device, recent = null))
             }
             state.route == AudioDeviceKind.Bluetooth -> {
                 // The report of the end of the link of the call can still come.
@@ -914,6 +1004,9 @@ internal fun reduce(state: AudioState, event: AudioEvent): Step {
     }
     if (transition.switchOff) {
         effects += AudioEffect.SwitchOff
+    }
+    if (transition.watch) {
+        effects += AudioEffect.Watch(audio = next.audio)
     }
     val shown: AudioView = view(state = next)
     if (shown != view(state = state)) {

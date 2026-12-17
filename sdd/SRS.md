@@ -74,15 +74,24 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-006 — Background operation
 
 - **Pre-condition:** The app is connected or reconnecting.
-- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the action Disconnect. It shows the action "Use" with the name of a Bluetooth device without a voice link, and the action "Release" with the name of the Bluetooth device in use (REQ-010). It shows the action "Try now" while the app makes no timed try to connect (REQ-004).
+- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the actions Disconnect, "Mute" or "Unmute" for the microphone, and "Voice off" or "Voice on" (REQ-007). It shows no action "Voice on" during a call.
 
 ## 2. Audio
 
-#### REQ-007 — Microphone switch
+#### REQ-007 — Microphone and voice
 
-- **Trigger:** The user switches the microphone off or on (UI-01).
-- **Basic Flow:** The app shall mute or unmute its audio track. The connection and the speech of the replies continue. After a connect, the microphone is on.
-- While the microphone is off, the app shall run no recording of the microphone, also after a reconnect (REQ-004) and after a call (REQ-010) with the switch off. A recording that the SDK starts in this state shall end in 1 s, and no audio of the microphone shall go out in this time.
+- **Trigger:** The user switches the microphone or the voice on or off (UI-01, REQ-006).
+- **Basic Flow:**
+  1. Microphone off or on → the app shall mute or unmute its audio track. The connection and the speech of the replies continue.
+  2. Voice off → the app shall stop the audio in both directions: no audio of the microphone, no speech, no audio mode for calls, no audio focus and no voice link of a Bluetooth device. The connection, the content of the views and typed commands shall continue. The app shall tell the service to drop the speech of this time (service REQ-191).
+  3. Voice on → the app shall start the audio again with the earlier audio device (REQ-010). The microphone shall follow its setting. The app shall speak nothing of the time with the voice off.
+- **Alternative Flow:**
+  - The voice is off, or a call is active → the user can change the setting of the microphone. It applies when the voice is on again and the call ended.
+  - A call is active (REQ-010) → the voice cannot go on. It can go off.
+  - A reconnect (REQ-004) or a call → the settings of the microphone and of the voice stay.
+  - The user selects Disconnect, or the connection ends for good → both settings go back to on. Each Connect of the user starts with both on.
+- Each setting shall show as an icon, normal or crossed. The fact shall show as a colour: the microphone is red while its audio goes to the service, the voice is blue while the app can play speech, else each is gray.
+- While the microphone or the voice is off, the app shall run no recording of the microphone, also after a reconnect (REQ-004) and after a call (REQ-010). A recording that the SDK starts in this state shall end in 1 s, and no audio of the microphone shall go out in this time.
 
 #### REQ-008 — Call mode
 
@@ -94,19 +103,18 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-010 — Audio device
 
-- **Trigger:** The user selects an audio device in the view Devices (UI-03).
-- **Basic Flow:** The app shall use the selected device for the audio input and the audio output. The devices are the speaker of the phone, the earpiece, a wired headset and each connected Bluetooth device.
+- **Trigger:** The user selects an audio device in the list of the view Conversation (UI-01).
+- **Basic Flow:** The app shall use the selected device for the audio input and the audio output. The list shall have this order: Automatic, each connected Bluetooth device, a wired headset, the speaker of the phone. It shall not have the earpiece.
 - **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then a wired headset, then the speaker.
 - **Exception Flow:**
   - The selected device disconnects → the app uses the automatic order and shows the new device.
-  - A Bluetooth device stays connected and loses its voice link while no call is active, e.g. the user moved a headset to another host → the app shall use the next device of the automatic order and show the device that it uses, the line "No voice link to" with the name of the Bluetooth device, and the action "Use" with this name. It shall make no try to open the link by itself.
-  - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; the user selects the device or Automatic in the view Devices; or the user selects the action "Use" in the view Conversation or in the notification (REQ-006).
-  - The user selects the action "Release" with the name of the Bluetooth device in use, in the view Conversation or in the notification → the app shall close the voice link at once and use the next device of the automatic order that is not a Bluetooth device, so that the user can move the device to another host. The choice of the user does not change. The app then shows the line and the action "Use" as for a lost voice link. It shall use the device again only when the device connects again, or when the user selects "Use", the device or Automatic.
-  - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall ask one more time by itself (START_RESTORE_WAITS), then leave the device alone and show the action "Use".
-  - While the app asks for the voice link of a Bluetooth device or waits for a new try, it shall show the action "Release" with the name of the device.
-  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The microphone switch of the user does not change. The app shall tell the service the start and the end of the call (service REQ-191): the service speaks after the call what came during it. With the speech side `app`, the app shall stop its speech at the start of the call.
+  - A Bluetooth device stays connected and loses its voice link while no call is active, e.g. the user moved a headset to another host → the app shall use the next device of the automatic order and show the device that it uses, and mark the Bluetooth device with "no voice link". It shall make no try to open the link by itself.
+  - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; or the user selects the device, or Automatic if it is the first device of the order.
+  - The user wants to move the Bluetooth device in use to another host → the user switches the voice off (REQ-007), or selects another device: the voice link closes at once.
+  - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall ask one more time by itself (START_RESTORE_WAITS), then leave the device alone and mark it with "no voice link".
+  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The settings of the user do not change. The app shall tell the service the start and the end of the call (service REQ-191): the service drops the speech of this time. The texts show in the view, and the app does not speak them after the call. With the speech side `app`, the app shall stop its speech at the start of the call.
   - Another app takes the audio focus with no end, e.g. a music player → this is no call: the microphone stays on. The app shall not take the focus back at a rejoin or at the end of a call: the music of the user goes on. The app asks for the audio focus only when it switches the audio on (REQ-001).
-  - Another app records for voice communication → this is a call, also while the microphone switch of the app is off. The recording of the app itself shall not count: a start or a stop of the own recording, e.g. at a mute, shall not close or open the voice gate. The app takes a recording of another app, and its end, as a fact after OTHER_RECORDING_WAIT (500 ms). If another app already records when the app switches the audio on, the app shall take this as a call at once, with no wait: no audio of the microphone shall go out before this first check.
+  - Another app records for voice communication → this is a call, also while the microphone of the app is off. The recording of the app itself shall not count: a start or a stop of the own recording, e.g. at a mute, shall not close or open the voice gate. The app takes a recording of another app, and its end, as a fact after OTHER_RECORDING_WAIT (500 ms). If another app already records when the app switches the audio on, the app shall take this as a call at once, with no wait: no audio of the microphone shall go out before this first check.
   - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a maximum of three tries (CALL_RESTORE_WAITS, section 12 of [DESIGN.md](DESIGN.md#12-default-values)). The device is gone → the app uses the automatic order.
 
 #### REQ-011 — Speech of the service
@@ -148,7 +156,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-016 — Live content only
 
 - **Basic Flow:** The app shall show only content of the current connection. It shall store no content of the conversation on the phone. The service gives the history at each connect (service REQ-184).
-- **Alternative Flow:** No connection → the views show no live content. In the state "reconnecting", the views keep the content of the last connection until the next connect replaces it. The view Settings stays available. The view Devices lists the devices only while the audio is on (REQ-008).
+- **Alternative Flow:** No connection → the views show no live content. In the state "reconnecting", the views keep the content of the last connection until the next connect replaces it. The view Settings stays available. The list of the audio devices has the devices only during a connection; with the voice off, the user cannot select one.
 
 #### REQ-017 — Conversation entries
 
@@ -160,6 +168,18 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The user sends a text in the view Conversation (UI-01).
 - **Basic Flow:** The app shall send the text as a typed command (service REQ-177). It shall show the result of the delivery at the entry only for a command that waits, and for a command that failed, with the reason. A command that the service accepted has no caption.
 - **Alternative Flow:** No connection → the app does not send the text and keeps it in the field.
+
+#### REQ-028 — Copy and replay
+
+- **Trigger:** The user selects the icon Copy or the icon Replay at a reply or a notice, also at one of the history (UI-01).
+- **Basic Flow:**
+  1. Copy → the app shall put the text of the entry into the clipboard of the phone.
+  2. Replay → the app shall tell the service to speak the entry again (service REQ-193). The replay takes its turn in the queue of the speech. While it plays or waits, the app shall show the icon Stop at the entry.
+- **Alternative Flow:**
+  - The user selects Stop → the replay ends at once.
+  - The user selects Replay at another entry → the earlier replay ends.
+  - The voice is off, a call is active or the app is not connected → the icon Replay is disabled.
+- **Exception Flow:** The service refuses the replay → the app shows the reason at the entry.
 
 #### REQ-019 — State
 
@@ -215,23 +235,23 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 ## User interface
 
-The views follow the principles of the user interface of the SRS of the project gustaw_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has four views. A bar at the bottom gives the views Conversation, Commands and Settings. The app has no view of the log of the service. The view Devices opens from the view Conversation.
+The views follow the principles of the user interface of the SRS of the project gustaw_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has three views. A bar at the bottom gives the views Conversation, Commands and Settings. The app has no view of the log of the service.
 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
-- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The audio device in use, and a Bluetooth device that has no voice link (REQ-010). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The list of the audio devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
 - **Actions:**
   - Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184).
   - Disconnect → the connection ends (REQ-002).
-  - Microphone switch → mute or unmute (REQ-007; service REQ-175).
+  - Microphone → mute or unmute (REQ-007; service REQ-175).
+  - Voice → the audio in both directions goes off or on (REQ-007).
   - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
   - Try now, while the app waits for the next login or makes no timed try → the login comes at once (REQ-004).
-  - Audio device → opens the view Devices (UI-03).
-  - Use, with the name of a Bluetooth device without a voice link → a try to open the link at once (REQ-010).
-  - Release, with the name of the Bluetooth device in use → the voice link closes at once, and the app uses the next device (REQ-010).
+  - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order (REQ-010).
+  - Copy, Replay and Stop at a reply or a notice (REQ-028).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app.
+- **Realization:** The first screen of the app. The two buttons and the list are in one row. The list shows three items, has no scrollbar and scrolls to the device in use.
 
 ### UI-02 — Commands
 
@@ -243,14 +263,6 @@ The views follow the principles of the user interface of the SRS of the project 
   - Back (`0`) → the step before.
 - **Feedback:** The output lines of the service. An error line of the service.
 - **Realization:** A screen of the app, with a button for each command and each choice.
-
-### UI-03 — Devices
-
-- **Purpose:** Select the audio device for the input and the output.
-- **Shows:** The available audio devices with their kinds, also Bluetooth devices, the choice of the user and the device in use (REQ-010).
-- **Actions:** Select a device → the audio uses it at once (REQ-010). Select a Bluetooth device without a voice link, or Automatic with such a device → a try to open the link starts at once. Select Automatic → the automatic order.
-- **Feedback:** The device in use is marked "in use". A Bluetooth device of the choice without a voice link is marked "no voice link". A device that disconnects is removed from the list.
-- **Realization:** A screen of the app, opened from the view Conversation.
 
 ### UI-04 — Settings
 

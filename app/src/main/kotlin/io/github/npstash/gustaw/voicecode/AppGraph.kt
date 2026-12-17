@@ -78,8 +78,10 @@ class AppGraph(context: Context) {
 
     init {
         scope.launch {
-            core.conversation.state.map { it.deviceAction to it.releaseAction }.distinctUntilChanged()
-                .collect { (use, release) -> foreground.showDeviceActions(use = use, release = release) }
+            core.conversation.state
+                .map { AudioActions(micOn = it.micOn, voiceOn = it.voiceOn, canSetVoice = it.canSetVoice) }
+                .distinctUntilChanged()
+                .collect { actions -> foreground.showAudioActions(actions = actions) }
         }
         val loaded: LoadedConfig = core.configuration.load()
         log.info(message = "Version ${BuildConfig.VERSION_NAME}. Configuration: ${loaded.config}")

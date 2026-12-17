@@ -7,6 +7,9 @@
     <string name="state_connected">Connected</string>
     <string name="state_reconnecting">Reconnecting</string>
     <string name="state_other">Not connected</string>
-    <string name="state_idle">No connection. Waits for the network or a tap</string>
-    <string name="notification_retry">Try now</string>
+    <string name="state_idle">No connection. Waits for the network or Try now</string>
+    <string name="notification_mute">Mute</string>
+    <string name="notification_unmute">Unmute</string>
+    <string name="notification_voice_off">Voice off</string>
+    <string name="notification_voice_on">Voice on</string>
 </resources>

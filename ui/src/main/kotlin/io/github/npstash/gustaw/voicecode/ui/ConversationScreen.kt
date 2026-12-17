@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -122,33 +123,37 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
     val style: TextStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = STATUS_LINE_HEIGHT)
     val height: Dp = with(LocalDensity.current) { (STATUS_LINE_HEIGHT * STATUS_LINES).toDp() }
     val status: String? = state.status
-    Column(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
-        StatusLine(text = parts.joinToString(separator = " · "), style = style)
-        status?.let { StatusLine(text = it, style = style, italic = true) }
-        if (state.connectionMessage != null || state.canRetry) {
-            Row(verticalAlignment = Alignment.Top) {
+    Row(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
+        Column(modifier = Modifier.weight(1f)) {
+            StatusLine(text = parts.joinToString(separator = " · "), style = style)
+            status?.let { StatusLine(text = it, style = style, italic = true) }
+            state.connectionMessage?.let { message: String ->
                 Text(
-                    text = state.connectionMessage.orEmpty(),
+                    text = message,
                     style = style,
                     color = if (state.connection == ConnectionState.Connected) signalColors.caution else MaterialTheme.colorScheme.error,
                     // The error takes the lines that the other parts leave free.
                     maxLines = if (status != null) 1 else STATUS_LINES - 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
-                if (state.canRetry) {
-                    // A text and not a button: a button is higher than one line.
-                    Text(
-                        text = RETRY_TEXT,
-                        style = style,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clickable(role = Role.Button, onClick = { onAction(ConversationAction.Connect) })
-                            .padding(horizontal = Spacing.s),
-                    )
-                }
+            }
+        }
+        if (state.canRetry) {
+            // The touch area has the full height of the status area. A button is higher than the area.
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = { onAction(ConversationAction.Connect) })
+                    .padding(horizontal = Spacing.m),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = RETRY_TEXT,
+                    style = style,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
             }
         }
     }

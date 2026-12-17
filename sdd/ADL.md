@@ -254,3 +254,4 @@
 - 20261217-41 Fable-5.2 41349cc11bd5 The circle at rest has a radius of 28 % of the shorter side and grows by 50 % with full speech; its glow is about 3 times as strong as before
 - 20261217-42 Nestor ca21fb9c9604 The flames do not use the colour of the background: they are always yellow in the core and red at the edges; the circle keeps the tone of the colour
 - 20261217-43 Fable-5.2 0f22bcae46d7 The colours of a flame are a deep red at the edge, an orange and an amber in the core; the amber is the brightest yellow that keeps the contrast of white text at 3:1; the flames cover the circle
+- 20261217-44 Opus-5.5 2231e115b921 Try now is a text at the right of the status area, with the full height of the area as its touch area

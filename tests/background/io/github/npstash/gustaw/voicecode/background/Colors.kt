@@ -3,7 +3,7 @@ package io.github.npstash.gustaw.voicecode.background
 import kotlin.math.pow
 
 /** The base colours of the app. */
-internal val baseColors: List<Int> = listOf(0xFF1F5A3A, 0xFF7A3535, 0xFF7A5220, 0xFF1F4A7A, 0xFF3A3F45, 0xFF101418).map { it.toInt() }
+internal val baseColors: List<Int> = listOf(0xFF0E281A, 0xFF371818, 0xFF37250E, 0xFF0E2137, 0xFF1A1C1F, 0xFF07090B).map { it.toInt() }
 
 /** Gives the red, green and blue channels of a colour, each from 0 to 1. */
 internal fun channels(argb: Int): List<Float> = listOf(16, 8, 0).map { shift: Int -> ((argb shr shift) and 0xFF) / 255f }

@@ -252,3 +252,5 @@
 - 20261217-39 Nestor ca21fb9c9604 The flames are symmetrical about a horizontal line at 20 % of the height above the bottom and do not go below the bottom
 - 20261217-40 Nestor ca21fb9c9604 The circle of the loudness is larger and brighter
 - 20261217-41 Fable-5.2 41349cc11bd5 The circle at rest has a radius of 28 % of the shorter side and grows by 50 % with full speech; its glow is about 3 times as strong as before
+- 20261217-42 Nestor ca21fb9c9604 The flames do not use the colour of the background: they are always yellow in the core and red at the edges; the circle keeps the tone of the colour
+- 20261217-43 Fable-5.2 0f22bcae46d7 The colours of a flame are a deep red at the edge, an orange and an amber in the core; the amber is the brightest yellow that keeps the contrast of white text at 3:1; the flames cover the circle

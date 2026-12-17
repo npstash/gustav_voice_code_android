@@ -193,11 +193,12 @@ class FlameShaderTest {
     }
 
     @Test
-    fun thePictureHasOnlyTheHueOfTheBaseColour() {
+    fun thePictureAboveTheFlamesHasOnlyTheHueOfTheBaseColour() {
         val color: Int = baseColors[2]
         val base: List<Float> = channels(argb = color)
         val bitmap: Bitmap = render(name = "hue", argb = color, motion = motion(level = 0.8f, speech = 0.8f))
-        for (y: Int in 0 until height step 3) {
+        val flameTop: Int = height - (height * (FLAME_AXIS + FLAME_MAX_HEIGHT)).toInt() - 1
+        for (y: Int in 0 until flameTop step 3) {
             for (x: Int in 0 until width step 3) {
                 val rgb: List<Float> = channels(argb = bitmap.getPixel(x, y))
                 val factor: Float = rgb[0] / base[0]
@@ -207,5 +208,39 @@ class FlameShaderTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun theFlamesHaveTheirOwnColoursOnEachBaseColour() {
+        val band: Float = width.toFloat() / BAND_COUNT
+        for (color: Int in baseColors) {
+            val name: String = "fire_${Integer.toHexString(color).substring(startIndex = 2)}"
+            val bitmap: Bitmap = render(name = name, argb = color, motion = motion(level = 1f, speech = 0f))
+            // The core of each loud flame is on the line. It has the yellow of the core and nothing of the base colour.
+            for (index: Int in 0 until BAND_COUNT) {
+                val rgb: List<Float> = channels(argb = bitmap.getPixel(((index + 0.5f) * band).toInt(), axisRow))
+                for (channel: Int in 0..2) {
+                    assertEquals(expected = FLAME_CORE_COLOR[channel], actual = rgb[channel], absoluteTolerance = 0.03f, message = "core of $index in $name")
+                }
+            }
+        }
+        // On the darkest colour, a point with little red is a point of an edge. It has nearly no green.
+        val dark: Bitmap = render(name = "fire_edges", argb = baseColors[5], motion = motion(level = 1f, speech = 0f))
+        var edges: Int = 0
+        var cores: Int = 0
+        for (y: Int in axisRow - (height * FLAME_MAX_HEIGHT).toInt() until height) {
+            for (x: Int in 0 until width) {
+                val rgb: List<Float> = channels(argb = dark.getPixel(x, y))
+                if (rgb[0] > 0.25f && rgb[0] < 0.45f) {
+                    edges++
+                    assertTrue(rgb[1] < rgb[0] * 0.35f, "a red edge at $x, $y: $rgb")
+                }
+                if (rgb[1] > 0.45f) {
+                    cores++
+                    assertTrue(rgb[0] > 0.7f && rgb[2] < 0.12f, "a yellow core at $x, $y: $rgb")
+                }
+            }
+        }
+        assertTrue(edges > 500 && cores > 500, "the picture has edges and cores: $edges, $cores")
     }
 }

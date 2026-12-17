@@ -21,10 +21,19 @@ internal const val CIRCLE_IDLE_ENERGY: Float = 0.16f
 /** The energy that the full speech adds in the middle of the circle. */
 internal const val CIRCLE_SPEECH_ENERGY: Float = 0.64f
 
+/** The part of a flame, from its edge to its line, in which the flame becomes opaque. */
+internal const val FLAME_EDGE_WIDTH: Float = 0.30f
+
 /**
- * The program that draws the flames and the circle. It makes one energy from 0 to 1 for each point
- * and brightens the base colour with it. It uses two layers of noise and no blur pass.
+ * The program that draws the circle and the flames. It brightens the base colour with the energy of the circle.
+ * It draws the flames in their own colours over the result. It uses two layers of noise and no blur pass.
  */
+private fun float3(color: List<Float>): String = "float3(${color.joinToString()})"
+
+private val EDGE: String = float3(color = FLAME_EDGE_COLOR)
+private val MIDDLE: String = float3(color = FLAME_MIDDLE_COLOR)
+private val CORE: String = float3(color = FLAME_CORE_COLOR)
+
 internal val FLAME_SHADER_SOURCE: String = """
     uniform float2 size;
     uniform float3 motion;
@@ -51,7 +60,8 @@ internal val FLAME_SHADER_SOURCE: String = """
         float pulse = motion.z;
         float2 uv = xy / size;
         float y = 1.0 - uv.y;
-        float energy = 0.0;
+        float heat = 0.0;
+        float cover = 0.0;
 
         // The flames. The lower half is the mirror picture of the upper half. Only the points near their line pay for them.
         float d = abs(y - $FLAME_AXIS);
@@ -71,19 +81,26 @@ internal val FLAME_SHADER_SOURCE: String = """
             float jet = 0.75 + 0.25 * cos(6.2832 * p);
             float h = $FLAME_MAX_HEIGHT * e * jet * (0.55 + 0.45 * flicker);
             float v = clamp(1.0 - d / max(h, 0.0001), 0.0, 1.0);
-            energy = v * sqrt(v) * (0.35 + 0.65 * e) * smoothstep(0.0, 0.04, e);
+            float present = smoothstep(0.0, 0.04, e);
+            heat = v * sqrt(v) * (0.35 + 0.65 * e) * present;
+            cover = smoothstep(0.0, $FLAME_EDGE_WIDTH, v) * (0.5 + 0.5 * e) * present;
         }
 
         // The circle. Its edge is a smooth fall of the energy.
         float2 c = (xy - 0.5 * size) / min(size.x, size.y);
         float r = $CIRCLE_RADIUS * (1.0 + $CIRCLE_SPEECH_GROWTH * speech) * (1.0 + (0.05 + 0.07 * speech) * pulse);
         float glow = ($CIRCLE_IDLE_ENERGY + $CIRCLE_SPEECH_ENERGY * speech) * (1.0 + 0.25 * pulse);
-        energy = clamp(energy + glow * exp(-dot(c, c) / (r * r)), 0.0, 1.0);
+        float energy = clamp(glow * exp(-dot(c, c) / (r * r)), 0.0, 1.0);
 
         float3 rgb = base;
         float top = max(rgb.r, max(rgb.g, rgb.b));
         float3 tone = top > 0.001 ? rgb / top : float3(1.0);
         float3 color = rgb + energy * ($GLOW_GAIN * rgb + $GLOW_LIFT * tone);
+
+        // The colour of a flame goes from red at its edge to yellow in its core. It does not use the base colour.
+        float3 fire = mix($EDGE, $MIDDLE, smoothstep(0.0, $FLAME_MIDDLE_HEAT, heat));
+        fire = mix(fire, $CORE, smoothstep($FLAME_MIDDLE_HEAT, $FLAME_CORE_HEAT, heat));
+        color = mix(color, fire, cover);
         // A small noise hides the steps of a slow gradient on a dark colour.
         color += (hash(xy) - 0.5) / 255.0;
         return half4(half3(clamp(color, 0.0, 1.0)), 1.0);

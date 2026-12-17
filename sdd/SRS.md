@@ -197,7 +197,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   | The voice is off, or a call is active | gray |
   | No connection, connecting or reconnecting | dark |
 
-- The background "Flames" shall show the sound in 16 frequency bands as flames on a horizontal line at 20 % of the height above the bottom. The flames grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. All is in the tone of the colour. The background shall show the sound of the microphone only while speech is a command (green or light orange), and the speech of the service while it is spoken. Without sound, the circle breathes slowly while the voice is active.
+- The background "Flames" shall show the sound in 16 frequency bands as flames on a horizontal line at 20 % of the height above the bottom. The flames grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the colour. The flames do not use the colour: they are always yellow in the core and red at the edges, and cover the colour and the circle. The background shall show the sound of the microphone only while speech is a command (green or light orange), and the speech of the service while it is spoken. Without sound, the circle breathes slowly while the voice is active.
 - **Alternative Flow:** The background "Plain" (BACKGROUND) has only the colour. With the voice off, without a connection, and in the power saving mode of the phone, the picture stands still.
 
 #### REQ-019 — State

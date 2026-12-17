@@ -224,6 +224,22 @@ class FlameShaderTest {
                 }
             }
         }
+        // A flame of a medium level is smaller and not more transparent. Its core lets nothing of the base colour through.
+        val medium: List<Bitmap> = baseColors.map { color: Int ->
+            val name: String = "fire_medium_${Integer.toHexString(color).substring(startIndex = 2)}"
+            render(name = name, argb = color, motion = motion(level = 0.4f, speech = 0f))
+        }
+        for (index: Int in 0 until BAND_COUNT) {
+            val x: Int = ((index + 0.5f) * band).toInt()
+            val first: List<Float> = channels(argb = medium[0].getPixel(x, axisRow))
+            assertTrue(first[0] > 0.6f && first[0] > first[1] * 1.5f && first[2] < 0.12f, "a flame colour in the core of $index: $first")
+            for (bitmap: Bitmap in medium.drop(n = 1)) {
+                val rgb: List<Float> = channels(argb = bitmap.getPixel(x, axisRow))
+                for (channel: Int in 0..2) {
+                    assertEquals(expected = first[channel], actual = rgb[channel], absoluteTolerance = 0.02f, message = "medium core of $index")
+                }
+            }
+        }
         // On the darkest colour, a point with little red is a point of an edge. It has nearly no green.
         val dark: Bitmap = render(name = "fire_edges", argb = baseColors[5], motion = motion(level = 1f, speech = 0f))
         var edges: Int = 0

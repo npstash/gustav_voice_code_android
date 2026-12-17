@@ -24,16 +24,16 @@ internal const val CIRCLE_SPEECH_ENERGY: Float = 0.64f
 /** The part of a flame, from its edge to its line, in which the flame becomes opaque. */
 internal const val FLAME_EDGE_WIDTH: Float = 0.30f
 
-/**
- * The program that draws the circle and the flames. It brightens the base colour with the energy of the circle.
- * It draws the flames in their own colours over the result. It uses two layers of noise and no blur pass.
- */
 private fun float3(color: List<Float>): String = "float3(${color.joinToString()})"
 
 private val EDGE: String = float3(color = FLAME_EDGE_COLOR)
 private val MIDDLE: String = float3(color = FLAME_MIDDLE_COLOR)
 private val CORE: String = float3(color = FLAME_CORE_COLOR)
 
+/**
+ * The program that draws the circle and the flames. It brightens the base colour with the energy of the circle.
+ * It draws the flames in their own colours over the result. It uses two layers of noise and no blur pass.
+ */
 internal val FLAME_SHADER_SOURCE: String = """
     uniform float2 size;
     uniform float3 motion;
@@ -83,7 +83,8 @@ internal val FLAME_SHADER_SOURCE: String = """
             float v = clamp(1.0 - d / max(h, 0.0001), 0.0, 1.0);
             float present = smoothstep(0.0, 0.04, e);
             heat = v * sqrt(v) * (0.35 + 0.65 * e) * present;
-            cover = smoothstep(0.0, $FLAME_EDGE_WIDTH, v) * (0.5 + 0.5 * e) * present;
+            // A quiet flame is smaller and not more transparent. Thus the base colour shows only through the soft edge.
+            cover = smoothstep(0.0, $FLAME_EDGE_WIDTH, v) * present;
         }
 
         // The circle. Its edge is a smooth fall of the energy.

@@ -190,7 +190,7 @@ The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<fu
 | `FlameShaderTest.eachBandHasItsOwnFlame` | Draws only band 2 and band 15. Expected: each lights its own column, the lowest at the left. | background (REQ-029) |
 | `FlameShaderTest.theCircleIsClearWithoutSpeechAndLargerAndBrighterWithSpeech` | Draws the circle with no, half and full speech. Expected: clear at rest, with a glow near the side; then larger and brighter, at least 4 times the luminance of the colour in the middle; no hard edge. | background (REQ-029) |
 | `FlameShaderTest.thePictureAboveTheFlamesHasOnlyTheHueOfTheBaseColour` | Draws a loud picture. Expected: above the area of the flames, only the hue of the base colour. | background (REQ-029) |
-| `FlameShaderTest.theFlamesHaveTheirOwnColoursOnEachBaseColour` | Draws full bands on each base colour, and on the darkest one looks at each point of the flames. Expected: the core of each flame has the same yellow on each base colour; a point of an edge is red; a bright point is yellow. | background (REQ-029) |
+| `FlameShaderTest.theFlamesHaveTheirOwnColoursOnEachBaseColour` | Draws full bands and medium bands on each base colour, and on the darkest one looks at each point of the flames. Expected: the core of each flame has the same amber on each base colour, also at the medium level; a point of an edge is red; a bright point is amber. | background (REQ-029) |
 | `FlameShaderTest.whiteTextIsReadableOnEachPointOfTheLoudestPicture` | Draws the loudest picture for each base colour. Expected: white has a contrast of at least 3:1 on each pixel. | background (REQ-029) |
 
 ## 2. Component tests

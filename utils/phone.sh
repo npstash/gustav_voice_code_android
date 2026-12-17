@@ -11,6 +11,7 @@ Usage: run.sh phone COMMAND
   texts [NUMBER]              print the texts of the view
   tap TEXT                    tap the last item with this exact text, e.g. Connect
   type TEXT                   write TEXT into the first text field
+  connection on|off           connect or disconnect with the Connection button
   microphone on|off           set the microphone button, and print its setting
   voice on|off                set the voice button, and print its setting
   recordings [NUMBER]         print the last starts and stops of the recording of the app
@@ -117,6 +118,7 @@ phone() {
         texts) phone_need_front; phone_view | grep -o 'text="[^"]\+"' | cut -d'"' -f2 | sed -n "1,${1:-60}p" ;;
         tap) phone_tap "${1:?TEXT}" ;;
         type) phone_type "${1:?TEXT}" ;;
+        connection) phone_button Connection "${1:-}" ;;
         microphone) phone_button Microphone "${1:-}" ;;
         voice) phone_button Voice "${1:-}" ;;
         recordings) adb shell dumpsys audio | tr -d '\r' | grep -E 'rec (start|stop|update)' \

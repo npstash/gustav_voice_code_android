@@ -33,9 +33,14 @@ val moduleRules: Map<String, ModuleRule> = mapOf(
         allowedModules = emptySet(),
         forbiddenGroups = listOf("io.livekit", "io.github.webrtc-sdk"),
     ),
+    ":background" to ModuleRule(
+        classpath = "debugRuntimeClasspath",
+        allowedModules = emptySet(),
+        forbiddenGroups = listOf("io.livekit", "io.github.webrtc-sdk"),
+    ),
     ":ui" to ModuleRule(
         classpath = "debugRuntimeClasspath",
-        allowedModules = setOf(":core", ":theme"),
+        allowedModules = setOf(":core", ":theme", ":background"),
         forbiddenGroups = listOf("io.livekit", "io.github.webrtc-sdk"),
     ),
     ":ui_minimal" to ModuleRule(
@@ -105,7 +110,7 @@ tasks.register("staticAnalysis") {
 
 tasks.register("unitTests") {
     description = "Runs each test that needs no device."
-    dependsOn(":core:test", ":transport:testDebugUnitTest", ":ui:testDebugUnitTest")
+    dependsOn(":core:test", ":transport:testDebugUnitTest", ":background:testDebugUnitTest", ":ui:testDebugUnitTest")
 }
 
 tasks.register("moduleChecks") {

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
                 commands = commands,
                 devices = devices,
                 settings = settings,
+                sound = core::sound,
                 onNavigation = core.navigation::onAction,
                 onConversation = core.conversation::onAction,
                 onCommands = core.commands::onAction,

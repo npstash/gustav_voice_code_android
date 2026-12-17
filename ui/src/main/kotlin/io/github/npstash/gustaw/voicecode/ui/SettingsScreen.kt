@@ -28,18 +28,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import io.github.npstash.gustaw.voicecode.core.config.BACKGROUNDS
 import io.github.npstash.gustaw.voicecode.core.config.ConfigKey
 import io.github.npstash.gustaw.voicecode.core.config.ValueSource
+import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
+import io.github.npstash.gustaw.voicecode.core.view.DevicesState
 import io.github.npstash.gustaw.voicecode.core.view.SettingValue
 import io.github.npstash.gustaw.voicecode.core.view.SettingsAction
 import io.github.npstash.gustaw.voicecode.core.view.SettingsState
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
 
-private val speechSides: List<String> = listOf("service", "app")
+/** The values of a key that has a fixed list. */
+private fun choices(key: ConfigKey): List<String>? = when (key) {
+    ConfigKey.SpeechSide -> listOf("service", "app")
+    ConfigKey.Background -> BACKGROUNDS
+    else -> null
+}
 
 @Composable
-internal fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> Unit) {
+internal fun SettingsScreen(
+    state: SettingsState,
+    devices: DevicesState,
+    onAction: (SettingsAction) -> Unit,
+    onDevices: (DevicesAction) -> Unit,
+) {
     var editing: ConfigKey? by rememberSaveable { mutableStateOf(null) }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.m),
@@ -64,6 +77,7 @@ internal fun SettingsScreen(state: SettingsState, onAction: (SettingsAction) -> 
                 onReset = { onAction(SettingsAction.Reset(key = value.key)) },
             )
         }
+        DeviceSettings(devices = devices.known, onAction = onDevices)
         if (state.unknownKeys.isNotEmpty()) {
             Text(
                 text = "Keys of the local file that the app does not use: ${state.unknownKeys.joinToString()}",
@@ -133,9 +147,10 @@ private fun EditDialog(value: SettingValue, onSet: (String) -> Unit, onClose: ()
         onDismissRequest = onClose,
         title = { Text(text = keyLabel(value.key)) },
         text = {
-            if (value.key == ConfigKey.SpeechSide) {
+            val fixed: List<String>? = choices(key = value.key)
+            if (fixed != null) {
                 Column {
-                    for (side in speechSides) {
+                    for (side in fixed) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = text == side, onClick = { text = side })
                             Text(text = side)
@@ -171,6 +186,7 @@ private fun keyLabel(key: ConfigKey): String = when (key) {
     ConfigKey.LoginTimeoutS -> "Login timeout (s)"
     ConfigKey.RejoinIntervalS -> "Rejoin interval (s)"
     ConfigKey.ChatEntriesMax -> "Conversation entries"
+    ConfigKey.Background -> "Background"
 }
 
 private fun keyboardType(key: ConfigKey): KeyboardType = when (key) {
@@ -178,5 +194,5 @@ private fun keyboardType(key: ConfigKey): KeyboardType = when (key) {
     ConfigKey.Password -> KeyboardType.Password
     ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS -> KeyboardType.Decimal
     ConfigKey.ChatEntriesMax -> KeyboardType.Number
-    ConfigKey.User, ConfigKey.SpeechSide -> KeyboardType.Ascii
+    ConfigKey.User, ConfigKey.SpeechSide, ConfigKey.Background -> KeyboardType.Ascii
 }

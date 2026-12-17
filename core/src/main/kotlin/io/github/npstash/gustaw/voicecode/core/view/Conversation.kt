@@ -130,6 +130,14 @@ data class ConversationState(
     val micActive: Boolean
         get() = voiceActive && micOn
 
+    /** The colour of the background. */
+    val tone: Tone
+        get() = tone(state = this)
+
+    /** The sound that moves the background. */
+    val soundSource: SoundSource
+        get() = soundSource(state = this)
+
     /** The service can speak an entry again. */
     val canReplay: Boolean
         get() = voiceActive

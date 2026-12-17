@@ -18,7 +18,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -30,6 +34,8 @@ import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustaw.voicecode.core.model.EntryKind
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
+import io.github.npstash.gustaw.voicecode.core.ports.AudioInput
+import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustaw.voicecode.core.view.AppView
 import io.github.npstash.gustaw.voicecode.core.view.ChoiceView
 import io.github.npstash.gustaw.voicecode.core.view.CommandOutputView
@@ -40,6 +46,7 @@ import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
 import io.github.npstash.gustaw.voicecode.core.view.ConversationEntry
 import io.github.npstash.gustaw.voicecode.core.view.ConversationState
 import io.github.npstash.gustaw.voicecode.core.view.DeliveryStage
+import io.github.npstash.gustaw.voicecode.core.view.DeviceSetting
 import io.github.npstash.gustaw.voicecode.core.view.DeviceView
 import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
 import io.github.npstash.gustaw.voicecode.core.view.DevicesState
@@ -156,14 +163,15 @@ class ScreensTest {
         pendingConnect = true,
     )
 
-    private fun show(view: AppView, conversation: ConversationState = connected, devices: DevicesState = this.devices) {
+    private fun show(view: AppView, conversation: ConversationState = connected, devices: DevicesState = this.devices, background: String = "flames") {
         rule.setContent {
             AppUi(
                 navigation = NavigationState(view = view),
                 conversation = conversation,
                 commands = commands,
                 devices = devices,
-                settings = settings,
+                settings = settings.copy(background = background),
+                sound = { SoundLevel.Silence },
                 onNavigation = { actions += it.toString() },
                 onConversation = { actions += it.toString() },
                 onCommands = { actions += it.toString() },
@@ -181,7 +189,7 @@ class ScreensTest {
     @Test
     fun conversationDrawsItsStateAndSendsItsActions() {
         show(view = AppView.Conversation)
-        for (text in listOf("Connected", "Working", "Agent claude · working", "Reads the test files", "run the tests", "failed: busy")) {
+        for (text in listOf("Connected", "claude · working · Fix the tests · voice_code", "Reads the test files", "run the tests", "failed: busy")) {
             rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
         }
         // An entry that was not sent shows its title and the texts, and no label of the kind.
@@ -192,10 +200,10 @@ class ScreensTest {
         rule.onNodeWithContentDescription(label = "Voice").assert(matcher = hasStateDescription(value = "on"))
         // The device in use and each other device of the list.
         rule.onNodeWithText(text = "Car").assert(matcher = hasStateDescription(value = "in use"))
-        rule.onNodeWithText(text = "Automatic").assertIsSelected()
+        rule.onAllNodesWithText(text = "Automatic")[1].assertIsSelected()
         rule.onNodeWithText(text = "Try now").assertDoesNotExist()
         picture(name = "conversation")
-        rule.onNodeWithText(text = "Disconnect").performClick()
+        rule.onNodeWithContentDescription(label = "Connection").performClick()
         rule.onNodeWithText(text = "Speakerphone").performClick()
         rule.onNodeWithContentDescription(label = "Microphone").performClick()
         rule.onNodeWithContentDescription(label = "Voice").performClick()
@@ -231,7 +239,7 @@ class ScreensTest {
         picture(name = "conversation_reconnecting")
         // While the app waits for the next login, the view offers the login at once.
         rule.onNodeWithText(text = "Try now").performClick()
-        rule.onNodeWithText(text = "Disconnect").performClick()
+        rule.onNodeWithContentDescription(label = "Connection").performClick()
         assertEquals(
             expected = listOf(ConversationAction.Connect.toString(), ConversationAction.Disconnect.toString()),
             actual = actions,
@@ -248,7 +256,7 @@ class ScreensTest {
         // The microphone keeps its setting while the voice is off. The state line does not say Listening.
         rule.onNodeWithContentDescription(label = "Microphone").assert(matcher = hasStateDescription(value = "on, not active"))
         rule.onNodeWithContentDescription(label = "Voice").assert(matcher = hasStateDescription(value = "off"))
-        rule.onNodeWithText(text = "Listening").assertDoesNotExist()
+        rule.onNodeWithText(text = "Listening", substring = true).assertDoesNotExist()
         rule.onNodeWithText(text = "Car").assertIsNotEnabled()
         picture(name = "conversation_voice_off")
         rule.onNodeWithContentDescription(label = "Microphone").performClick()
@@ -272,7 +280,7 @@ class ScreensTest {
         show(view = AppView.Conversation, conversation = ConversationState(), devices = DevicesState())
         rule.onNodeWithContentDescription(label = "Microphone").assertIsNotEnabled()
         rule.onNodeWithContentDescription(label = "Voice").assertIsNotEnabled()
-        rule.onNodeWithText(text = "Automatic").assertIsNotEnabled()
+        rule.onAllNodesWithText(text = "Automatic")[1].assertIsNotEnabled()
         picture(name = "conversation_disconnected")
     }
 
@@ -293,7 +301,7 @@ class ScreensTest {
         // Three items are visible: the last ones, with the device in use.
         rule.onNodeWithText(text = "Speakerphone").assertIsDisplayed()
         rule.onNodeWithText(text = "no voice link").assertIsDisplayed()
-        rule.onNodeWithText(text = "Automatic").assertIsNotDisplayed()
+        rule.onAllNodesWithText(text = "Automatic").assertCountEquals(expectedSize = 1)
         picture(name = "conversation_devices")
         rule.onNodeWithText(text = "Device 3").performClick()
         assertEquals(expected = listOf(DevicesAction.Select(deviceId = "3").toString()), actual = actions)
@@ -365,6 +373,50 @@ class ScreensTest {
     }
 
     @Test
+    fun aHeadsetInUseTakesTheChoiceOfTheMicrophoneAway() {
+        show(view = AppView.Conversation)
+        rule.onNodeWithText(text = "with Car").assertIsDisplayed()
+        rule.onNodeWithText(text = "Phone microphone").assertIsNotEnabled()
+    }
+
+    @Test
+    fun withTheSpeakerTheUserSelectsTheMicrophone() {
+        val speaker = DeviceView(id = "s", name = "Speakerphone", kind = AudioDeviceKind.Speaker, selected = true)
+        show(view = AppView.Conversation, devices = DevicesState(available = true, devices = listOf(speaker)))
+        rule.onNodeWithText(text = "Phone microphone").performClick()
+        assertEquals(expected = listOf(DevicesAction.SelectInput(input = AudioInput.Phone).toString()), actual = actions)
+    }
+
+    @Test
+    fun settingsSwitchADeviceOffAndASwipeRemovesADeviceThatIsNotConnected() {
+        fun known(id: String, name: String, kind: AudioDeviceKind, connected: Boolean) =
+            DeviceSetting(id = id, name = name, kind = kind, enabled = true, connected = connected)
+        show(
+            view = AppView.Settings,
+            devices = devices.copy(
+                known = listOf(
+                    known(id = "b", name = "Car", kind = AudioDeviceKind.Bluetooth, connected = false),
+                    known(id = "h", name = "Headset", kind = AudioDeviceKind.Bluetooth, connected = true),
+                    known(id = "s", name = "Speakerphone", kind = AudioDeviceKind.Speaker, connected = true),
+                ),
+            ),
+        )
+        rule.onNodeWithContentDescription(label = "Use Speakerphone").performScrollTo().assertIsNotEnabled()
+        picture(name = "settings_devices")
+        rule.onNodeWithContentDescription(label = "Use Headset").performScrollTo().performClick()
+        rule.onNodeWithText(text = "Headset").performTouchInput { swipeLeft(startX = 0f, endX = -2_000f) }
+        rule.onNodeWithText(text = "Car").performScrollTo().performTouchInput { swipeRight(startX = 0f, endX = 2_000f) }
+        rule.waitForIdle()
+        assertEquals(
+            expected = listOf(
+                DevicesAction.SetEnabled(deviceId = "h", enabled = false).toString(),
+                DevicesAction.Remove(deviceId = "b").toString(),
+            ),
+            actual = actions,
+        )
+    }
+
+    @Test
     fun settingsDrawTheValuesAndSendAChange() {
         show(view = AppView.Settings)
         for (text in listOf("Applies at the next login, also at an automatic one", "https://voice-code.example.org", "not set", "A connect needs this value")) {
@@ -410,6 +462,8 @@ class ScreensTest {
     fun anEntryOfTheHistoryLooksAsANewEntry() {
         show(
             view = AppView.Conversation,
+            // A moving background gives two entries different colours.
+            background = "plain",
             conversation = connected.copy(
                 entries = listOf(
                     ConversationEntry(id = 1, kind = EntryKind.Reply, text = "The same text.", history = true),

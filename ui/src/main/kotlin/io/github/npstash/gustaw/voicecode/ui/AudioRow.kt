@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,11 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
+import io.github.npstash.gustaw.voicecode.core.ports.AudioInput
 import io.github.npstash.gustaw.voicecode.core.view.ConversationAction
 import io.github.npstash.gustaw.voicecode.core.view.ConversationState
 import io.github.npstash.gustaw.voicecode.core.view.DeviceView
@@ -44,127 +48,206 @@ import io.github.npstash.gustaw.voicecode.core.view.WAITING_TEXT
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
 
-/** The number of devices that the list shows at one time. */
-private const val DEVICES_VISIBLE: Int = 3
-private val deviceHeight: Dp = 40.dp
-private val buttonWidth: Dp = 72.dp
+/** The number of entries that each list shows at one time. */
+private const val VISIBLE: Int = 3
+private val entryHeight: Dp = 36.dp
+private val buttonHeight: Dp = 48.dp
 private const val DISABLED_ALPHA: Float = 0.5f
 
-/** The two buttons of the audio and the list of the audio devices, in one row. */
+/** The buttons for the connection, the microphone and the voice. */
 @Composable
-internal fun AudioRow(
-    state: ConversationState,
-    devices: DevicesState,
-    onAction: (ConversationAction) -> Unit,
-    onDevices: (DevicesAction) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(deviceHeight * DEVICES_VISIBLE),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-    ) {
-        AudioButton(
+internal fun ButtonRow(state: ConversationState, onAction: (ConversationAction) -> Unit) {
+    val connecting: Boolean = state.connection == ConnectionState.Connecting || state.connection == ConnectionState.Reconnecting
+    Row(modifier = Modifier.fillMaxWidth().height(buttonHeight), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        ToggleButton(
+            label = connectionLabel(state.connection),
+            description = "Connection",
+            on = state.canSetMic,
+            active = state.connection == ConnectionState.Connected,
+            enabled = true,
+            activeColor = signalColors.positive,
+            onChange = { on -> onAction(if (on) ConversationAction.Connect else ConversationAction.Disconnect) },
+            modifier = Modifier.weight(1.4f),
+        ) {
+            if (connecting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
+        ToggleButton(
             label = "Mic",
             description = "Microphone",
             on = state.micOn,
             active = state.micActive,
             enabled = state.canSetMic,
             activeColor = signalColors.open,
-            icon = if (state.micOn) AudioIcons.microphone else AudioIcons.microphoneCrossed,
             onChange = { on -> onAction(ConversationAction.SetMic(on = on)) },
-        )
-        AudioButton(
+            modifier = Modifier.weight(1f),
+        ) {
+            ButtonIcon(icon = if (state.micOn) AudioIcons.microphone else AudioIcons.microphoneCrossed)
+        }
+        ToggleButton(
             label = "Voice",
             description = "Voice",
             on = state.voiceOn,
             active = state.voiceActive,
             enabled = state.canSetVoice,
             activeColor = signalColors.active,
-            icon = if (state.voiceOn) AudioIcons.voice else AudioIcons.voiceCrossed,
             onChange = { on -> onAction(ConversationAction.SetVoice(on = on)) },
-        )
-        DeviceList(state = devices, modifier = Modifier.weight(1f).fillMaxHeight(), onAction = onDevices)
+            modifier = Modifier.weight(1f),
+        ) {
+            ButtonIcon(icon = if (state.voiceOn) AudioIcons.voice else AudioIcons.voiceCrossed)
+        }
     }
 }
 
-/** The icon shows the setting. The colour shows the fact. */
 @Composable
-private fun AudioButton(
+private fun ButtonIcon(icon: ImageVector) {
+    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
+}
+
+/** The icon shows the setting. The colour shows the fact. The outline keeps the button visible on each background. */
+@Composable
+private fun ToggleButton(
     label: String,
     description: String,
     on: Boolean,
     active: Boolean,
     enabled: Boolean,
     activeColor: Color,
-    icon: ImageVector,
     onChange: (Boolean) -> Unit,
+    modifier: Modifier,
+    icon: @Composable () -> Unit,
 ) {
-    val content: Color = if (active) signalColors.onSignal else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         checked = on,
         onCheckedChange = onChange,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         color = if (active) activeColor else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = content,
-        modifier = Modifier.width(buttonWidth).fillMaxHeight().alpha(if (enabled) 1f else DISABLED_ALPHA).semantics {
+        contentColor = if (active) signalColors.onSignal else MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
+        modifier = modifier.fillMaxHeight().alpha(if (enabled) 1f else DISABLED_ALPHA).semantics {
             contentDescription = description
             stateDescription = (if (on) "on" else "off") + if (on && !active) ", not active" else ""
         },
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(32.dp))
-            Text(text = label, style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.padding(horizontal = Spacing.s),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(space = Spacing.xs, alignment = Alignment.CenterHorizontally),
+        ) {
+            icon()
+            Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
+/** The list of the microphones and the list of the output devices, in one row. */
 @Composable
-private fun DeviceList(state: DevicesState, modifier: Modifier, onAction: (DevicesAction) -> Unit) {
+internal fun DeviceLists(state: DevicesState, onAction: (DevicesAction) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        DeviceList(title = "Input", modifier = Modifier.weight(1f), enabled = state.available, inUse = 0, count = 2) {
+            val own: String? = state.ownMicrophone?.name
+            item(key = "automatic") {
+                DeviceRow(
+                    name = "Automatic",
+                    chosen = own != null || state.input == AudioInput.Automatic,
+                    inUse = false,
+                    note = own?.let { "with $it" },
+                    enabled = state.available,
+                    onClick = { onAction(DevicesAction.SelectInput(input = AudioInput.Automatic)) },
+                )
+            }
+            item(key = "phone") {
+                DeviceRow(
+                    name = "Phone microphone",
+                    chosen = own == null && state.input == AudioInput.Phone,
+                    inUse = state.available && own == null,
+                    note = null,
+                    enabled = state.available && own == null,
+                    dimmed = own != null,
+                    onClick = { onAction(DevicesAction.SelectInput(input = AudioInput.Phone)) },
+                )
+            }
+        }
+        // The first entry is Automatic.
+        val inUse: Int = state.devices.indexOfFirst { it.selected } + 1
+        DeviceList(
+            title = "Output",
+            modifier = Modifier.weight(1f),
+            enabled = state.available,
+            inUse = inUse,
+            count = state.devices.size + 1,
+        ) {
+            item(key = "automatic") {
+                DeviceRow(
+                    name = "Automatic",
+                    chosen = state.automatic,
+                    inUse = false,
+                    note = null,
+                    enabled = state.available,
+                    onClick = { onAction(DevicesAction.Automatic) },
+                )
+            }
+            items(items = state.devices, key = { "device:${it.id}" }) { device: DeviceView ->
+                DeviceRow(
+                    name = device.name,
+                    chosen = device.id == state.selectedByUser,
+                    inUse = device.selected,
+                    note = if (device.waiting) WAITING_TEXT else null,
+                    enabled = state.available,
+                    onClick = { onAction(DevicesAction.Select(deviceId = device.id)) },
+                )
+            }
+        }
+    }
+}
+
+/** A list with three visible entries. It scrolls to the entry in use. */
+@Composable
+private fun DeviceList(
+    title: String,
+    modifier: Modifier,
+    enabled: Boolean,
+    inUse: Int,
+    count: Int,
+    content: LazyListScope.() -> Unit,
+) {
     val listState: LazyListState = rememberLazyListState()
-    // The first item is Automatic. The list scrolls to the device in use.
-    val inUse: Int = state.devices.indexOfFirst { it.selected } + 1
-    LaunchedEffect(inUse, state.devices.size) {
+    LaunchedEffect(inUse, count) {
         if (inUse > 0) {
             listState.animateScrollToItem(index = inUse - 1)
         }
     }
-    LazyColumn(
-        modifier = modifier.alpha(if (state.available) 1f else DISABLED_ALPHA),
-        state = listState,
-    ) {
-        item(key = "automatic") {
-            DeviceRow(
-                name = "Automatic",
-                chosen = state.automatic,
-                inUse = false,
-                note = null,
-                enabled = state.available,
-                onClick = { onAction(DevicesAction.Automatic) },
-            )
-        }
-        items(items = state.devices, key = { "device:${it.id}" }) { device: DeviceView ->
-            DeviceRow(
-                name = device.name,
-                chosen = device.id == state.selectedByUser,
-                inUse = device.selected,
-                note = if (device.waiting) WAITING_TEXT else null,
-                enabled = state.available,
-                onClick = { onAction(DevicesAction.Select(deviceId = device.id)) },
-            )
-        }
+    Column(modifier = modifier.alpha(if (enabled) 1f else DISABLED_ALPHA)) {
+        Text(text = title, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = Spacing.s))
+        LazyColumn(modifier = Modifier.fillMaxWidth().height(entryHeight * VISIBLE), state = listState, content = content)
     }
 }
 
-/** The background shows the choice of the user. The colour of the name shows the device in use. */
+/** The background shows the choice of the user. The bold name shows the device in use. */
 @Composable
-private fun DeviceRow(name: String, chosen: Boolean, inUse: Boolean, note: String?, enabled: Boolean, onClick: () -> Unit) {
+private fun DeviceRow(
+    name: String,
+    chosen: Boolean,
+    inUse: Boolean,
+    note: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    dimmed: Boolean = false,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(deviceHeight)
+            .height(entryHeight)
+            .alpha(if (dimmed) DISABLED_ALPHA else 1f)
             .padding(vertical = 1.dp)
             .background(
-                color = if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                color = if (chosen) MaterialTheme.colorScheme.surface.copy(alpha = CHOSEN_ALPHA) else Color.Transparent,
                 shape = MaterialTheme.shapes.small,
             )
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
@@ -184,7 +267,22 @@ private fun DeviceRow(name: String, chosen: Boolean, inUse: Boolean, note: Strin
             overflow = TextOverflow.Ellipsis,
         )
         if (note != null) {
-            Text(text = note, style = MaterialTheme.typography.labelSmall, color = signalColors.caution, maxLines = 1)
+            Text(
+                text = note,
+                style = MaterialTheme.typography.labelSmall,
+                color = signalColors.caution,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
+}
+
+private const val CHOSEN_ALPHA: Float = 0.6f
+
+private fun connectionLabel(connection: ConnectionState): String = when (connection) {
+    ConnectionState.Disconnected, ConnectionState.Failed, ConnectionState.Replaced -> "Disconnected"
+    ConnectionState.Connecting -> "Connecting"
+    ConnectionState.Connected -> "Connected"
+    ConnectionState.Reconnecting -> "Reconnecting"
 }

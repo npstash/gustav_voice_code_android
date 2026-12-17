@@ -99,13 +99,16 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-009 — Continuous stream
 
-- **Basic Flow:** The app shall send the audio of the microphone as one continuous stream while the microphone is on. It shall not detect speech itself: the service finds the utterances. Silence goes out as DTX of the codec.
+- **Basic Flow:** The app shall send the audio of the microphone as one continuous stream while the microphone is on. It shall not detect speech for the service: the service finds the utterances. The app detects speech only for the picture of the background (REQ-029). Silence goes out as DTX of the codec.
 
 #### REQ-010 — Audio device
 
-- **Trigger:** The user selects an audio device in the list of the view Conversation (UI-01).
-- **Basic Flow:** The app shall use the selected device for the audio input and the audio output. The list shall have this order: Automatic, each connected Bluetooth device, a wired headset, the speaker of the phone. It shall not have the earpiece.
-- **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then a wired headset, then the speaker.
+- **Trigger:** The user selects an output device or a microphone in the lists of the view Conversation (UI-01).
+- **Basic Flow:** The app shall use the selected output device. The output list shall have this order: Automatic, each connected Bluetooth device, hearing aids, a wired headset, the speaker of the phone. It shall not have the earpiece. The input list shall have Automatic and the microphone of the phone.
+- A headset, a car and a wired headset shall always use their own microphone with their sound: the input list then shows Automatic with the name of the device, and the microphone of the phone cannot be selected. With hearing aids and with the speaker, the app shall use the microphone of the phone.
+- While hearing aids are connected, Android offers no other Bluetooth device for calls and opens no voice link of a headset for a call. Then the app shall still show each connected headset and car, and open its voice link in the way of a voice assistant.
+- In the view Settings, the user can switch each output device off, except the speaker of the phone: the app does not show it and does not use it. The app shall keep each output device that it saw, also when it is not connected. The user can remove a device that is not connected; it comes back when it connects again.
+- **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then hearing aids, then a wired headset, then the speaker.
 - **Exception Flow:**
   - The selected device disconnects → the app uses the automatic order and shows the new device.
   - A Bluetooth device stays connected and loses its voice link while no call is active, e.g. the user moved a headset to another host → the app shall use the next device of the automatic order and show the device that it uses, and mark the Bluetooth device with "no voice link". It shall make no try to open the link by itself.
@@ -181,6 +184,22 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - The voice is off, a call is active or the app is not connected → the icon Replay is disabled.
 - **Exception Flow:** The service refuses the replay → the app shows the reason at the entry.
 
+#### REQ-029 — Background of the view Conversation
+
+- **Basic Flow:** The background of the view Conversation shall have the colour of the state, and the entries let it through (60 % opaque):
+
+  | State | Colour |
+  | --- | --- |
+  | Connected, Listening, the agent is ready, the microphone and the voice are on: speech is a command | green |
+  | Speech is no command now: the transcription runs, the command is on its way, the agent works, a reply or a replay is spoken or waits, or the agent is not reachable | light red |
+  | The agent works and speech is a command (later, service issue #64) | light orange |
+  | The microphone is off; while the agent works or a reply is spoken, light red applies | blue |
+  | The voice is off, or a call is active | gray |
+  | No connection, connecting or reconnecting | dark |
+
+- The background "Flames" shall show the sound in 16 frequency bands as flames at the bottom, up to 20 % of the height, and a soft circle in the middle that grows and gets brighter with speech, all in the tone of the colour. It shall show the sound of the microphone only while speech is a command (green or light orange), and the speech of the service while it is spoken. Without sound, the circle breathes slowly while the voice is active.
+- **Alternative Flow:** The background "Plain" (BACKGROUND) has only the colour. With the voice off, without a connection, and in the power saving mode of the phone, the picture stands still.
+
 #### REQ-019 — State
 
 - **Basic Flow:** The app shall show the state of the connection and the state of the conversation: Listening, Working or Speaking. It shall show the current agent, its state, the current agent chat, the latest status and the mute.
@@ -240,18 +259,17 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
-- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The list of the audio devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the colour of the state (REQ-029). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
 - **Actions:**
-  - Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184).
-  - Disconnect → the connection ends (REQ-002).
+  - Connection button: Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184); Disconnect → the connection ends (REQ-002).
   - Microphone → mute or unmute (REQ-007; service REQ-175).
   - Voice → the audio in both directions goes off or on (REQ-007).
   - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
   - Try now, while the app waits for the next login or makes no timed try → the login comes at once (REQ-004).
-  - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order (REQ-010).
+  - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app. The two buttons and the list are in one row. The list shows three items, has no scrollbar and scrolls to the device in use.
+- **Realization:** The first screen of the app. At the top up to three small status lines: the agent, its state, the phase, the chat and the workspace; the latest action of the agent; an error with Try now. Below them one row with the buttons Connection (green when connected, else gray, with a ring while it connects), Mic and Voice, each with the icon beside the text. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use.
 
 ### UI-02 — Commands
 
@@ -267,8 +285,8 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-04 — Settings
 
 - **Purpose:** Show and change the local configuration.
-- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). At "Speech side" with the value `app`: the speech engine in use, or that the phone has none that the app can use (REQ-012).
-- **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies.
+- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). At "Speech side" with the value `app`: the speech engine in use, or that the phone has none that the app can use (REQ-012). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029).
+- **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies. Switch a device on or off; swipe a device that is not connected to remove it (REQ-010).
 - **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid.
 - **Realization:** A screen of the app.
 
@@ -288,4 +306,5 @@ The views follow the principles of the user interface of the SRS of the project 
 | REJOIN_ROUND_TIME | 1 | min | — | Time of the tries after a change of the network or a request of the user, when the timed tries ended |
 | AUDIO_KEEP_MAX | 60 | s | — | Maximum time without a connection in which the audio of the call stays on |
 | CHAT_ENTRIES_MAX | 500 | entries | `chat_entries_max` | Conversation entries that the view Conversation keeps |
+| BACKGROUND | `flames` | — | `background` | The background of the view Conversation: `flames` or `plain`. It applies at once |
 | CHANNEL_REPLAY_MAX | 2000 | items | — | Items of the current connection that a new receiver of the content channel gets first |

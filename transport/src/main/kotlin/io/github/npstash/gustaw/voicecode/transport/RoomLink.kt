@@ -45,7 +45,11 @@ import livekit.org.webrtc.audio.JavaAudioDeviceModule
  * The microphone track of the SDK. It finds the publication by its name in the room. While the track is off,
  * it replaces the audio of the recorder with silence, before the SDK can send it.
  */
-private class SdkMicrophoneTrack(private val room: Room, private val track: LocalAudioTrack) : MicrophoneTrack {
+private class SdkMicrophoneTrack(
+    private val room: Room,
+    private val track: LocalAudioTrack,
+    private val sounds: Sounds,
+) : MicrophoneTrack {
     private val gate: SilenceGate = SilenceGate(setTrack = { on -> track.enabled = on })
 
     init {
@@ -60,6 +64,7 @@ private class SdkMicrophoneTrack(private val room: Room, private val track: Loca
                     captureTimeNs: Long,
                 ): Long {
                     gate.filter(buffer = buffer, bytesRead = bytesRead)
+                    sounds.onMicrophone(buffer = buffer, bytes = bytesRead, channels = channelCount, rate = sampleRate)
                     // No time of the capture is given, as without this callback.
                     return 0L
                 }
@@ -94,6 +99,7 @@ private class SdkMicrophoneTrack(private val room: Room, private val track: Loca
 internal class RoomLink(
     private val context: Context,
     private val audio: CallAudio,
+    private val sounds: Sounds,
     private val log: AppLog,
     private val scope: CoroutineScope,
 ) : ServiceLink {
@@ -154,7 +160,12 @@ internal class RoomLink(
                     audioOutputType = AudioType.CallAudioType(),
                     audioHandler = audio.sdkHandler,
                     // The SDK itself only writes a log line at the start and at the stop of its recorder.
-                    javaAudioDeviceModuleCustomizer = { builder -> builder.setAudioRecordStateCallback(recorderState(key = recorder)) },
+                    javaAudioDeviceModuleCustomizer = { builder ->
+                        builder.setAudioRecordStateCallback(recorderState(key = recorder))
+                        builder.setPlaybackSamplesReadyCallback { samples ->
+                            sounds.onService(data = samples.data, channels = samples.channelCount, rate = samples.sampleRate)
+                        }
+                    },
                 ),
             ),
         )
@@ -236,7 +247,7 @@ internal class RoomLink(
             // session switches the microphone on.
             track.enabled = false
             val microphone = Microphone(
-                track = SdkMicrophoneTrack(room = room, track = track),
+                track = SdkMicrophoneTrack(room = room, track = track, sounds = sounds),
                 scope = scope,
                 log = log,
                 onEvent = { eventQueue.trySend(it) },

@@ -11,6 +11,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDevice
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
+import io.github.npstash.gustaw.voicecode.core.ports.AudioInput
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
 import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
@@ -27,6 +28,8 @@ import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustaw.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustaw.voicecode.core.ports.SoundData
+import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
+import io.github.npstash.gustaw.voicecode.core.ports.SoundMeter
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
 import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
 import io.github.npstash.gustaw.voicecode.core.ports.Topic
@@ -46,7 +49,7 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 
 const val DEFAULTS_JSON: String = """{"service_url": "", "user": "", "password": "", "speech_side": "service",
-    "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500}"""
+    "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500, "background": "flames"}"""
 
 const val LOCAL_JSON: String =
     """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password"}"""
@@ -187,6 +190,17 @@ class FakeAudioDevices : AudioDevices {
         MutableStateFlow(AudioDeviceList(active = false, devices = emptyList(), selectedId = null))
     override val list: StateFlow<AudioDeviceList> = mutableList
 
+    override val offered: MutableStateFlow<List<AudioDevice>> = MutableStateFlow(emptyList())
+    var off: Set<String> = emptySet()
+
+    override fun setDisabled(deviceIds: Set<String>) {
+        off = deviceIds
+    }
+
+    override fun selectInput(input: AudioInput) {
+        mutableList.value = mutableList.value.copy(input = input)
+    }
+
     /** The selections of the logic: a device ID, or `automatic`. */
     val selections: MutableList<String> = mutableListOf()
 
@@ -219,6 +233,7 @@ class FakeAudioDevices : AudioDevices {
     companion object {
         val speaker: AudioDevice = AudioDevice(id = "speaker", name = "Speaker", kind = AudioDeviceKind.Speaker)
         val earpiece: AudioDevice = AudioDevice(id = "earpiece", name = "Earpiece", kind = AudioDeviceKind.Earpiece)
+        val aid: AudioDevice = AudioDevice(id = "aid", name = "Aid", kind = AudioDeviceKind.HearingAid)
         val wired: AudioDevice = AudioDevice(id = "wired", name = "Wired headset", kind = AudioDeviceKind.Wired)
         val headset: AudioDevice = AudioDevice(id = "bt", name = "Car", kind = AudioDeviceKind.Bluetooth)
     }
@@ -294,6 +309,12 @@ class FakeNetwork : NetworkWatch {
     }
 }
 
+class FakeSoundMeter : SoundMeter {
+    override fun microphone(): SoundLevel = SoundLevel(bands = List(size = SoundLevel.BANDS) { 0.1f }, speech = 0.1f)
+
+    override fun service(): SoundLevel = SoundLevel(bands = List(size = SoundLevel.BANDS) { 0.9f }, speech = 0.9f)
+}
+
 class FakeGate : VoiceGate {
     override val open: MutableStateFlow<Boolean> = MutableStateFlow(true)
 }
@@ -306,6 +327,17 @@ class FakeConfigStore(var defaults: String = DEFAULTS_JSON, var local: String? =
     var writeFailure: String? = null
 
     override fun readDefaults(): String = defaults
+
+    /** The stored list of the audio devices. */
+    var devices: String? = null
+
+    override fun readDevices(): String? = devices
+
+    override fun writeDevices(text: String): String? {
+        writeFailure?.let { return it }
+        devices = text
+        return null
+    }
 
     override fun readLocal(): LocalText {
         readFailure?.let { return LocalText.NotReadable(reason = it) }
@@ -428,6 +460,7 @@ class TestApp(scope: TestScope) {
                 permissions = permissions,
                 clock = clock,
                 log = log,
+                soundMeter = FakeSoundMeter(),
             ),
             scope = scope.backgroundScope,
             appVersion = "0.0.0-test",

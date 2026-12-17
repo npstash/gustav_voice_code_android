@@ -17,19 +17,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +41,6 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
@@ -69,6 +64,9 @@ import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+/** The background of an entry lets the picture behind it through. Its text does not. */
+private const val BUBBLE_ALPHA: Float = 0.6f
+
 private val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
@@ -79,7 +77,11 @@ internal fun ConversationScreen(
     onDevices: (DevicesAction) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().imePadding().padding(Spacing.m)) {
-        StatusCard(state = state, devices = devices, onAction = onAction, onDevices = onDevices)
+        StatusLines(state = state, onAction = onAction)
+        Spacer(modifier = Modifier.size(Spacing.s))
+        ButtonRow(state = state, onAction = onAction)
+        Spacer(modifier = Modifier.size(Spacing.s))
+        DeviceLists(state = devices, onAction = onDevices)
         Spacer(modifier = Modifier.size(Spacing.s))
         Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
         Spacer(modifier = Modifier.size(Spacing.s))
@@ -87,99 +89,46 @@ internal fun ConversationScreen(
     }
 }
 
+/** Up to three small lines: the agent and its chat, the latest action of the agent, and an error. */
 @Composable
-private fun StatusCard(
-    state: ConversationState,
-    devices: DevicesState,
-    onAction: (ConversationAction) -> Unit,
-    onDevices: (DevicesAction) -> Unit,
-) {
-    val idle: Boolean = state.connection == ConnectionState.Disconnected ||
-        state.connection == ConnectionState.Failed || state.connection == ConnectionState.Replaced
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(modifier = Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+private fun StatusLines(state: ConversationState, onAction: (ConversationAction) -> Unit) {
+    val agent: String? = state.agent
+    val parts: List<String> = listOfNotNull(
+        agent,
+        if (agent != null) state.agentState?.let { agentStateLabel(it) } ?: "no connection" else null,
+        // The agent works: the phase says the same.
+        state.shownPhase?.takeIf { it != ConversationPhase.Working || state.agentState != AgentState.Working }?.let { phaseLabel(it) },
+        state.agentChat?.let { it.title ?: it.id },
+        state.agentChat?.workspace,
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        StatusLine(text = parts.joinToString(separator = " · "))
+        state.status?.let { StatusLine(text = it, italic = true) }
+        if (state.connectionMessage != null || state.canRetry) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(12.dp).background(color = connectionColor(state.connection), shape = CircleShape))
-                Spacer(modifier = Modifier.width(Spacing.s))
                 Text(
-                    text = connectionLabel(state.connection),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = state.connectionMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.connection == ConnectionState.Connected) signalColors.caution else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                 )
-                if (idle) {
-                    Button(onClick = { onAction(ConversationAction.Connect) }) { Text(text = "Connect") }
-                } else {
-                    OutlinedButton(onClick = { onAction(ConversationAction.Disconnect) }) { Text(text = "Disconnect") }
+                if (state.canRetry) {
+                    TextButton(onClick = { onAction(ConversationAction.Connect) }) { Text(text = RETRY_TEXT) }
                 }
             }
-            if (state.connectionMessage != null || state.canRetry) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = state.connectionMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.connection == ConnectionState.Connected) {
-                            signalColors.caution
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (state.canRetry) {
-                        Spacer(modifier = Modifier.width(Spacing.s))
-                        Button(onClick = { onAction(ConversationAction.Connect) }) { Text(text = RETRY_TEXT) }
-                    }
-                }
-            }
-            if (state.conversationState != null || state.agent != null) {
-                ConversationLine(state = state)
-            }
-            AudioRow(state = state, devices = devices, onAction = onAction, onDevices = onDevices)
         }
     }
 }
 
 @Composable
-private fun ConversationLine(state: ConversationState) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            state.shownPhase?.let { phase ->
-                Text(
-                    text = phaseLabel(phase),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .background(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.small)
-                        .padding(horizontal = Spacing.s, vertical = Spacing.xs),
-                )
-            }
-            state.agent?.let { agent ->
-                val agentState: String = state.agentState?.let { " · " + agentStateLabel(it) } ?: " · no connection"
-                Text(text = "Agent $agent$agentState", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        state.agentChat?.let { chat ->
-            Text(
-                text = "Chat: ${chat.title ?: chat.id} · ${chat.workspace}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        state.status?.let { status ->
-            Text(
-                text = status,
-                style = MaterialTheme.typography.bodySmall,
-                fontStyle = FontStyle.Italic,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+private fun StatusLine(text: String, italic: Boolean = false) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        fontStyle = if (italic) FontStyle.Italic else null,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -217,8 +166,8 @@ private fun EntryRow(entry: ConversationEntry, state: ConversationState, onActio
     }
     val background: Color = when {
         entry.kind == EntryKind.Notice -> Color.Transparent
-        fromUser -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        fromUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = BUBBLE_ALPHA)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = BUBBLE_ALPHA)
     }
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Column(
@@ -331,23 +280,6 @@ private fun TypedCommandRow(canSend: Boolean, onSend: (String) -> Unit) {
             Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
         }
     }
-}
-
-@Composable
-private fun connectionColor(connection: ConnectionState): Color = when (connection) {
-    ConnectionState.Connected -> signalColors.positive
-    ConnectionState.Connecting, ConnectionState.Reconnecting -> signalColors.caution
-    ConnectionState.Failed, ConnectionState.Replaced -> MaterialTheme.colorScheme.error
-    ConnectionState.Disconnected -> MaterialTheme.colorScheme.outline
-}
-
-private fun connectionLabel(connection: ConnectionState): String = when (connection) {
-    ConnectionState.Disconnected -> "Disconnected"
-    ConnectionState.Connecting -> "Connecting"
-    ConnectionState.Connected -> "Connected"
-    ConnectionState.Reconnecting -> "Reconnecting"
-    ConnectionState.Replaced -> "Replaced"
-    ConnectionState.Failed -> "Not connected"
 }
 
 private fun phaseLabel(phase: ConversationPhase): String = when (phase) {

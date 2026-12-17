@@ -17,7 +17,7 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "gustaw_voice_code_android"
-include(":core", ":theme", ":ui", ":transport", ":app")
+include(":core", ":theme", ":background", ":ui", ":transport", ":app")
 
 // A second UI module. Only the check of the module replacement uses it.
 include(":ui_minimal")

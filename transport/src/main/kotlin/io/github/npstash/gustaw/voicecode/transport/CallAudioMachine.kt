@@ -91,7 +91,13 @@ private val PHONE_MODES: Set<SystemMode> = setOf(SystemMode.Ringtone, SystemMode
 
 /** The automatic order of the devices. */
 private val AUTOMATIC_ORDER: List<AudioDeviceKind> =
-    listOf(AudioDeviceKind.Bluetooth, AudioDeviceKind.Wired, AudioDeviceKind.Speaker, AudioDeviceKind.Earpiece)
+    listOf(
+        AudioDeviceKind.Bluetooth,
+        AudioDeviceKind.HearingAid,
+        AudioDeviceKind.Wired,
+        AudioDeviceKind.Speaker,
+        AudioDeviceKind.Earpiece,
+    )
 
 internal enum class TimerKind {
     /** The audio stays on without a room. */

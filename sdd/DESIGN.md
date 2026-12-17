@@ -105,7 +105,7 @@ flowchart TD
 
 ### 5.1 App
 
-The app has five Gradle modules. The data goes in one direction: `transport` gives events to `core`; `core` makes the states; `ui` draws the states and gives the actions of the user back to `core`.
+The app has six Gradle modules. The data goes in one direction: `transport` gives events to `core`; `core` makes the states; `ui` draws the states and gives the actions of the user back to `core`.
 
 ```mermaid
 flowchart TD
@@ -190,7 +190,8 @@ Module dependencies:
 | --- | --- | --- |
 | `core` | Kotlin, kotlinx.coroutines, kotlinx.serialization | Android, Compose, LiveKit, each other module |
 | `theme` | Compose | `core`, `transport`, `app` |
-| `ui` | `core`, `theme`, Compose, AndroidX Activity | `transport`, `app`, LiveKit |
+| `background` | Compose | each other module, LiveKit |
+| `ui` | `core`, `theme`, `background`, Compose, AndroidX Activity | `transport`, `app`, LiveKit |
 | `transport` | `core`, Android, LiveKit Android SDK | `ui`, `theme`, `app` |
 | `app` | `core`, `transport` and the UI module; `theme` only through the UI module | — |
 
@@ -216,26 +217,33 @@ Module `transport` (an Android library module):
 | --- | --- |
 | login client | `POST /v1/login` at SERVICE_URL (empty) with HTTPS, with LOGIN_TIMEOUT (10 s). Part of `ServiceLink`. |
 | room link | The `Room` of the LiveKit SDK. Joins with the token, only at a `wss://` address; a join switches no audio on. A leave tells the audio devices that the room ended. When the session starts the audio after `Welcome`, it switches the audio devices on, makes the track `microphone`, switches it off, publishes it, and shows the mute at the publication: no audio leaves the phone before the session switches the microphone on. It calls the login client for the login. Keeps the track of the join: a mute always switches this track off, with or without a publication, and also mutes the publication `microphone` for the service. Keeps the track published after a full reconnect of the SDK (section 5.1.4). When the service leaves the room, it mutes the track at once and gives the event service left. When the service joins the room, it gives the event service joined. Subscribes the track `speech`. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handlers of the topics `voice_code.content` and `voice_code.speech`. It accepts a text stream only from LIVEKIT_IDENTITY (`voice_code.bot`), and gives the streams in the order in which the SDK gave them. The SDK 2.32.0 does not keep the order of the text streams of a topic: `core` puts the items in order. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
-| audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with the device switch of the SDK. Gives each event of Android to the call audio machine and runs its effects. Implements `AudioDevices` (REQ-008, REQ-010). |
+| audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with the device switch of the SDK, and the hearing aids and the headsets that Android hides itself (section 5.1.5). Leaves out the devices that the user switched off. Gives each event of Android to the call audio machine and runs its effects. Implements `AudioDevices` (REQ-008, REQ-010). |
+| sound meter | Takes the audio of the microphone and the audio that the app plays, as the SDK gives them, and makes the level of 16 frequency bands for the picture. For the microphone, a small speech detector (WebRTC) decides if the sound is speech. It keeps no audio, and nothing of it goes to the service. Implements `SoundMeter` (REQ-029). |
 | call audio machine | Decides the audio of the call from a state and an event: when the audio is on, which device it uses, when the app asks for a voice link, and if a call of the system is active (section 5.1.5, flow 7.7). It has no Android type, no clock and no coroutine. |
 | speech engine | The speech engines of Android (`TextToSpeech`). Finds and starts an engine that the app can use (section 5.1.3). Speaks one part in its language, with the audio usage for voice communication. Implements `SpeechEngine` (REQ-012, REQ-013). |
 | network watch | Gives one item each time Android reports a new default network: the network returns or changes. It does not report the network of the start. Implements `NetworkWatch` (REQ-004). |
 | sound player | Plays the WAV of a sound with `AudioTrack`, with the audio usage for voice communication. Implements `SoundPlayer` (REQ-015). |
 | call gate | The implementation of `VoiceGate`: the gate is closed during a call of the system, and open at each other time. The audio devices set it from the view of the call audio machine (section 5.1.5). It installs no processing of the microphone audio. |
-| config files | Reads the default values from the APK and the local file `config.json`. Writes the local file. An error of the local file is a result with its reason, not an exception (section 8.1). Implements `ConfigStore`. The file `defaults.json` is in the assets of this module. |
+| config files | Reads the default values from the APK and the local file `config.json`. Writes the local file. Reads and writes the file `devices.json` with the output devices that the app saw. An error of the local file is a result with its reason, not an exception (section 8.1). Implements `ConfigStore`. The file `defaults.json` is in the assets of this module. |
 
 Module `theme`:
 
 | Part | Responsibility |
 | --- | --- |
-| design tokens | The colours, the type, the spacing and the shapes as named tokens in one file `tokens.json`. The format is that of the Design Tokens Community Group. A later design in a design tool exports to this file. |
+| design tokens | The colours, the type, the spacing and the shapes as named tokens in one file `tokens.json`, also the six colours of the background (REQ-029). The format is that of the Design Tokens Community Group. The app has one dark theme. A later design in a design tool exports to this file. |
 | Compose theme | A Gradle task makes Kotlin constants from `tokens.json`. The theme maps them to the Material theme of Compose. |
+
+Module `background`:
+
+| Part | Responsibility |
+| --- | --- |
+| background | One composable function `VoiceBackground`: it draws the background of a view from a style, a base colour, a flag "moving" and a function that gives the latest sound (16 bands and the strength of speech, each from 0 to 1). It reads the sound only when it draws, about 30 times in one second, and draws nothing while the view is not on the screen or the phone saves power. A new colour fades in 300 ms. The style "Flames" is a shader of the graphics system of Android (AGSL); a phone that cannot compile it gets the plain colour. More styles can be added in this module (REQ-029). |
 
 Module `ui`:
 
 | Part | Responsibility |
 | --- | --- |
-| screens | One composable function for each view. It takes the state of the view and a function for its actions, and draws the state. It holds no logic of the app: no network, no audio, no configuration file. |
+| screens | One composable function for each view. It takes the state of the view and a function for its actions, and draws the state. It holds no logic of the app: no network, no audio, no configuration file. The view Conversation draws the background of the module `background` behind its content; the view Settings also draws the device settings. |
 | navigation | The bar with the views Conversation, Commands and Settings. It draws the navigation state of `core` and sends its actions. |
 | entry | One composable function `AppUi`: the root of the UI. It takes the states of all views and the action functions. The module `app` calls only this function. |
 
@@ -356,7 +364,9 @@ Other rules:
 
 - An event of an earlier start of the audio, and the end of a timer that does not apply any more, change nothing.
 - The app changes the route only through the device switch. During an ask, the audio can go to the earpiece until the link is open or the app selects the next device.
-- The device switch of the SDK does not list a hearing aid with the profile ASHA (the Android type "hearing aid"). A hearing aid with LE Audio or with the hands-free profile is a Bluetooth device.
+- The device switch of the SDK does not list a hearing aid with the profile ASHA (the Android type "hearing aid"). The audio devices find it themselves among the devices that Android offers for calls, and select it themselves; the device switch then selects its own device again at each change of its list, and the audio devices select the hearing aid again. A hearing aid has no microphone for apps: the microphone of the phone records.
+- While hearing aids are connected, Android offers no headset and no car for calls, and does not open the voice link of a headset for a call (seen on the S23 on 2026-12-17: six asks with no try of the link). The headset profile of Bluetooth still lists them. Then the audio devices add each connected headset to the list, and open its voice link in the way of a voice assistant. Android then offers the device for calls, and the audio devices select it. The link closes when another device is selected or the audio goes off. Without hearing aids, nothing of this applies.
+- A headset, a car and a wired headset use their own microphone. The choice of the microphone applies only with hearing aids and the speaker; the phone records then.
 
 Section 11 gives the limits of these rules.
 
@@ -452,12 +462,13 @@ Section 11 gives the limits of these rules.
 | Port | Interface | Implemented by |
 | --- | --- | --- |
 | `ServiceLink` | Log in at an address with a timeout; join the room with a `LoginResult`, with no audio; start the audio: the audio mode for calls, the device selection, and the microphone of the room, published and muted; set the voice of the user on or off: off ends the audio and keeps the room, and a start of the audio then only publishes the muted microphone; leave the room, which keeps the audio for a maximum of AUDIO_KEEP_MAX (60 s); stop the audio; mute the microphone; call an RPC method with a JSON payload; events: reconnecting, reconnected, disconnected with a reason, a text stream item with its topic, the service left the room, the service joined the room, a track of the service | login client and room link of `transport` |
-| `AudioDevices` | The list of the audio devices with the device in use and the Bluetooth device that waits for its voice link, and the choice of the user, and its changes; if the audio mode for calls is on; select a device, also the one of the choice, which asks for its voice link again; select the automatic order (section 5.1.5) | audio devices of `transport` |
+| `AudioDevices` | The list of the audio devices with the device in use, the Bluetooth device that waits for its voice link and the choice of the user, and its changes; each device that the phone offers now; if the audio mode for calls is on; select a device, also the one of the choice, which asks for its voice link again; select the automatic order; select the microphone; set the devices that the app must not use (section 5.1.5) | audio devices of `transport` |
+| `SoundMeter` | The latest level of the microphone and of the speech of the service: 16 bands and the strength of speech; silence when no sound came for 200 ms | sound meter of `transport` |
 | `SpeechEngine` | Check and start an engine that has a voice for each given language, with the answer: the name of the engine, or the reason why none is usable; if it can speak a language; speak one text in one language until the end; stop; end the engine | speech engine of `transport` |
 | `SoundPlayer` | Load the sounds of the connect; play one sound until the end; stop | sound player of `transport` |
 | `VoiceGate` | Open or closed for the audio of the microphone, and its changes | call gate of `transport` |
 | `NetworkWatch` | One item each time the network of the phone returns or changes | network watch of `transport` |
-| `ConfigStore` | Read the default values; read the local file, with the answer: its text, that it does not exist, or the reason why the app cannot read it; write the local file in one step, with the answer: the reason if it is not written | config files of `transport` |
+| `ConfigStore` | Read the default values; read the local file, with the answer: its text, that it does not exist, or the reason why the app cannot read it; write the local file in one step, with the answer: the reason if it is not written; read and write the list of the audio devices | config files of `transport` |
 | `ForegroundControl` | Start the foreground service, with the answer if the system refused it; end it; update the notification; set and end the idle state, in which the wake lock is released and the notification says that the app waits | foreground service of `app` |
 | `Permissions` | Ask for the permissions that a connect needs, and give the answers | permissions of `app` |
 | `Clock` | The time now, the elapsed time that a change of the date does not change, and a wait | `app`; tests give a fake |
@@ -493,6 +504,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `replay` | The ID of the entry whose replay plays or waits, or null |
 | `replayFailure` | The ID of the entry whose replay the service refused, and the reason; or null |
 | `canReplay` | Equal to `voiceActive` |
+| `tone`, `soundSource` | Made from the other fields: the colour of the background and the sound that moves it (REQ-029) |
 | `canSend` | A typed command can go out now |
 | `load` | The load of the content: the load of the last item `Connected` |
 
@@ -523,18 +535,23 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Choose(number, value)` | REQ-021; `value` is null for a choice without input |
 | `Back` | The choice `0` |
 
-**Audio devices (the list in the view Conversation, UI-01):**
+**Audio devices (the lists in the view Conversation, UI-01, and in the view Settings, UI-04):**
 
 | State field | Content |
 | --- | --- |
 | `available` | The audio mode for calls is on: the user can select a device |
-| `devices` | The audio devices in the order of the list: the Bluetooth devices, the wired headset, the speaker. Each one with its ID, name, kind, selected (the call uses it now) and waiting (the app wants it and it has no voice link). The earpiece is not in the list. While the voice is off: the devices from before, with no mark |
+| `devices` | The output devices in the order of the list: the Bluetooth devices, the hearing aids, the wired headset, the speaker. Each one with its ID, name, kind, selected (the call uses it now) and waiting (the app wants it and it has no voice link). The earpiece is not in the list. While the voice is off: the devices from before, with no mark |
+| `input` | The choice of the microphone: Automatic or the phone. `ownMicrophone`: the device in use that brings its own microphone, made from the other fields |
+| `known` | Each output device that the app saw, with its kind, if the app can use it, and if it is connected now |
 | `selectedByUser` | The ID of the device that the user selected, or null: the automatic order is on (`automatic`) |
 
 | Action | Effect |
 | --- | --- |
 | `Select(deviceId)` | REQ-010; also for the device of the choice, so that the app asks for its link again |
 | `Automatic` | REQ-010 |
+| `SelectInput(input)` | REQ-010 |
+| `SetEnabled(deviceId, enabled)` | REQ-010; not for the speaker |
+| `Remove(deviceId)` | REQ-010; only for a device that is not connected |
 
 **Settings (UI-04):**
 
@@ -543,7 +560,8 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `values` | Each key of section 8.1: its effective value, and `default` or `local`. The password only as set or not set. `note` of `speech_side` with the value `app`: the speech engine in use ("Speech engine: " and its name), that the phone has none that the app can use, or that the app checks the engine at the next connect (section 5.1.3) |
 | `errors` | The reason of each value that is not valid, of a local file that is not valid or that the app cannot read ("The local file cannot be read: " and the reason), of a value that the app did not write ("The local file cannot be written: " and the reason), and of each missing value that a connect needs |
 | `unknownKeys` | The local keys that the defaults do not have |
-| `pendingConnect` | A change waits for the next login. The view shows "Applies at the next login, also at an automatic one" until the next Connect of the user |
+| `pendingConnect` | A change waits for the next login. The view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of the background applies at once |
+| `background` | BACKGROUND (`flames`) |
 
 | Action | Effect |
 | --- | --- |
@@ -987,6 +1005,7 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | `login_timeout_s` | number | 10: LOGIN_TIMEOUT | 1 to 60 |
 | `rejoin_interval_s` | number | 5: REJOIN_INTERVAL | 1 to 300 |
 | `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
+| `background` | string | `flames`: BACKGROUND | `flames` or `plain` |
 
 - The local file can exist and not be readable: no permission (e.g. a file that another user of the system put there), an input error, a text that is not UTF-8, or a folder with the name of the file. The config files then give the reason, with the path and the error of the system and nothing of the content. The configuration uses the default values and gives the problem "The local file cannot be read: " with the reason. The app starts; a Connect shows the missing values (REQ-026).
 - A local file with no content, or with only white space, is as no file: no problem shows, the default values apply, and the view Settings can write it. It has no value that a write can lose.
@@ -995,6 +1014,8 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 - The view Settings shows only if a password is set. No log gets the password or the token (REQ-027). The text form of each object with a password or a token leaves it out, also the action of the view Settings that sets a value.
 - The password is plain text in `config.json`. The follow-up is [#1](https://github.com/npstash/gustaw_voice_code_android/issues/1).
 - The defaults file names no host and no user.
+
+- The file `devices.json` in the same folder holds the output devices that the app saw: ID, name, kind, and if the app can use it. A file that is not valid gives a WARNING, and the list starts empty.
 
 ### 8.2 View states
 
@@ -1083,7 +1104,8 @@ Test phases of `run.sh test`:
 | Dependency | Container | Use |
 | --- | --- | --- |
 | `io.livekit:livekit-android` 2.32.0 | App | Room, tracks, text streams, RPC, audio devices. It brings WebRTC `io.github.webrtc-sdk:android-prefixed` 150.7871.10 and audioswitch from JitPack |
-| Jetpack Compose (BOM 2025.10.01), Material 3, Material icons core | App, `ui`, `theme` | The UI |
+| Jetpack Compose (BOM 2025.10.01), Material 3, Material icons core | App, `ui`, `theme`, `background` | The UI; the icons that the core set has not are vector paths in `ui` |
+| `com.github.gkonovalov.android-vad:webrtc` 2.0.10 (MIT, 153 KB) | App, `transport` | The speech detector of the picture |
 | AndroidX Activity Compose 1.11.0 | App, `ui` | The activity with Compose, the back button |
 | kotlinx.coroutines 1.10.2 | App, `core` | Flows and coroutines |
 | kotlinx.serialization 1.9.0 | App, `core` | JSON of the items and of the configuration |
@@ -1173,6 +1195,12 @@ Not verified on a device (version 0.1.6):
 - The check of the speech engines with more than one engine, and the name that the view Settings shows. The public API of Android does not tell which engine a `TextToSpeech` object uses after a fallback of Android to another engine.
 - That the service speaks an output again after a new Hello with the speech side `service` (section 5.1.3).
 - `run.sh config FILE` with `run-as`, and the check that the app can read the file.
+
+Not verified on a device (version 0.3.0):
+
+- The car with hearing aids: if Automatic takes the car, and if the car shows its voice assistant when the app opens the link.
+- The battery use of the background "Flames", and the look of the flames during speech for a long time.
+- That the noise gate of the phone, which gives exact silence between words, cuts the start of a quiet word.
 
 Not verified on a device (version 0.2.0):
 

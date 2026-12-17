@@ -1,0 +1,179 @@
+package io.github.npstash.gustaw.voicecode.background
+
+import android.graphics.Bitmap
+import android.graphics.HardwareRenderer
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RenderNode
+import android.graphics.RuntimeShader
+import android.media.Image
+import android.media.ImageReader
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Runs the program of the flames on the JVM, writes its pictures and checks their properties. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34])
+class FlameShaderTest {
+    private val pictures = File(System.getProperty("test.output.dir"), "flames")
+    private val width: Int = 270
+    private val height: Int = 585
+
+    private fun motion(level: Float, speech: Float, seconds: Float = 3f): FlameMotion {
+        val motion = FlameMotion()
+        val sound = SoundFrame(bands = List(size = BAND_COUNT) { level }, speech = speech)
+        repeat(times = (seconds * 30f).toInt()) { motion.advance(sound = sound, seconds = 1f / 30f) }
+        return motion
+    }
+
+    private fun render(name: String, argb: Int, motion: FlameMotion): Bitmap {
+        val shader: RuntimeShader = assertNotNull(compileFlameShader(source = FLAME_SHADER_SOURCE))
+        FlameUniforms().apply(shader = shader, width = width.toFloat(), height = height.toFloat(), argb = argb, motion = motion)
+        val node = RenderNode("flames")
+        node.setPosition(0, 0, width, height)
+        node.beginRecording().drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply { setShader(shader) })
+        node.endRecording()
+        val bitmap: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1).use { reader: ImageReader ->
+            val renderer = HardwareRenderer()
+            renderer.setSurface(reader.surface)
+            renderer.setContentRoot(node)
+            renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+            reader.acquireNextImage().use { image: Image ->
+                val plane: Image.Plane = image.planes[0]
+                assertEquals(expected = width * 4, actual = plane.rowStride)
+                bitmap.copyPixelsFromBuffer(plane.buffer)
+            }
+            renderer.destroy()
+        }
+        pictures.mkdirs()
+        FileOutputStream(File(pictures, "$name.png")).use { stream: FileOutputStream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }
+        return bitmap
+    }
+
+    private fun luminanceAt(bitmap: Bitmap, x: Int, y: Int): Double = luminance(rgb = channels(argb = bitmap.getPixel(x, y)))
+
+    private fun meanLuminance(bitmap: Bitmap, rows: IntRange, columns: IntRange = 0 until width): Double {
+        var sum: Double = 0.0
+        for (y: Int in rows) for (x: Int in columns) sum += luminanceAt(bitmap = bitmap, x = x, y = y)
+        return sum / (rows.count() * columns.count())
+    }
+
+    @Test
+    fun theProgramCompiles() {
+        // A failure here shows the message of the compiler.
+        RuntimeShader(FLAME_SHADER_SOURCE)
+    }
+
+    @Test
+    fun aProgramWithAnErrorGivesNoShader() {
+        assertNull(compileFlameShader(source = "half4 main(float2 xy) { return nothing; }"))
+    }
+
+    @Test
+    fun theFlamesStayInTheLowestFifthAndGrowWithTheEnergy() {
+        val color: Int = baseColors[0]
+        val quiet: Bitmap = render(name = "bands_0", argb = color, motion = motion(level = 0f, speech = 0f))
+        val half: Bitmap = render(name = "bands_half", argb = color, motion = motion(level = 0.5f, speech = 0f))
+        val loud: Bitmap = render(name = "bands_full", argb = color, motion = motion(level = 1f, speech = 0f))
+        val flameTop: Int = height - (height * FLAME_MAX_HEIGHT).toInt() - 1
+        for (y: Int in 0 until flameTop) {
+            for (x: Int in 0 until width) {
+                assertEquals(expected = quiet.getPixel(x, y), actual = loud.getPixel(x, y), message = "no flame at $x, $y")
+            }
+        }
+        val bottom: IntRange = height - 12 until height
+        val low: Double = meanLuminance(bitmap = quiet, rows = bottom)
+        val middle: Double = meanLuminance(bitmap = half, rows = bottom)
+        val high: Double = meanLuminance(bitmap = loud, rows = bottom)
+        assertEquals(expected = luminance(rgb = channels(argb = color)), actual = low, absoluteTolerance = 0.002)
+        assertTrue(middle > low * 1.3 && high > middle * 1.2, "brighter with more energy: $low, $middle, $high")
+        // A flame with more energy is higher.
+        val upper: IntRange = height - (height * 0.12f).toInt() until height - (height * 0.08f).toInt()
+        assertEquals(expected = low, actual = meanLuminance(bitmap = half, rows = upper), absoluteTolerance = 0.002)
+        assertTrue(meanLuminance(bitmap = loud, rows = upper) > low * 1.1)
+    }
+
+    @Test
+    fun eachBandHasItsOwnFlame() {
+        val motion = FlameMotion()
+        val sound = SoundFrame(bands = List(size = BAND_COUNT) { index: Int -> if (index == 2 || index == 15) 1f else 0f }, speech = 0f)
+        repeat(times = 60) { motion.advance(sound = sound, seconds = 1f / 30f) }
+        val color: Int = baseColors[3]
+        val bitmap: Bitmap = render(name = "bands_2_and_15", argb = color, motion = motion)
+        val base: Double = luminance(rgb = channels(argb = color))
+        val bottom: IntRange = height - 8 until height
+        val band: Float = width.toFloat() / BAND_COUNT
+        fun bandLuminance(index: Int): Double =
+            meanLuminance(bitmap = bitmap, rows = bottom, columns = (index * band).toInt() + 5 until ((index + 1) * band).toInt() - 4)
+        assertTrue(bandLuminance(index = 2) > base * 1.5)
+        assertTrue(bandLuminance(index = 15) > base * 1.5, "the highest band is at the right")
+        assertEquals(expected = base, actual = bandLuminance(index = 8), absoluteTolerance = 0.002)
+        assertEquals(expected = base, actual = bandLuminance(index = 0), absoluteTolerance = 0.002)
+    }
+
+    @Test
+    fun theCircleIsFaintWithoutSpeechAndLargerAndBrighterWithSpeech() {
+        val color: Int = baseColors[1]
+        val base: Double = luminance(rgb = channels(argb = color))
+        val idle: Bitmap = render(name = "speech_0", argb = color, motion = motion(level = 0f, speech = 0f))
+        val half: Bitmap = render(name = "speech_half", argb = color, motion = motion(level = 0f, speech = 0.5f))
+        val full: Bitmap = render(name = "speech_full", argb = color, motion = motion(level = 0f, speech = 1f))
+        val centre: List<Double> = listOf(idle, half, full).map { luminanceAt(bitmap = it, x = width / 2, y = height / 2) }
+        assertTrue(centre[0] > base && centre[0] < base * 1.25, "faint without speech: ${centre[0]} on $base")
+        assertTrue(centre[1] > centre[0] * 1.15 && centre[2] > centre[1] * 1.1, "brighter with speech: $centre")
+        // A point outside of the circle at rest is inside of the larger circle.
+        val x: Int = width / 2 + (width * 0.36f).toInt()
+        val side: List<Double> = listOf(idle, full).map { luminanceAt(bitmap = it, x = x, y = height / 2) }
+        assertTrue(side[0] < base * 1.03 && side[1] > base * 1.15, "larger with speech: $side on $base")
+        // The edge is soft: the brightness falls in small steps from the middle to the side.
+        for (step: Int in width / 2 until width - 1) {
+            val drop: Double = luminanceAt(bitmap = full, x = step, y = height / 2) - luminanceAt(bitmap = full, x = step + 1, y = height / 2)
+            assertTrue(drop > -0.004 && drop < 0.01, "no hard edge at $step: $drop")
+        }
+    }
+
+    @Test
+    fun whiteTextIsReadableOnEachPointOfTheLoudestPicture() {
+        for (color: Int in baseColors) {
+            val name: String = "loudest_${Integer.toHexString(color).substring(startIndex = 2)}"
+            val bitmap: Bitmap = render(name = name, argb = color, motion = motion(level = 1f, speech = 1f))
+            var lowest: Double = Double.MAX_VALUE
+            for (y: Int in 0 until height) {
+                for (x: Int in 0 until width) {
+                    lowest = minOf(lowest, whiteContrast(rgb = channels(argb = bitmap.getPixel(x, y))))
+                }
+            }
+            assertTrue(lowest >= 3.0, "contrast $lowest of $name")
+        }
+    }
+
+    @Test
+    fun thePictureHasOnlyTheHueOfTheBaseColour() {
+        val color: Int = baseColors[2]
+        val base: List<Float> = channels(argb = color)
+        val bitmap: Bitmap = render(name = "hue", argb = color, motion = motion(level = 0.8f, speech = 0.8f))
+        for (y: Int in 0 until height step 3) {
+            for (x: Int in 0 until width step 3) {
+                val rgb: List<Float> = channels(argb = bitmap.getPixel(x, y))
+                val factor: Float = rgb[0] / base[0]
+                assertTrue(factor > 0.98f, "no point is darker than the base colour")
+                for (index: Int in 1..2) {
+                    assertEquals(expected = base[index] * factor, actual = rgb[index], absoluteTolerance = 0.012f)
+                }
+            }
+        }
+    }
+}

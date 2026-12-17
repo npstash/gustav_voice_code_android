@@ -71,6 +71,7 @@ class AppGraph(context: Context) {
             permissions = permissions,
             clock = DeviceClock(),
             log = log,
+            soundMeter = transport.soundMeter,
         ),
         scope = scope,
         appVersion = BuildConfig.VERSION_NAME,

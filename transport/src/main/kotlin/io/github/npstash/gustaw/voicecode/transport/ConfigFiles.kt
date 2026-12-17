@@ -17,6 +17,9 @@ const val DEFAULTS_ASSET: String = "defaults.json"
 /** The name of the local file, in the folder of the app. */
 const val LOCAL_FILE: String = "config.json"
 
+/** The name of the file with the audio devices that the app saw. */
+const val DEVICES_FILE: String = "devices.json"
+
 /**
  * Reads the default values and the local file. Writes the local file in one step. An error of the local file
  * is a result, not an exception: the app starts without the file.
@@ -46,17 +49,32 @@ class ConfigFiles(
         LocalText.NotReadable(reason = reason(error = error))
     }
 
-    override fun writeLocal(text: String): String? {
-        if (localFile.isDirectory) {
+    private val devicesFile: File = File(localFile.parentFile, DEVICES_FILE)
+
+    override fun readDevices(): String? = try {
+        if (devicesFile.isFile) devicesFile.readText() else null
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+
+    override fun writeDevices(text: String): String? = write(target = devicesFile, text = text)
+
+    override fun writeLocal(text: String): String? = write(target = localFile, text = text)
+
+    /** Writes the file in one step. Gives the reason of a failure: the file from before stays then. */
+    private fun write(target: File, text: String): String? {
+        if (target.isDirectory) {
             return "a folder has the name of the file"
         }
-        val temporary = File(localFile.parentFile, localFile.name + ".tmp")
+        val temporary = File(target.parentFile, target.name + ".tmp")
         return try {
-            localFile.parentFile?.mkdirs()
+            target.parentFile?.mkdirs()
             temporary.writeText(text)
             Files.move(
                 temporary.toPath(),
-                localFile.toPath(),
+                target.toPath(),
                 StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE,
             )

@@ -1,5 +1,6 @@
 package io.github.npstash.gustaw.voicecode.core.view
 
+import io.github.npstash.gustaw.voicecode.core.config.BACKGROUNDS
 import io.github.npstash.gustaw.voicecode.core.config.ConfigKey
 import io.github.npstash.gustaw.voicecode.core.config.Configuration
 import io.github.npstash.gustaw.voicecode.core.config.LoadedConfig
@@ -35,6 +36,8 @@ data class SettingsState(
     val errors: List<SettingError> = emptyList(),
     val unknownKeys: List<String> = emptyList(),
     val pendingConnect: Boolean = false,
+    /** The background of the view Conversation. */
+    val background: String = BACKGROUNDS.first(),
 )
 
 sealed interface SettingsAction {
@@ -73,7 +76,11 @@ class SettingsLogic(
             is SettingsAction.Reset -> configuration.reset(key = action.key)
         }
         when (result) {
-            is SetResult.Written -> show(extra = emptyList(), pendingConnect = true)
+            is SetResult.Written -> show(
+                extra = emptyList(),
+                // The background applies at once.
+                pendingConnect = mutableState.value.pendingConnect || key != ConfigKey.Background,
+            )
             is SetResult.NotValid -> show(
                 extra = listOf(SettingError(key = key, reason = result.reason)),
                 pendingConnect = mutableState.value.pendingConnect,
@@ -125,6 +132,7 @@ class SettingsLogic(
             errors = loaded.problems.map { SettingError(key = it.key, reason = it.reason) } + extra,
             unknownKeys = loaded.unknownKeys,
             pendingConnect = pendingConnect,
+            background = loaded.config.background,
         )
     }
 }

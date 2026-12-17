@@ -231,3 +231,17 @@
 - 20261217-18 Opus-5.5 22e76992ec9d The voice can go off during a call
 - 20261217-19 Opus-5.5 22e76992ec9d The icons that the Material core set does not have are vector paths in the module ui; no new dependency
 - 20261217-20 Opus-5.5 22e76992ec9d The DESIGN describes the rules of the voice link and of a call, and has no transition table any more
+- 20261217-21 Nestor 0558ceddf3c6 The input and the output device are two lists; a headset, a car and a wired headset always bring their own microphone, which is not in the input list; the microphone of the phone goes with the hearing aids and the speaker
+- 20261217-22 Nestor 0558ceddf3c6 Hearing aids are an output device after the Bluetooth devices in the automatic order
+- 20261217-23 Nestor 0558ceddf3c6 The settings list each output device that the app saw, with a check mark; a device that is not connected can be swiped away
+- 20261217-24 Nestor 0558ceddf3c6 While hearing aids are connected, the app shows connected headsets and cars itself and opens their voice link in the way of a voice assistant; else as before
+- 20261217-25 Nestor 0558ceddf3c6 The view Conversation has a new layout: status lines, the buttons Connection, Mic and Voice in one row, the input and the output list side by side, entries at 60 % opacity
+- 20261217-26 Nestor 0558ceddf3c6 The background has the colour of the state as in REQ-029, in one dark theme with deep tones, only in the view Conversation
+- 20261217-27 Nestor 0558ceddf3c6 The background Flames shows 16 bands as flames and a circle for the speech; Plain has only the colour; Flames is the default
+- 20261217-28 Nestor 0558ceddf3c6 The microphone moves the picture only while speech is a command; the circle breathes slowly without sound while the voice is active
+- 20261217-29 Nestor 0558ceddf3c6 A small WebRTC speech detector on the phone gives the strength of speech, only for the picture
+- 20261217-30 Nestor 0558ceddf3c6 The animation is its own module and is drawn with an AGSL shader
+- 20261217-31 Opus-5.5 0558ceddf3c6 The device memory is its own file devices.json beside config.json
+- 20261217-32 Opus-5.5 0558ceddf3c6 The app finds hearing aids among the devices that Android offers for calls and selects them itself, beside the device switch of the SDK
+- 20261217-33 Opus-5.5 0558ceddf3c6 The bands are 16 logarithmic bands from 80 Hz to 7600 Hz of the audio at 16 kHz; a level older than 200 ms is silence
+- 20261217-34 Opus-5.5 0558ceddf3c6 Version 0.3.0

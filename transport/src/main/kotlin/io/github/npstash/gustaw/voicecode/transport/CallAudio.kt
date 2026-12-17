@@ -1,10 +1,17 @@
 package io.github.npstash.gustaw.voicecode.transport
 
+import android.Manifest
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -19,6 +26,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDevice
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDeviceList
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
+import io.github.npstash.gustaw.voicecode.core.ports.AudioInput
 import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import io.livekit.android.audio.AudioHandler
 import io.livekit.android.audio.AudioSwitchHandler
@@ -58,6 +66,18 @@ internal class CallAudio(
                 reports.recordings(voice = voiceRecordings(configs = configs))
             }
         }
+        /** The device switch does not know hearing aids: the app looks for them itself. */
+        val onDevices: AudioDeviceCallback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = reportDevices(audio = audio)
+
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = reportDevices(audio = audio)
+        }
+        /** A headset or a car connects or disconnects: Android can hide it while hearing aids are connected. */
+        val onHeadsets: BroadcastReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (!isInitialStickyBroadcast) reportDevices(audio = audio)
+            }
+        }
         val onVoiceLink: BroadcastReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val state: Int = intent?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, VOICE_LINK_UNKNOWN) ?: return
@@ -76,6 +96,20 @@ internal class CallAudio(
     private val mainExecutor: Executor = Executor { task -> main.post(task) }
     private var active: Active? = null
     private var silence: AudioTrack? = null
+    private var disabled: Set<String> = emptySet()
+
+    /** The hearing aid that the app selected itself, or null while the device switch has the selection. */
+    private var hearingAid: String? = null
+
+    /** The headset profile of Bluetooth, or null while Android did not give it. */
+    private var headsets: BluetoothHeadset? = null
+
+    /** The headset or car whose voice link the app opened in the way of a voice assistant, or null. */
+    private var assistantLink: BluetoothDevice? = null
+    private val mutableOffered: MutableStateFlow<List<AudioDevice>> = MutableStateFlow(emptyList())
+    private val mutableInput: MutableStateFlow<AudioInput> = MutableStateFlow(AudioInput.Automatic)
+
+    override val offered: StateFlow<List<AudioDevice>> = mutableOffered
 
     /** The recorders of the SDK that run, as their state callbacks report it. A room is a key of the room link. */
     private val reports: RecordingReports = RecordingReports(send = { event -> route.send(event = event) })
@@ -92,7 +126,7 @@ internal class CallAudio(
         select = { deviceId -> selectInSwitch(deviceId = deviceId) },
         keepMode = { on -> if (on) playSilence() else stopSilence() },
         show = { view ->
-            mutableList.value = view.list
+            mutableList.value = view.list.copy(input = mutableInput.value)
             mutableGate.value = view.gateOpen
             mutableOn.value = view.list.active
         },
@@ -115,6 +149,26 @@ internal class CallAudio(
     /** True while the audio is on. */
     val on: StateFlow<Boolean> = mutableOn
 
+    init {
+        try {
+            context.getSystemService(BluetoothManager::class.java)?.adapter?.getProfileProxy(
+                context,
+                object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                        main.post { headsets = proxy as? BluetoothHeadset }
+                    }
+
+                    override fun onServiceDisconnected(profile: Int) {
+                        main.post { headsets = null }
+                    }
+                },
+                BluetoothProfile.HEADSET,
+            )
+        } catch (error: SecurityException) {
+            log.warning(message = "No permission for the Bluetooth devices: $error")
+        }
+    }
+
     /** Switches the audio on for a room, if it is off: the audio mode for calls and the device selection. */
     fun start() {
         route.send(event = AudioEvent.Start)
@@ -132,6 +186,7 @@ internal class CallAudio(
 
     /** Switches the audio off: the audio mode, the device selection and the voice link end. */
     fun release() {
+        selectInput(input = AudioInput.Automatic)
         route.send(event = AudioEvent.Stop)
     }
 
@@ -144,12 +199,14 @@ internal class CallAudio(
             SwitchDevice.Earpiece::class.java,
         )
         val started = Active(audio = audio, handler = created)
-        created.registerAudioDeviceChangeListener { devices, selected ->
-            val list: List<AudioDevice> =
-                devices.map { AudioDevice(id = id(device = it), name = it.name, kind = kind(device = it)) }
-            val selectedId: String? = selected?.let { id(device = it) }
-            main.post { route.send(event = AudioEvent.Devices(audio = audio, devices = list, selectedId = selectedId)) }
-        }
+        hearingAid = null
+        created.registerAudioDeviceChangeListener { _, _ -> main.post { reportDevices(audio = audio) } }
+        context.registerReceiver(
+            started.onHeadsets,
+            IntentFilter(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
+        audioManager.registerAudioDeviceCallback(started.onDevices, main)
         audioManager.addOnCommunicationDeviceChangedListener(mainExecutor, started.onRoute)
         created.registerOnAudioFocusChangeListener(started.onFocus)
         context.registerReceiver(
@@ -251,6 +308,14 @@ internal class CallAudio(
         active = null
         ended.handler?.let { handler ->
             handler.stop()
+            audioManager.unregisterAudioDeviceCallback(ended.onDevices)
+            context.unregisterReceiver(ended.onHeadsets)
+            closeAssistantLink()
+            if (hearingAid != null) {
+                hearingAid = null
+                audioManager.clearCommunicationDevice()
+            }
+            mutableOffered.value = emptyList()
             audioManager.removeOnCommunicationDeviceChangedListener(ended.onRoute)
             handler.unregisterOnAudioFocusChangeListener(ended.onFocus)
             context.unregisterReceiver(ended.onVoiceLink)
@@ -261,10 +326,151 @@ internal class CallAudio(
         stopSilence()
     }
 
+    /** Gives the devices of the device switch and the hearing aids, without the ones that the user switched off. */
+    private fun reportDevices(audio: Int) {
+        val current: Active = active?.takeIf { it.audio == audio } ?: return
+        val handler: AudioSwitchHandler = current.handler ?: return
+        val aids: List<AudioDevice> = hearingAids().map { aidDevice(info = it) }
+        val all: List<AudioDevice> = (
+            handler.availableAudioDevices.map { AudioDevice(id = id(device = it), name = it.name, kind = kind(device = it)) } +
+                hiddenHeadsets(aids = aids).map { it.first } + aids
+            ).distinctBy { it.id }
+        assistantLink?.let { useAssistantLink(device = it) }
+        if (hearingAid != null && aids.none { it.id == hearingAid }) {
+            hearingAid = null
+        }
+        // The device switch selects its own device at each change of its list: the hearing aid comes back.
+        hearingAid?.let { selectHearingAid(deviceId = it) }
+        val selectedId: String? = hearingAid ?: handler.selectedAudioDevice?.let { id(device = it) }
+        mutableOffered.value = all
+        route.send(event = AudioEvent.Devices(audio = audio, devices = all.filter { it.id !in disabled }, selectedId = selectedId))
+    }
+
+    /**
+     * The headsets and cars of the headset profile while hearing aids are connected. Android then offers only the
+     * hearing aids for calls, and it does not open the voice link of a headset for a call.
+     */
+    private fun hiddenHeadsets(aids: List<AudioDevice>): List<Pair<AudioDevice, BluetoothDevice>> {
+        if (aids.isEmpty() || !bluetoothAllowed()) {
+            return emptyList()
+        }
+        val profile: BluetoothHeadset = headsets ?: return emptyList()
+        return try {
+            profile.connectedDevices.mapNotNull { device ->
+                val name: String = device.name ?: return@mapNotNull null
+                AudioDevice(id = "${AudioDeviceKind.Bluetooth.name}:$name", name = name, kind = AudioDeviceKind.Bluetooth) to device
+            }
+        } catch (error: SecurityException) {
+            log.warning(message = "No permission for the Bluetooth devices: $error")
+            emptyList()
+        }
+    }
+
+    /** The user gave the permission for the Bluetooth devices. Without it, the app sees no hidden headset. */
+    private fun bluetoothAllowed(): Boolean =
+        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    /** Opens the voice link in the way of a voice assistant. Android then offers the device for calls. */
+    private fun openAssistantLink(device: BluetoothDevice) {
+        if (assistantLink == device || !bluetoothAllowed()) {
+            return
+        }
+        closeAssistantLink()
+        hearingAid = null
+        val opened: Boolean = try {
+            headsets?.startVoiceRecognition(device) == true
+        } catch (error: SecurityException) {
+            false
+        }
+        if (opened) {
+            assistantLink = device
+            useAssistantLink(device = device)
+        } else {
+            log.warning(message = "Android did not open the voice link of ${nameOf(device = device)} for the app")
+        }
+    }
+
+    private fun nameOf(device: BluetoothDevice): String? = try {
+        device.name
+    } catch (_: SecurityException) {
+        null
+    }
+
+    /** Selects the device for calls as soon as Android offers it. */
+    private fun useAssistantLink(device: BluetoothDevice) {
+        if (!bluetoothAllowed()) {
+            return
+        }
+        val info: AudioDeviceInfo = audioManager.availableCommunicationDevices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && it.productName.toString() == nameOf(device = device)
+        } ?: return
+        if (audioManager.communicationDevice?.id != info.id) {
+            audioManager.setCommunicationDevice(info)
+        }
+    }
+
+    private fun closeAssistantLink() {
+        val device: BluetoothDevice = assistantLink ?: return
+        assistantLink = null
+        if (!bluetoothAllowed()) {
+            return
+        }
+        try {
+            headsets?.stopVoiceRecognition(device)
+        } catch (_: SecurityException) {
+            // Without the permission, the link was not opened.
+        }
+    }
+
+    private fun hearingAids(): List<AudioDeviceInfo> =
+        audioManager.availableCommunicationDevices.filter { it.type == AudioDeviceInfo.TYPE_HEARING_AID }
+
+    private fun aidDevice(info: AudioDeviceInfo): AudioDevice {
+        val name: String = info.productName.toString()
+        return AudioDevice(id = "${AudioDeviceKind.HearingAid.name}:$name", name = name, kind = AudioDeviceKind.HearingAid)
+    }
+
+    private fun selectHearingAid(deviceId: String) {
+        val info: AudioDeviceInfo = hearingAids().firstOrNull { aidDevice(info = it).id == deviceId } ?: return
+        hearingAid = deviceId
+        if (audioManager.communicationDevice?.type != AudioDeviceInfo.TYPE_HEARING_AID && !audioManager.setCommunicationDevice(info)) {
+            log.warning(message = "Android did not select the hearing aid")
+        }
+    }
+
     private fun selectInSwitch(deviceId: String) {
-        val handler: AudioSwitchHandler = active?.handler ?: return
-        val device: SwitchDevice = handler.availableAudioDevices.firstOrNull { id(device = it) == deviceId } ?: return
-        handler.selectDevice(device)
+        val current: Active = active ?: return
+        val handler: AudioSwitchHandler = current.handler ?: return
+        val aids: List<AudioDevice> = hearingAids().map { aidDevice(info = it) }
+        val headset: BluetoothDevice? = hiddenHeadsets(aids = aids).firstOrNull { it.first.id == deviceId }?.second
+        if (headset != null) {
+            openAssistantLink(device = headset)
+        } else if (aids.any { it.id == deviceId }) {
+            closeAssistantLink()
+            selectHearingAid(deviceId = deviceId)
+        } else {
+            closeAssistantLink()
+            val device: SwitchDevice = handler.availableAudioDevices.firstOrNull { id(device = it) == deviceId } ?: return
+            val before: String? = hearingAid
+            hearingAid = null
+            handler.selectDevice(device)
+            if (before != null) {
+                // The device switch can have this device selected already: then it does nothing.
+                audioManager.availableCommunicationDevices.firstOrNull { kind(info = it) == kind(device = device) }
+                    ?.let { audioManager.setCommunicationDevice(it) }
+            }
+        }
+        main.post { reportDevices(audio = current.audio) }
+    }
+
+    override fun setDisabled(deviceIds: Set<String>) {
+        disabled = deviceIds
+        active?.let { reportDevices(audio = it.audio) }
+    }
+
+    override fun selectInput(input: AudioInput) {
+        mutableInput.value = input
+        mutableList.value = mutableList.value.copy(input = input)
     }
 
     override fun select(deviceId: String) {
@@ -290,8 +496,8 @@ internal class CallAudio(
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
         AudioDeviceInfo.TYPE_BLE_HEADSET,
         AudioDeviceInfo.TYPE_BLE_SPEAKER,
-        AudioDeviceInfo.TYPE_HEARING_AID,
         -> AudioDeviceKind.Bluetooth
+        AudioDeviceInfo.TYPE_HEARING_AID -> AudioDeviceKind.HearingAid
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
         AudioDeviceInfo.TYPE_USB_HEADSET,

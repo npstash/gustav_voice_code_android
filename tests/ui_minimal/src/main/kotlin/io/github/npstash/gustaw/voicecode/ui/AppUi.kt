@@ -6,6 +6,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustaw.voicecode.core.view.AppView
 import io.github.npstash.gustaw.voicecode.core.view.CommandsAction
 import io.github.npstash.gustaw.voicecode.core.view.CommandsState
@@ -30,6 +31,7 @@ fun AppUi(
     commands: CommandsState,
     devices: DevicesState,
     settings: SettingsState,
+    sound: () -> SoundLevel,
     onNavigation: (NavigationAction) -> Unit,
     onConversation: (ConversationAction) -> Unit,
     onCommands: (CommandsAction) -> Unit,
@@ -38,6 +40,7 @@ fun AppUi(
 ) {
     VoiceCodeTheme {
         Column(modifier = Modifier.safeDrawingPadding()) {
+            Text(text = "Sound ${sound().speech}")
             Text(text = "${navigation.view}: ${conversation.connection} ${conversation.connectionMessage.orEmpty()}")
             Button(onClick = { onConversation(ConversationAction.Connect) }) { Text(text = "Connect") }
             Button(onClick = { onConversation(ConversationAction.Disconnect) }) { Text(text = "Disconnect") }

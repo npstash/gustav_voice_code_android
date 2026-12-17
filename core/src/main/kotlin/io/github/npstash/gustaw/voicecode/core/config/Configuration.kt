@@ -23,7 +23,11 @@ enum class ConfigKey(val wireName: String, val secret: Boolean = false) {
     LoginTimeoutS(wireName = "login_timeout_s"),
     RejoinIntervalS(wireName = "rejoin_interval_s"),
     ChatEntriesMax(wireName = "chat_entries_max"),
+    Background(wireName = "background"),
 }
+
+/** The backgrounds of the view Conversation. */
+val BACKGROUNDS: List<String> = listOf("flames", "plain")
 
 enum class ValueSource {
     Default,
@@ -39,6 +43,7 @@ data class AppConfig(
     val loginTimeout: Duration,
     val rejoinInterval: Duration,
     val chatEntriesMax: Int,
+    val background: String,
 ) {
     /** The keys that a connect needs and that have no value. */
     val missingForConnect: List<ConfigKey>
@@ -50,7 +55,7 @@ data class AppConfig(
 
     override fun toString(): String =
         "AppConfig(serviceUrl=$serviceUrl, user=$user, speechSide=$speechSide, loginTimeout=$loginTimeout, " +
-            "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax)"
+            "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax, background=$background)"
 }
 
 /** The effective value of one key as text, and the file that gives it. */
@@ -204,6 +209,7 @@ class Configuration(private val store: ConfigStore) {
         loginTimeout = number(values = values, key = ConfigKey.LoginTimeoutS).seconds,
         rejoinInterval = number(values = values, key = ConfigKey.RejoinIntervalS).seconds,
         chatEntriesMax = number(values = values, key = ConfigKey.ChatEntriesMax).toInt(),
+        background = values.getValue(ConfigKey.Background).content,
     )
 
     private fun number(values: Map<ConfigKey, JsonPrimitive>, key: ConfigKey): Double =
@@ -219,7 +225,7 @@ class Configuration(private val store: ConfigStore) {
     }
 
     private fun fromText(key: ConfigKey, text: String): JsonElement = when (key) {
-        ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.SpeechSide -> JsonPrimitive(text.trim())
+        ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.SpeechSide, ConfigKey.Background -> JsonPrimitive(text.trim())
         ConfigKey.Password -> JsonPrimitive(text)
         ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS, ConfigKey.ChatEntriesMax ->
             text.trim().toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(text)
@@ -235,6 +241,9 @@ class Configuration(private val store: ConfigStore) {
         ConfigKey.Password -> checkText(element = element) { null }
         ConfigKey.SpeechSide -> checkText(element = element) { text ->
             if (text in speechSides) null else "Must be service or app"
+        }
+        ConfigKey.Background -> checkText(element = element) { text ->
+            if (text in BACKGROUNDS) null else "Must be ${BACKGROUNDS.joinToString(separator = " or ")}"
         }
         ConfigKey.LoginTimeoutS -> checkNumber(element = element, min = 1.0, max = 60.0, integer = false)
         ConfigKey.RejoinIntervalS -> checkNumber(element = element, min = 1.0, max = 300.0, integer = false)

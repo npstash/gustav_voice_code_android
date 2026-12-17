@@ -1,0 +1,120 @@
+package io.github.npstash.gustaw.voicecode.background
+
+import android.graphics.Color
+import android.graphics.RuntimeShader
+
+/** The largest part of the height that a flame reaches. */
+internal const val FLAME_MAX_HEIGHT: Float = 0.20f
+
+/** The radius of the circle at rest, as a part of the shorter side. */
+internal const val CIRCLE_RADIUS: Float = 0.22f
+
+/** How much the full speech adds to the radius of the circle. */
+internal const val CIRCLE_SPEECH_GROWTH: Float = 0.50f
+
+/** The energy in the middle of the circle without speech. */
+internal const val CIRCLE_IDLE_ENERGY: Float = 0.10f
+
+/** The energy that the full speech adds in the middle of the circle. */
+internal const val CIRCLE_SPEECH_ENERGY: Float = 0.45f
+
+/**
+ * The program that draws the flames and the circle. It makes one energy from 0 to 1 for each point
+ * and brightens the base colour with it. It uses two layers of noise and no blur pass.
+ */
+internal val FLAME_SHADER_SOURCE: String = """
+    uniform float2 size;
+    uniform float3 motion;
+    uniform float bands[$BAND_COUNT];
+    uniform float3 base;
+
+    float hash(float2 p) {
+        return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+    }
+
+    float noise(float2 p) {
+        float2 i = floor(p);
+        float2 f = fract(p);
+        float2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+            mix(hash(i), hash(i + float2(1.0, 0.0)), u.x),
+            mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), u.x),
+            u.y);
+    }
+
+    half4 main(float2 xy) {
+        float time = motion.x;
+        float speech = motion.y;
+        float pulse = motion.z;
+        float2 uv = xy / size;
+        float y = 1.0 - uv.y;
+        float energy = 0.0;
+
+        // The flames. Only the points near the bottom line pay for them.
+        if (y < $FLAME_MAX_HEIGHT) {
+            float2 q = float2(uv.x * 26.0, y * size.y / size.x * 13.0);
+            float n1 = noise(q - float2(0.0, time * 2.2));
+            float n2 = noise(q * 2.3 + float2(time * 0.4, -time * 3.7));
+            float flicker = 0.65 * n1 + 0.35 * n2;
+            float p = (uv.x + (n1 - 0.5) * 0.03 * y / $FLAME_MAX_HEIGHT) * $BAND_COUNT.0 - 0.5;
+            float pc = clamp(p, 0.0, ${BAND_COUNT - 1}.0);
+            float e = 0.0;
+            for (int i = 0; i < $BAND_COUNT; i++) {
+                float t = clamp(1.0 - abs(pc - float(i)), 0.0, 1.0);
+                e += bands[i] * t * t * (3.0 - 2.0 * t);
+            }
+            e = clamp(e, 0.0, 1.0);
+            float jet = 0.75 + 0.25 * cos(6.2832 * p);
+            float h = $FLAME_MAX_HEIGHT * e * jet * (0.55 + 0.45 * flicker);
+            float v = clamp(1.0 - y / max(h, 0.0001), 0.0, 1.0);
+            energy = v * sqrt(v) * (0.35 + 0.65 * e) * smoothstep(0.0, 0.04, e);
+        }
+
+        // The circle. Its edge is a smooth fall of the energy.
+        float2 c = (xy - 0.5 * size) / min(size.x, size.y);
+        float r = $CIRCLE_RADIUS * (1.0 + $CIRCLE_SPEECH_GROWTH * speech) * (1.0 + (0.05 + 0.07 * speech) * pulse);
+        float glow = ($CIRCLE_IDLE_ENERGY + $CIRCLE_SPEECH_ENERGY * speech) * (1.0 + 0.25 * pulse);
+        energy = clamp(energy + glow * exp(-dot(c, c) / (r * r)), 0.0, 1.0);
+
+        float3 rgb = base;
+        float top = max(rgb.r, max(rgb.g, rgb.b));
+        float3 tone = top > 0.001 ? rgb / top : float3(1.0);
+        float3 color = rgb + energy * ($GLOW_GAIN * rgb + $GLOW_LIFT * tone);
+        // A small noise hides the steps of a slow gradient on a dark colour.
+        color += (hash(xy) - 0.5) / 255.0;
+        return half4(half3(clamp(color, 0.0, 1.0)), 1.0);
+    }
+""".trimIndent()
+
+/** Compiles the program. Gives null if the device does not accept it. */
+internal fun compileFlameShader(source: String): RuntimeShader? =
+    try {
+        RuntimeShader(source)
+    } catch (_: RuntimeException) {
+        null
+    }
+
+/**
+ * Gives the values of one picture to the program. It keeps its arrays, thus a picture makes no new object.
+ * Each value goes to the program as an array, because the JVM runtime of the tests accepts only this form.
+ */
+internal class FlameUniforms {
+    private val size: FloatArray = FloatArray(size = 2)
+    private val motionValues: FloatArray = FloatArray(size = 3)
+    private val base: FloatArray = FloatArray(size = 3)
+
+    fun apply(shader: RuntimeShader, width: Float, height: Float, argb: Int, motion: FlameMotion) {
+        size[0] = width
+        size[1] = height
+        motionValues[0] = motion.time
+        motionValues[1] = motion.speech
+        motionValues[2] = motion.pulse
+        base[0] = Color.red(argb) / 255f
+        base[1] = Color.green(argb) / 255f
+        base[2] = Color.blue(argb) / 255f
+        shader.setFloatUniform("size", size)
+        shader.setFloatUniform("motion", motionValues)
+        shader.setFloatUniform("base", base)
+        shader.setFloatUniform("bands", motion.bands)
+    }
+}

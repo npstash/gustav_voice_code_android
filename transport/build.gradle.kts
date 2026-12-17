@@ -31,6 +31,7 @@ kotlin {
 dependencies {
     api(project(":core"))
     implementation(libs.livekit)
+    implementation(libs.vad.webrtc)
     implementation(libs.coroutines.android)
     testImplementation(libs.serialization.json)
     testImplementation(libs.junit)

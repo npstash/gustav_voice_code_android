@@ -11,6 +11,8 @@ import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustaw.voicecode.core.ports.Permissions
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
+import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
+import io.github.npstash.gustaw.voicecode.core.ports.SoundMeter
 import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
 import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
 import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
@@ -18,9 +20,11 @@ import io.github.npstash.gustaw.voicecode.core.session.Session
 import io.github.npstash.gustaw.voicecode.core.speech.SpeechPlayer
 import io.github.npstash.gustaw.voicecode.core.view.CommandsLogic
 import io.github.npstash.gustaw.voicecode.core.view.ConversationLogic
+import io.github.npstash.gustaw.voicecode.core.view.DeviceMemory
 import io.github.npstash.gustaw.voicecode.core.view.DevicesLogic
 import io.github.npstash.gustaw.voicecode.core.view.NavigationLogic
 import io.github.npstash.gustaw.voicecode.core.view.SettingsLogic
+import io.github.npstash.gustaw.voicecode.core.view.SoundSource
 import kotlinx.coroutines.CoroutineScope
 
 /** The implementations of the ports that the logic of the app needs from outside. */
@@ -36,6 +40,7 @@ class CorePorts(
     val permissions: Permissions,
     val clock: Clock,
     val log: AppLog,
+    val soundMeter: SoundMeter,
 )
 
 /**
@@ -68,7 +73,12 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     )
     val navigation: NavigationLogic = NavigationLogic()
     val settings: SettingsLogic = SettingsLogic(configuration = configuration, speechEngine = session.speechEngine, scope = scope)
-    val devices: DevicesLogic = DevicesLogic(devices = ports.audioDevices, session = session, scope = scope)
+    val devices: DevicesLogic = DevicesLogic(
+        devices = ports.audioDevices,
+        memory = DeviceMemory(store = ports.configStore, log = ports.log),
+        session = session,
+        scope = scope,
+    )
     val commands: CommandsLogic = CommandsLogic(session = session, scope = scope)
     val conversation: ConversationLogic = ConversationLogic(
         session = session,
@@ -77,6 +87,15 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         settings = settings,
         scope = scope,
     )
+
+    private val meter: SoundMeter = ports.soundMeter
+
+    /** The sound that moves the background now. */
+    fun sound(): SoundLevel = when (conversation.state.value.soundSource) {
+        SoundSource.None -> SoundLevel.Silence
+        SoundSource.Microphone -> meter.microphone()
+        SoundSource.Service -> meter.service()
+    }
 
     init {
         // The views of the phone are one receiver of the content channel: the receiver of the screen.

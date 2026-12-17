@@ -11,6 +11,18 @@ enum class AudioDeviceKind {
     Earpiece,
     Wired,
     Bluetooth,
+
+    /** A hearing aid that gets only sound: the microphone is the one of the phone. */
+    HearingAid,
+}
+
+/** The choice of the user for the microphone. */
+enum class AudioInput {
+    /** The microphone of the output device, or the one of the phone if the device has none. */
+    Automatic,
+
+    /** The microphone of the phone, with each output device that has no microphone of its own. */
+    Phone,
 }
 
 data class AudioDevice(
@@ -31,10 +43,19 @@ data class AudioDeviceList(
     val selectedId: String?,
     val waitingId: String? = null,
     val chosenId: String? = null,
+    val input: AudioInput = AudioInput.Automatic,
 )
 
 interface AudioDevices {
     val list: StateFlow<AudioDeviceList>
+
+    /** Each output device that the phone offers now, also one that the app does not use. */
+    val offered: StateFlow<List<AudioDevice>>
+
+    /** The devices that the app must not use. They are not in `list`. */
+    fun setDisabled(deviceIds: Set<String>)
+
+    fun selectInput(input: AudioInput)
 
     /** Selects the device. For a Bluetooth device without a voice link, a try to open the link starts at once. */
     fun select(deviceId: String)
@@ -92,6 +113,21 @@ interface VoiceGate {
     val open: StateFlow<Boolean>
 }
 
+/** The sound at one time. Each value is from 0 to 1. `bands` has 16 frequency bands, the lowest one first. */
+class SoundLevel(val bands: List<Float>, val speech: Float) {
+    companion object {
+        const val BANDS: Int = 16
+        val Silence: SoundLevel = SoundLevel(bands = List(size = BANDS) { 0f }, speech = 0f)
+    }
+}
+
+/** The level of the sound in each direction, for the picture only. Without sound it gives the silence. */
+interface SoundMeter {
+    fun microphone(): SoundLevel
+
+    fun service(): SoundLevel
+}
+
 /** The network of the phone. */
 interface NetworkWatch {
     /** One item each time the network of the phone returns or changes. */
@@ -117,6 +153,12 @@ interface ConfigStore {
 
     /** Writes the local file in one step. Gives the reason if it did not write: the file from before stays then. */
     fun writeLocal(text: String): String?
+
+    /** The stored list of the audio devices, or null without one. */
+    fun readDevices(): String?
+
+    /** Writes the list of the audio devices. Gives the reason if it did not write. */
+    fun writeDevices(text: String): String?
 }
 
 interface ForegroundControl {

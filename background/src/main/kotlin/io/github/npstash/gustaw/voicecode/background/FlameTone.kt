@@ -1,10 +1,10 @@
 package io.github.npstash.gustaw.voicecode.background
 
 /** How much the full energy multiplies the base colour. */
-internal const val GLOW_GAIN: Float = 0.40f
+internal const val GLOW_GAIN: Float = 0.80f
 
 /** How much of the pure tone of the base colour the full energy adds. It makes the glow visible on a very dark colour. */
-internal const val GLOW_LIFT: Float = 0.08f
+internal const val GLOW_LIFT: Float = 0.28f
 
 /**
  * Gives one colour channel of a point with `energy` from 0 to 1. `maxChannel` is the largest channel of the base colour.

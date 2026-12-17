@@ -184,9 +184,9 @@ The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<fu
 | `FlameShaderTest.theProgramCompiles` | Compiles the shader program. Expected: a shader. | background |
 | `FlameShaderTest.aProgramWithAnErrorGivesNoShader` | Compiles a broken program. Expected: no shader and no crash. | background |
 | `FlameShaderTest.theFlamesStayAroundTheirLineAndGrowWithTheEnergy` | Draws silent, half and full bands. Expected: no pixel above the lowest 40 % differs; the line at 20 % is brighter and the flames are longer up and down with more energy. | background (REQ-029) |
-| `FlameShaderTest.theFlamesAreTheSameAboveAndBelowTheirLine` | Draws loud bands and compares each row above the line with its mirror row below. Expected: the same colours down to the bottom; the picture has flames. | background (REQ-029) |
+| `FlameShaderTest.theFlamesAreTheSameAboveAndBelowTheirLine` | Draws silent and loud bands and compares the change of each row above the line with its mirror row below. Expected: the same change down to the bottom; the picture has flames. | background (REQ-029) |
 | `FlameShaderTest.eachBandHasItsOwnFlame` | Draws only band 2 and band 15. Expected: each lights its own column, the lowest at the left. | background (REQ-029) |
-| `FlameShaderTest.theCircleIsFaintWithoutSpeechAndLargerAndBrighterWithSpeech` | Draws the circle with no, half and full speech. Expected: faint, then larger and brighter, with no hard edge. | background (REQ-029) |
+| `FlameShaderTest.theCircleIsClearWithoutSpeechAndLargerAndBrighterWithSpeech` | Draws the circle with no, half and full speech. Expected: clear at rest, with a glow near the side; then larger and brighter, at least 4 times the luminance of the colour in the middle; no hard edge. | background (REQ-029) |
 | `FlameShaderTest.thePictureHasOnlyTheHueOfTheBaseColour` | Draws a loud picture. Expected: only the hue of the base colour. | background (REQ-029) |
 | `FlameShaderTest.whiteTextIsReadableOnEachPointOfTheLoudestPicture` | Draws the loudest picture for each base colour. Expected: white has a contrast of at least 3:1 on each pixel. | background (REQ-029) |
 

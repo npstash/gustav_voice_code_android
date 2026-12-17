@@ -114,17 +114,21 @@ class FlameShaderTest {
 
     @Test
     fun theFlamesAreTheSameAboveAndBelowTheirLine() {
+        val quiet: Bitmap = render(name = "bands_mirror_0", argb = baseColors[3], motion = motion(level = 0f, speech = 0f))
         val bitmap: Bitmap = render(name = "bands_mirror", argb = baseColors[3], motion = motion(level = 0.8f, speech = 0f))
+        // The circle is not the same above and below the line. Thus the check uses the change that the flames make.
+        fun change(x: Int, y: Int): List<Float> =
+            channels(argb = bitmap.getPixel(x, y)).zip(channels(argb = quiet.getPixel(x, y))) { loud: Float, silent: Float -> loud - silent }
         assertEquals(expected = height * FLAME_AXIS, actual = (height - axisRow).toFloat(), message = "the line is between two rows")
         var lit: Int = 0
         for (offset: Int in 0 until height - axisRow) {
             for (x: Int in 0 until width) {
-                val above: List<Float> = channels(argb = bitmap.getPixel(x, axisRow - 1 - offset))
-                val below: List<Float> = channels(argb = bitmap.getPixel(x, axisRow + offset))
+                val above: List<Float> = change(x = x, y = axisRow - 1 - offset)
+                val below: List<Float> = change(x = x, y = axisRow + offset)
                 for (index: Int in 0..2) {
                     assertEquals(expected = above[index], actual = below[index], absoluteTolerance = 0.012f, message = "mirror at $x, $offset")
                 }
-                if (luminance(rgb = below) > luminance(rgb = channels(argb = baseColors[3])) * 1.2) lit++
+                if (below.max() > 0.05f) lit++
             }
         }
         assertTrue(lit > width * 10, "the picture has flames: $lit")
@@ -149,19 +153,23 @@ class FlameShaderTest {
     }
 
     @Test
-    fun theCircleIsFaintWithoutSpeechAndLargerAndBrighterWithSpeech() {
+    fun theCircleIsClearWithoutSpeechAndLargerAndBrighterWithSpeech() {
         val color: Int = baseColors[1]
         val base: Double = luminance(rgb = channels(argb = color))
         val idle: Bitmap = render(name = "speech_0", argb = color, motion = motion(level = 0f, speech = 0f))
         val half: Bitmap = render(name = "speech_half", argb = color, motion = motion(level = 0f, speech = 0.5f))
         val full: Bitmap = render(name = "speech_full", argb = color, motion = motion(level = 0f, speech = 1f))
         val centre: List<Double> = listOf(idle, half, full).map { luminanceAt(bitmap = it, x = width / 2, y = height / 2) }
-        assertTrue(centre[0] > base && centre[0] < base * 1.25, "faint without speech: ${centre[0]} on $base")
+        assertTrue(centre[0] > base * 1.25 && centre[0] < base * 2.0, "clear and not bright without speech: ${centre[0]} on $base")
         assertTrue(centre[1] > centre[0] * 1.15 && centre[2] > centre[1] * 1.1, "brighter with speech: $centre")
-        // A point outside of the circle at rest is inside of the larger circle.
-        val x: Int = width / 2 + (width * 0.36f).toInt()
-        val side: List<Double> = listOf(idle, full).map { luminanceAt(bitmap = it, x = x, y = height / 2) }
-        assertTrue(side[0] < base * 1.03 && side[1] > base * 1.15, "larger with speech: $side on $base")
+        assertTrue(centre[2] > base * 4.0, "bright with full speech: ${centre[2]} on $base")
+        // The circle at rest reaches a point near the side.
+        val rest: Double = luminanceAt(bitmap = idle, x = width / 2 + (width * 0.36f).toInt(), y = height / 2)
+        assertTrue(rest > base * 1.05, "large without speech: $rest on $base")
+        // A point above the circle at rest is inside of the larger circle.
+        val y: Int = height / 2 - (width * 0.60f).toInt()
+        val above: List<Double> = listOf(idle, full).map { luminanceAt(bitmap = it, x = width / 2, y = y) }
+        assertTrue(above[0] < base * 1.03 && above[1] > base * 1.15, "larger with speech: $above on $base")
         // The edge is soft: the brightness falls in small steps from the middle to the side.
         for (step: Int in width / 2 until width - 1) {
             val drop: Double = luminanceAt(bitmap = full, x = step, y = height / 2) - luminanceAt(bitmap = full, x = step + 1, y = height / 2)

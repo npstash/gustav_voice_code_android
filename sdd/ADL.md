@@ -250,3 +250,5 @@
 - 20261217-37 Opus-5.5 ca21fb9c9604 The status area has the fixed height of three lines; Try now is a text in the line of the error
 - 20261217-38 Nestor ca21fb9c9604 The six colours of the background are much deeper, at about 45 % of their earlier brightness
 - 20261217-39 Nestor ca21fb9c9604 The flames are symmetrical about a horizontal line at 20 % of the height above the bottom and do not go below the bottom
+- 20261217-40 Nestor ca21fb9c9604 The circle of the loudness is larger and brighter
+- 20261217-41 Fable-5.2 41349cc11bd5 The circle at rest has a radius of 28 % of the shorter side and grows by 50 % with full speech; its glow is about 3 times as strong as before

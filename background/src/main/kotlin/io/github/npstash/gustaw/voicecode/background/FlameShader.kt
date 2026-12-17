@@ -10,16 +10,16 @@ internal const val FLAME_AXIS: Float = 0.20f
 internal const val FLAME_MAX_HEIGHT: Float = FLAME_AXIS
 
 /** The radius of the circle at rest, as a part of the shorter side. */
-internal const val CIRCLE_RADIUS: Float = 0.22f
+internal const val CIRCLE_RADIUS: Float = 0.28f
 
 /** How much the full speech adds to the radius of the circle. */
 internal const val CIRCLE_SPEECH_GROWTH: Float = 0.50f
 
 /** The energy in the middle of the circle without speech. */
-internal const val CIRCLE_IDLE_ENERGY: Float = 0.10f
+internal const val CIRCLE_IDLE_ENERGY: Float = 0.16f
 
 /** The energy that the full speech adds in the middle of the circle. */
-internal const val CIRCLE_SPEECH_ENERGY: Float = 0.45f
+internal const val CIRCLE_SPEECH_ENERGY: Float = 0.64f
 
 /**
  * The program that draws the flames and the circle. It makes one energy from 0 to 1 for each point

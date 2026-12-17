@@ -246,3 +246,5 @@
 - 20261217-33 Opus-5.5 0558ceddf3c6 The bands are 16 logarithmic bands from 80 Hz to 7600 Hz of the audio at 16 kHz; a level older than 200 ms is silence
 - 20261217-34 Opus-5.5 0558ceddf3c6 Version 0.3.0
 - 20261217-35 Nestor ca21fb9c9604 The entries and the device lists have a background at 30 % opacity
+- 20261217-36 Nestor ca21fb9c9604 A new status line does not move the other parts of the view Conversation
+- 20261217-37 Opus-5.5 ca21fb9c9604 The status area has the fixed height of three lines; Try now is a text in the line of the error

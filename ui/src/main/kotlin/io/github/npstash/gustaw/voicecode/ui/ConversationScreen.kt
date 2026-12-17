@@ -2,6 +2,7 @@ package io.github.npstash.gustaw.voicecode.ui
 
 import android.content.ClipData
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,14 +36,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
@@ -63,6 +72,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+/** The height of one status line. */
+private val STATUS_LINE_HEIGHT: TextUnit = 16.sp
+
+/** The number of lines of the status area. */
+private const val STATUS_LINES: Int = 3
 
 /** The background of an entry and of a device list lets the picture behind it through. Its text does not. */
 internal const val PANEL_ALPHA: Float = 0.3f
@@ -89,7 +104,10 @@ internal fun ConversationScreen(
     }
 }
 
-/** Up to three small lines: the agent and its chat, the latest action of the agent, and an error. */
+/**
+ * Up to three small lines: the agent and its chat, the latest action of the agent, and an error.
+ * The area always has the height of three lines, thus a new line does not move the parts below it.
+ */
 @Composable
 private fun StatusLines(state: ConversationState, onAction: (ConversationAction) -> Unit) {
     val agent: String? = state.agent
@@ -101,19 +119,35 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
         state.agentChat?.let { it.title ?: it.id },
         state.agentChat?.workspace,
     )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        StatusLine(text = parts.joinToString(separator = " · "))
-        state.status?.let { StatusLine(text = it, italic = true) }
+    val style: TextStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = STATUS_LINE_HEIGHT)
+    val height: Dp = with(LocalDensity.current) { (STATUS_LINE_HEIGHT * STATUS_LINES).toDp() }
+    val status: String? = state.status
+    Column(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
+        StatusLine(text = parts.joinToString(separator = " · "), style = style)
+        status?.let { StatusLine(text = it, style = style, italic = true) }
         if (state.connectionMessage != null || state.canRetry) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
                 Text(
                     text = state.connectionMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = style,
                     color = if (state.connection == ConnectionState.Connected) signalColors.caution else MaterialTheme.colorScheme.error,
+                    // The error takes the lines that the other parts leave free.
+                    maxLines = if (status != null) 1 else STATUS_LINES - 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (state.canRetry) {
-                    TextButton(onClick = { onAction(ConversationAction.Connect) }) { Text(text = RETRY_TEXT) }
+                    // A text and not a button: a button is higher than one line.
+                    Text(
+                        text = RETRY_TEXT,
+                        style = style,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clickable(role = Role.Button, onClick = { onAction(ConversationAction.Connect) })
+                            .padding(horizontal = Spacing.s),
+                    )
                 }
             }
         }
@@ -121,10 +155,10 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
 }
 
 @Composable
-private fun StatusLine(text: String, italic: Boolean = false) {
+private fun StatusLine(text: String, style: TextStyle, italic: Boolean = false) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall,
+        style = style,
         fontStyle = if (italic) FontStyle.Italic else null,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

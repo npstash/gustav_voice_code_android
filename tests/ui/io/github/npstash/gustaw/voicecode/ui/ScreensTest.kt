@@ -3,6 +3,8 @@ package io.github.npstash.gustaw.voicecode.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.Dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -495,5 +499,36 @@ class ScreensTest {
         rule.onNodeWithText(text = "No connection. The app waits for the network or for Try now.").assertIsDisplayed()
         rule.onNodeWithText(text = "Try now").performClick()
         assertEquals(expected = listOf(ConversationAction.Connect.toString()), actual = actions)
+    }
+
+    @Test
+    fun aNewStatusLineDoesNotMoveTheOtherParts() {
+        val state: MutableState<ConversationState> = mutableStateOf(value = connected.copy(status = null))
+        rule.setContent {
+            AppUi(
+                navigation = NavigationState(view = AppView.Conversation),
+                conversation = state.value,
+                commands = commands,
+                devices = devices,
+                settings = settings,
+                sound = { SoundLevel.Silence },
+                onNavigation = { actions += it.toString() },
+                onConversation = { actions += it.toString() },
+                onCommands = { actions += it.toString() },
+                onDevices = { actions += it.toString() },
+                onSettings = { actions += it.toString() },
+            )
+        }
+        val top: () -> Dp = { rule.onNodeWithContentDescription(label = "Microphone").getUnclippedBoundsInRoot().top }
+        val before: Dp = top()
+        state.value = connected.copy(
+            connection = ConnectionState.Reconnecting,
+            connectionMessage = "No connection. The app waits for the network or for Try now. A long reason takes more than one line.",
+            canRetry = true,
+        )
+        rule.waitForIdle()
+        rule.onNodeWithText(text = "Reads the test files").assertIsDisplayed()
+        rule.onNodeWithText(text = "Try now").assertIsDisplayed()
+        assertEquals(expected = before, actual = top())
     }
 }

@@ -249,3 +249,4 @@
 - 20261217-36 Nestor ca21fb9c9604 A new status line does not move the other parts of the view Conversation
 - 20261217-37 Opus-5.5 ca21fb9c9604 The status area has the fixed height of three lines; Try now is a text in the line of the error
 - 20261217-38 Nestor ca21fb9c9604 The six colours of the background are much deeper, at about 45 % of their earlier brightness
+- 20261217-39 Nestor ca21fb9c9604 The flames are symmetrical about a horizontal line at 20 % of the height above the bottom and do not go below the bottom

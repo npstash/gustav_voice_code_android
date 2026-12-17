@@ -3,8 +3,11 @@ package io.github.npstash.gustaw.voicecode.background
 import android.graphics.Color
 import android.graphics.RuntimeShader
 
-/** The largest part of the height that a flame reaches. */
-internal const val FLAME_MAX_HEIGHT: Float = 0.20f
+/** The height of the line of the flames above the bottom line, as a part of the height. */
+internal const val FLAME_AXIS: Float = 0.20f
+
+/** The largest part of the height that a flame reaches up and down from its line. It does not go below the bottom line. */
+internal const val FLAME_MAX_HEIGHT: Float = FLAME_AXIS
 
 /** The radius of the circle at rest, as a part of the shorter side. */
 internal const val CIRCLE_RADIUS: Float = 0.22f
@@ -50,13 +53,14 @@ internal val FLAME_SHADER_SOURCE: String = """
         float y = 1.0 - uv.y;
         float energy = 0.0;
 
-        // The flames. Only the points near the bottom line pay for them.
-        if (y < $FLAME_MAX_HEIGHT) {
-            float2 q = float2(uv.x * 26.0, y * size.y / size.x * 13.0);
+        // The flames. The lower half is the mirror picture of the upper half. Only the points near their line pay for them.
+        float d = abs(y - $FLAME_AXIS);
+        if (d < $FLAME_MAX_HEIGHT) {
+            float2 q = float2(uv.x * 26.0, d * size.y / size.x * 13.0);
             float n1 = noise(q - float2(0.0, time * 2.2));
             float n2 = noise(q * 2.3 + float2(time * 0.4, -time * 3.7));
             float flicker = 0.65 * n1 + 0.35 * n2;
-            float p = (uv.x + (n1 - 0.5) * 0.03 * y / $FLAME_MAX_HEIGHT) * $BAND_COUNT.0 - 0.5;
+            float p = (uv.x + (n1 - 0.5) * 0.03 * d / $FLAME_MAX_HEIGHT) * $BAND_COUNT.0 - 0.5;
             float pc = clamp(p, 0.0, ${BAND_COUNT - 1}.0);
             float e = 0.0;
             for (int i = 0; i < $BAND_COUNT; i++) {
@@ -66,7 +70,7 @@ internal val FLAME_SHADER_SOURCE: String = """
             e = clamp(e, 0.0, 1.0);
             float jet = 0.75 + 0.25 * cos(6.2832 * p);
             float h = $FLAME_MAX_HEIGHT * e * jet * (0.55 + 0.45 * flicker);
-            float v = clamp(1.0 - y / max(h, 0.0001), 0.0, 1.0);
+            float v = clamp(1.0 - d / max(h, 0.0001), 0.0, 1.0);
             energy = v * sqrt(v) * (0.35 + 0.65 * e) * smoothstep(0.0, 0.04, e);
         }
 

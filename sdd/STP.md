@@ -183,7 +183,8 @@ The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<fu
 | `FlameToneTest.whiteTextIsReadableOnTheBrightestPoint` | Brightens each of the six base colours with full energy. Expected: white has a contrast of at least 3:1. | background (REQ-029) |
 | `FlameShaderTest.theProgramCompiles` | Compiles the shader program. Expected: a shader. | background |
 | `FlameShaderTest.aProgramWithAnErrorGivesNoShader` | Compiles a broken program. Expected: no shader and no crash. | background |
-| `FlameShaderTest.theFlamesStayInTheLowestFifthAndGrowWithTheEnergy` | Draws silent and full bands. Expected: no pixel above the lowest 20 % differs; the bottom is brighter and the flames higher with more energy. | background (REQ-029) |
+| `FlameShaderTest.theFlamesStayAroundTheirLineAndGrowWithTheEnergy` | Draws silent, half and full bands. Expected: no pixel above the lowest 40 % differs; the line at 20 % is brighter and the flames are longer up and down with more energy. | background (REQ-029) |
+| `FlameShaderTest.theFlamesAreTheSameAboveAndBelowTheirLine` | Draws loud bands and compares each row above the line with its mirror row below. Expected: the same colours down to the bottom; the picture has flames. | background (REQ-029) |
 | `FlameShaderTest.eachBandHasItsOwnFlame` | Draws only band 2 and band 15. Expected: each lights its own column, the lowest at the left. | background (REQ-029) |
 | `FlameShaderTest.theCircleIsFaintWithoutSpeechAndLargerAndBrighterWithSpeech` | Draws the circle with no, half and full speech. Expected: faint, then larger and brighter, with no hard edge. | background (REQ-029) |
 | `FlameShaderTest.thePictureHasOnlyTheHueOfTheBaseColour` | Draws a loud picture. Expected: only the hue of the base colour. | background (REQ-029) |

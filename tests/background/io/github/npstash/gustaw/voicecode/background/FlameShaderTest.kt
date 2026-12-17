@@ -82,28 +82,52 @@ class FlameShaderTest {
         assertNull(compileFlameShader(source = "half4 main(float2 xy) { return nothing; }"))
     }
 
+    /** The first row below the line of the flames. The row above it is its mirror row. */
+    private val axisRow: Int = height - (height * FLAME_AXIS).toInt()
+
     @Test
-    fun theFlamesStayInTheLowestFifthAndGrowWithTheEnergy() {
+    fun theFlamesStayAroundTheirLineAndGrowWithTheEnergy() {
         val color: Int = baseColors[0]
         val quiet: Bitmap = render(name = "bands_0", argb = color, motion = motion(level = 0f, speech = 0f))
         val half: Bitmap = render(name = "bands_half", argb = color, motion = motion(level = 0.5f, speech = 0f))
         val loud: Bitmap = render(name = "bands_full", argb = color, motion = motion(level = 1f, speech = 0f))
-        val flameTop: Int = height - (height * FLAME_MAX_HEIGHT).toInt() - 1
+        val flameTop: Int = height - (height * (FLAME_AXIS + FLAME_MAX_HEIGHT)).toInt() - 1
         for (y: Int in 0 until flameTop) {
             for (x: Int in 0 until width) {
                 assertEquals(expected = quiet.getPixel(x, y), actual = loud.getPixel(x, y), message = "no flame at $x, $y")
             }
         }
-        val bottom: IntRange = height - 12 until height
-        val low: Double = meanLuminance(bitmap = quiet, rows = bottom)
-        val middle: Double = meanLuminance(bitmap = half, rows = bottom)
-        val high: Double = meanLuminance(bitmap = loud, rows = bottom)
+        val line: IntRange = axisRow - 6 until axisRow + 6
+        val low: Double = meanLuminance(bitmap = quiet, rows = line)
+        val middle: Double = meanLuminance(bitmap = half, rows = line)
+        val high: Double = meanLuminance(bitmap = loud, rows = line)
         assertEquals(expected = luminance(rgb = channels(argb = color)), actual = low, absoluteTolerance = 0.002)
         assertTrue(middle > low * 1.3 && high > middle * 1.2, "brighter with more energy: $low, $middle, $high")
-        // A flame with more energy is higher.
-        val upper: IntRange = height - (height * 0.12f).toInt() until height - (height * 0.08f).toInt()
-        assertEquals(expected = low, actual = meanLuminance(bitmap = half, rows = upper), absoluteTolerance = 0.002)
-        assertTrue(meanLuminance(bitmap = loud, rows = upper) > low * 1.1)
+        // A flame with more energy is longer, up and down.
+        val near: Int = (height * 0.08f).toInt()
+        val far: Int = (height * 0.12f).toInt()
+        for (rows: IntRange in listOf(axisRow - far until axisRow - near, axisRow + near until axisRow + far)) {
+            assertEquals(expected = low, actual = meanLuminance(bitmap = half, rows = rows), absoluteTolerance = 0.002)
+            assertTrue(meanLuminance(bitmap = loud, rows = rows) > low * 1.1)
+        }
+    }
+
+    @Test
+    fun theFlamesAreTheSameAboveAndBelowTheirLine() {
+        val bitmap: Bitmap = render(name = "bands_mirror", argb = baseColors[3], motion = motion(level = 0.8f, speech = 0f))
+        assertEquals(expected = height * FLAME_AXIS, actual = (height - axisRow).toFloat(), message = "the line is between two rows")
+        var lit: Int = 0
+        for (offset: Int in 0 until height - axisRow) {
+            for (x: Int in 0 until width) {
+                val above: List<Float> = channels(argb = bitmap.getPixel(x, axisRow - 1 - offset))
+                val below: List<Float> = channels(argb = bitmap.getPixel(x, axisRow + offset))
+                for (index: Int in 0..2) {
+                    assertEquals(expected = above[index], actual = below[index], absoluteTolerance = 0.012f, message = "mirror at $x, $offset")
+                }
+                if (luminance(rgb = below) > luminance(rgb = channels(argb = baseColors[3])) * 1.2) lit++
+            }
+        }
+        assertTrue(lit > width * 10, "the picture has flames: $lit")
     }
 
     @Test
@@ -114,10 +138,10 @@ class FlameShaderTest {
         val color: Int = baseColors[3]
         val bitmap: Bitmap = render(name = "bands_2_and_15", argb = color, motion = motion)
         val base: Double = luminance(rgb = channels(argb = color))
-        val bottom: IntRange = height - 8 until height
+        val line: IntRange = axisRow - 4 until axisRow + 4
         val band: Float = width.toFloat() / BAND_COUNT
         fun bandLuminance(index: Int): Double =
-            meanLuminance(bitmap = bitmap, rows = bottom, columns = (index * band).toInt() + 5 until ((index + 1) * band).toInt() - 4)
+            meanLuminance(bitmap = bitmap, rows = line, columns = (index * band).toInt() + 5 until ((index + 1) * band).toInt() - 4)
         assertTrue(bandLuminance(index = 2) > base * 1.5)
         assertTrue(bandLuminance(index = 15) > base * 1.5, "the highest band is at the right")
         assertEquals(expected = base, actual = bandLuminance(index = 8), absoluteTolerance = 0.002)

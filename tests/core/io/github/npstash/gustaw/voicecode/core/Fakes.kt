@@ -127,12 +127,16 @@ class FakeServiceLink : ServiceLink {
         return audioOutcome
     }
 
+    /** Called at each change of the voice. */
+    var onVoice: (Boolean) -> Unit = {}
+
     /** The setting of the voice that the session gave last. */
     var voiceOn: Boolean = true
 
     override fun setVoice(on: Boolean) {
         calls += "voice:$on"
         voiceOn = on
+        onVoice(on)
     }
 
     override suspend fun leave() {

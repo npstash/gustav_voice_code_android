@@ -73,7 +73,8 @@ phone_button() { # phone_button NAME on|off
     local item wanted
     case "$2" in on) wanted=true ;; off) wanted=false ;; *) phone_usage ;; esac
     phone_need_front
-    item="$(phone_view | grep "content-desc=\"$1\"" | sed -n 1p || true)"
+    # The setting is in the item around the description.
+    item="$(phone_view | grep --before-context 1 "content-desc=\"$1\"" | sed -n 1p || true)"
     if [[ -z "$item" ]]; then
         echo "The view has no button $1. Open the view Conversation." >&2
         exit 1
@@ -82,7 +83,7 @@ phone_button() { # phone_button NAME on|off
         phone_tap_item "$item"
         sleep 1
     fi
-    item="$(phone_view | grep "content-desc=\"$1\"" | sed -n 1p || true)"
+    item="$(phone_view | grep --before-context 1 "content-desc=\"$1\"" | sed -n 1p || true)"
     if [[ "$item" == *'checked="true"'* ]]; then echo "$1 on"; else echo "$1 off"; fi
 }
 
@@ -117,6 +118,7 @@ phone() {
         tap) phone_tap "${1:?TEXT}" ;;
         type) phone_type "${1:?TEXT}" ;;
         microphone) phone_button Microphone "${1:-}" ;;
+        voice) phone_button Voice "${1:-}" ;;
         recordings) adb shell dumpsys audio | tr -d '\r' | grep -E 'rec (start|stop|update)' \
             | grep --fixed-strings "pack:$app_id" | tail -n "${1:-5}" | cut -d' ' -f1-4 ;;
         audio-mode) adb shell dumpsys audio | tr -d '\r' | grep -o 'Requested mode = .*' | sed -n 1p ;;

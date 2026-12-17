@@ -363,8 +363,14 @@ class Session(
             return
         }
         log.info(message = "The user switched the voice ${if (on) "on" else "off"}")
-        mutableState.value = current.copy(voiceOn = on)
-        link.setVoice(on = on)
+        if (on) {
+            // The start of the audio closes and opens the gate one time: the service must not see it.
+            link.setVoice(on = true)
+            mutableState.value = mutableState.value.copy(voiceOn = true)
+        } else {
+            mutableState.value = current.copy(voiceOn = false)
+            link.setVoice(on = false)
+        }
     }
 
     /** True while the app can play speech and send audio: the voice is on, and no call has the audio. */

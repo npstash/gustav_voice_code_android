@@ -1448,9 +1448,18 @@ class SessionTest {
         assertEquals(expected = false, actual = link.voiceOn)
         assertEquals(expected = true, actual = link.muted.last())
 
-        // The voice on: the microphone follows its setting, and the hold ends.
+        // The voice on: the microphone follows its setting, and the hold ends one time. The start of the audio
+        // closes the gate until its first reading.
+        link.onVoice = { on ->
+            if (on) {
+                setup.app.gate.open.value = false
+                setup.app.gate.open.value = true
+            }
+        }
+        val before: Int = holds().size
         setup.app.core.session.setVoice(on = true)
         runCurrent()
+        assertEquals(expected = before + 1, actual = holds().size)
         assertEquals(expected = """{"active":false}""", actual = holds().last())
         assertEquals(expected = true, actual = link.voiceOn)
         assertEquals(expected = false, actual = link.muted.last())

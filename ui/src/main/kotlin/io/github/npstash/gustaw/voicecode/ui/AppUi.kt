@@ -2,6 +2,7 @@ package io.github.npstash.gustaw.voicecode.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -69,7 +70,8 @@ fun AppUi(
                 }
             },
         ) { padding ->
-            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            // The keyboard covers the bar: its space does not count again above the keyboard.
+            Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 when (navigation.view) {
                     AppView.Conversation -> ConversationScreen(
                         state = conversation,

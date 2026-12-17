@@ -64,8 +64,8 @@ import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** The background of an entry lets the picture behind it through. Its text does not. */
-private const val BUBBLE_ALPHA: Float = 0.6f
+/** The background of an entry and of a device list lets the picture behind it through. Its text does not. */
+internal const val PANEL_ALPHA: Float = 0.3f
 
 private val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -166,8 +166,8 @@ private fun EntryRow(entry: ConversationEntry, state: ConversationState, onActio
     }
     val background: Color = when {
         entry.kind == EntryKind.Notice -> Color.Transparent
-        fromUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = BUBBLE_ALPHA)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = BUBBLE_ALPHA)
+        fromUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = PANEL_ALPHA)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = PANEL_ALPHA)
     }
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Column(

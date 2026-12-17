@@ -186,7 +186,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-029 — Background of the view Conversation
 
-- **Basic Flow:** The background of the view Conversation shall have the colour of the state, and the entries let it through (60 % opaque):
+- **Basic Flow:** The background of the view Conversation shall have the colour of the state, and the entries and the device lists let it through: their backgrounds are 30 % opaque:
 
   | State | Colour |
   | --- | --- |

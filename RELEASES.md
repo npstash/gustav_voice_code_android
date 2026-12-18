@@ -11,7 +11,10 @@
 - The flames are 20 % less bright. The circle is 50 % brighter with speech and 2 times brighter without speech (REQ-029).
 - The six background colours are 20 % brighter (REQ-029).
 
-## 0.3.1 — 2026-12-18 — 6ec538aff9cd
+### Bug fixes
+- At a large font size, the status area shows all three lines (UI-01).
+
+## 0.3.1 — 2026-12-18 — 0ece659c4873
 
 ### UI changes
 - The entries and the device lists have a background at 30 % opacity (UI-01).
@@ -22,7 +25,7 @@
 - The flames are symmetrical, yellow to red, and a quiet flame is smaller (REQ-029).
 - The loudness circle is larger and brighter (REQ-029).
 
-## 0.3.0 — 2026-12-17 — ca21fb9c9604
+## 0.3.0 — 2026-12-17 — 0558ceddf3c6
 
 ### Functional changes
 - The input device and the output device are two lists (REQ-010).
@@ -34,13 +37,13 @@
 - The background shows the colour of the state (REQ-029).
 - The background Flames shows the bands of the microphone as flames and a circle for the speech. Plain shows only the colour (REQ-029).
 
-## 0.2.1 — 2026-12-17 — 0558ceddf3c6
+## 0.2.1 — 2026-12-17 — 259c0a59fbc9
 
 ### Bug fixes
 - The chat stays above the keyboard (UI-01).
 - Voice on ends the hold one time only.
 
-## 0.2.0 — 2026-12-17 — 259c0a59fbc9
+## 0.2.0 — 2026-12-17 — 22e76992ec9d
 
 ### Functional changes
 - The button Voice switches the audio in both directions off and on. The connection and the chat continue (REQ-007).
@@ -55,7 +58,7 @@
 - The microphone button is red while it is open. The voice button is blue while it is on (UI-01).
 - The notification has only Disconnect, the microphone and the voice.
 
-## 0.1.10 — 2026-12-16 — ff4fb4b38cb0
+## 0.1.10 — 2026-12-16 — 595b6f617b3b
 
 ### Functional changes
 - Another app that records at the start of the audio is a call at once (REQ-008).
@@ -64,19 +67,19 @@
 ### Bug fixes
 - An empty local file is as no file. The view Settings can write it (REQ-026).
 
-## 0.1.9 — 2026-12-16 — f50c69b8f339
+## 0.1.9 — 2026-12-16 — 220d585155b4
 
 ### Bug fixes
 - The app stops the recorder only when the user switched the microphone off (REQ-007).
 
-## 0.1.8 — 2026-12-16 — a3bf88f8b163
+## 0.1.8 — 2026-12-16 — db0182042b64
 
 ### Bug fixes
 - The app stops a recorder that runs while the microphone is off (REQ-007).
 - The app counts its own recorders for each room, so its own recording is not a call (REQ-008).
 - A write of the local file cannot leave a damaged file (REQ-024).
 
-## 0.1.7 — 2026-12-16 — db0182042b64
+## 0.1.7 — 2026-12-16 — 2f95d335c218
 
 ### Bug fixes
 - Only a recording of another app is a call (REQ-008).
@@ -84,7 +87,7 @@
 - The app makes no request for the audio focus itself.
 - The app does not write over a local file that is not valid JSON (REQ-026).
 
-## 0.1.6 — 2026-12-16 — 2f95d335c218
+## 0.1.6 — 2026-12-16 — c215dac93f9d
 
 ### Functional changes
 - The audio mode and the headset stay while the app has no room (REQ-008, REQ-010).
@@ -93,7 +96,7 @@
 ### Bug fixes
 - An error of the local file is a problem of Settings. The app starts with the default values (REQ-026).
 
-## 0.1.5 — 2026-12-15 — c215dac93f9d
+## 0.1.5 — 2026-12-15 — de98877d229b
 
 ### Functional changes
 - The action Release closes the voice link of a Bluetooth device and uses the next device (REQ-010).
@@ -109,7 +112,7 @@
 ### Quality attributes
 - The audio of a call, the voice link and the calls are state machines with tests on the JVM (QAS-008).
 
-## 0.1.4 — 2026-12-15 — de98877d229b
+## 0.1.4 — 2026-12-15 — 2cb0761ebd83
 
 ### Functional changes
 - The app switches the audio on only after the Welcome of the service (REQ-008).
@@ -119,12 +122,12 @@
 ### UI changes
 - While the app waits for the next login, the view Conversation shows Try now (UI-01).
 
-## 0.1.3 — 2026-12-15 — 2cb0761ebd83
+## 0.1.3 — 2026-12-15 — 2dbbc7512969
 
 ### Bug fixes
 - The app repeats a request that fails because the data channel of the room is not open yet.
 
-## 0.1.2 — 2026-12-15 — 2dbbc7512969
+## 0.1.2 — 2026-12-15 — 948466dd6341
 
 ### Functional changes
 - A Bluetooth device whose voice link closes without a call is left alone (REQ-010).
@@ -135,7 +138,7 @@
 ### UI changes
 - The line "No voice link to" names a Bluetooth device without a voice link (UI-01).
 
-## 0.1.1 — 2026-12-15 — 948466dd6341
+## 0.1.1 — 2026-12-15 — 9de7ecaefca6
 
 ### Functional changes
 - The app selects the audio device from the real route of the system (REQ-010).
@@ -153,7 +156,7 @@
 - The microphone stays after a full reconnect of the SDK (REQ-007).
 - A typed command stays in the view when a new load clears the content (REQ-018).
 
-## 0.1.0 — 2026-12-15 — 8e999e099526
+## 0.1.0 — 2026-12-15 — a6c597ac1df0
 
 ### Functional changes
 - The app logs in with a user ID and a password and joins the room of its user (REQ-001).

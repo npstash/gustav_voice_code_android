@@ -21,8 +21,18 @@ private const val HIGHEST_HZ: Double = 7_600.0
 /** The range of the loudness that the picture shows, in decibels below the maximum. */
 private const val BAND_FLOOR_DB: Double = -70.0
 private const val BAND_TOP_DB: Double = -20.0
-private const val SPEECH_FLOOR_DB: Double = -50.0
-private const val SPEECH_TOP_DB: Double = -15.0
+
+/** The range of the strength of speech of the service, in decibels below the maximum. */
+internal val SERVICE_SPEECH_RANGE: SpeechRange = SpeechRange(floorDb = -50.0, topDb = -15.0)
+
+/** The range of the strength of speech of the microphone. The SDK gives its audio before the gain control, thus it is quieter. */
+internal val MICROPHONE_SPEECH_RANGE: SpeechRange = SpeechRange(floorDb = -65.0, topDb = -30.0)
+
+/** After the detector found speech, the loudness counts as speech for this time. The detector misses single steps in a word. */
+private const val SPEECH_HOLD_NANOS: Long = 300_000_000
+
+/** The loudness, in decibels below the maximum, that gives no strength (`floorDb`) and the full strength (`topDb`). */
+internal class SpeechRange(val floorDb: Double, val topDb: Double)
 
 /** A sound that is older than this is over. */
 private const val STALE_NANOS: Long = 200_000_000
@@ -33,6 +43,7 @@ private const val STALE_NANOS: Long = 200_000_000
  */
 internal class SoundAnalyzer(
     private val isSpeech: (ShortArray) -> Boolean,
+    private val range: SpeechRange,
     private val clock: () -> Long = System::nanoTime,
 ) {
     private class Timed(val level: SoundLevel, val at: Long)
@@ -54,6 +65,7 @@ internal class SoundAnalyzer(
             edges[band] = if (band == 0) maxOf(1, line) else maxOf(edges[band - 1] + 1, line)
         }
     }
+    private var speechAt: Long? = null
     private var sum: Int = 0
     private var summed: Int = 0
 
@@ -101,8 +113,16 @@ internal class SoundAnalyzer(
         for (sample in step) {
             power += (sample / FULL_SCALE).toDouble().pow(n = 2)
         }
-        val loud: Float = scale(db = decibels(power = power / STEP), floor = SPEECH_FLOOR_DB, top = SPEECH_TOP_DB)
-        return if (loud > 0f && isSpeech(step)) loud else 0f
+        val loud: Float = scale(db = decibels(power = power / STEP), floor = range.floorDb, top = range.topDb)
+        if (loud <= 0f) {
+            return 0f
+        }
+        val now: Long = clock()
+        if (isSpeech(step)) {
+            speechAt = now
+        }
+        val found: Long = speechAt ?: return 0f
+        return if (now - found <= SPEECH_HOLD_NANOS) loud else 0f
     }
 
     private fun bands(): List<Float> {

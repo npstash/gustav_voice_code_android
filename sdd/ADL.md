@@ -261,3 +261,6 @@
 - 20261218-04 Nestor 6ec538aff9cd The flames show only the sound of the microphone; the speech of the service moves only the circle
 - 20261218-05 Nestor 15f69f704b11 The six colours of the background are 20 % brighter than in 20261217-38
 - 20261218-06 Nestor aeacb7d9e3da The colours of the flames have 80 % of their brightness; the hue and the way from red to amber stay
+- 20261218-07 Nestor e27f44f44538 The circle is 50 % brighter at each strength of the speech, and also brighter without speech
+- 20261218-08 Fable-5.2 e27f44f44538 The circle without speech is 2 times brighter
+- 20261218-09 Fable-5.2 e27f44f44538 The glow of the circle has a limit for each colour, so that white text keeps a contrast of 3:1; the limit makes the glow smaller only on green, light orange and gray, at full speech and near the top of the pulse

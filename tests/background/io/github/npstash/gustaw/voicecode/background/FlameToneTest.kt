@@ -6,8 +6,10 @@ import kotlin.test.assertTrue
 
 /** Checks the colour of a point: the tone of the base colour, the colours of a flame, and that white text stays readable. */
 class FlameToneTest {
-    private fun glow(rgb: List<Float>, energy: Float): List<Float> =
-        rgb.map { channel: Float -> glowChannel(channel = channel, maxChannel = rgb.max(), energy = energy) }
+    private fun glow(rgb: List<Float>, energy: Float): List<Float> {
+        val limit: Float = glowLimit(red = rgb[0], green = rgb[1], blue = rgb[2])
+        return rgb.map { channel: Float -> glowChannel(channel = channel, maxChannel = rgb.max(), limit = limit, energy = energy) }
+    }
 
     @Test
     fun noEnergyGivesTheBaseColour() {
@@ -38,6 +40,31 @@ class FlameToneTest {
                 assertEquals(expected = factor, actual = full[index] / base[index], absoluteTolerance = 0.001f)
             }
         }
+    }
+
+    @Test
+    fun halfOfTheEnergyGivesAStrongGlowOnEachBaseColour() {
+        for (color: Int in baseColors) {
+            val base: Double = luminance(rgb = channels(argb = color))
+            val added: Double = luminance(rgb = glow(rgb = channels(argb = color), energy = 0.5f)) - base
+            assertTrue(added > base * 3.5, "the glow adds $added to $base of ${Integer.toHexString(color)}")
+        }
+    }
+
+    @Test
+    fun theGlowRisesWithEachStepOfTheEnergyAndStaysBelowItsLimit() {
+        for (color: Int in baseColors) {
+            val base: List<Float> = channels(argb = color)
+            val limit: Float = glowLimit(red = base[0], green = base[1], blue = base[2])
+            val steps: List<Float> = List(size = 41) { index: Int -> glow(rgb = base, energy = index / 40f).max() }
+            for (index: Int in 1 until steps.size) {
+                assertTrue(steps[index] > steps[index - 1], "brighter at step $index of ${Integer.toHexString(color)}")
+            }
+            assertTrue(steps.last() <= limit, "the glow ${steps.last()} is not above the limit $limit")
+        }
+        // A colour that is brighter than its limit gets no glow.
+        val bright: List<Float> = listOf(0.9f, 0.9f, 0.9f)
+        assertEquals(expected = bright, actual = glow(rgb = bright, energy = 1f))
     }
 
     @Test

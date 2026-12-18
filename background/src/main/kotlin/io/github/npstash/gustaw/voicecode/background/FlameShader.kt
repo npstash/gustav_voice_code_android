@@ -16,10 +16,10 @@ internal const val CIRCLE_RADIUS: Float = 0.28f
 internal const val CIRCLE_SPEECH_GROWTH: Float = 0.50f
 
 /** The energy in the middle of the circle without speech. */
-internal const val CIRCLE_IDLE_ENERGY: Float = 0.16f
+internal const val CIRCLE_IDLE_ENERGY: Float = 0.22f
 
 /** The energy that the full speech adds in the middle of the circle. */
-internal const val CIRCLE_SPEECH_ENERGY: Float = 0.64f
+internal const val CIRCLE_SPEECH_ENERGY: Float = 0.58f
 
 /** The part of a flame, from its edge to its line, in which the flame becomes opaque. */
 internal const val FLAME_EDGE_WIDTH: Float = 0.30f
@@ -31,7 +31,7 @@ private val MIDDLE: String = float3(color = FLAME_MIDDLE_COLOR)
 private val CORE: String = float3(color = FLAME_CORE_COLOR)
 
 /**
- * The program that draws the circle and the flames. It brightens the base colour with the energy of the circle.
+ * The program that draws the circle and the flames. It brightens the base colour with the energy of the circle, up to `limit`.
  * It draws the flames in their own colours over the result. It uses two layers of noise and no blur pass.
  */
 internal val FLAME_SHADER_SOURCE: String = """
@@ -39,6 +39,7 @@ internal val FLAME_SHADER_SOURCE: String = """
     uniform float3 motion;
     uniform float bands[$BAND_COUNT];
     uniform float3 base;
+    uniform float limit;
 
     float hash(float2 p) {
         return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
@@ -96,7 +97,15 @@ internal val FLAME_SHADER_SOURCE: String = """
         float3 rgb = base;
         float top = max(rgb.r, max(rgb.g, rgb.b));
         float3 tone = top > 0.001 ? rgb / top : float3(1.0);
-        float3 color = rgb + energy * ($GLOW_GAIN * rgb + $GLOW_LIFT * tone);
+        // The glow comes near to its limit smoothly. Thus white text stays readable and the circle gets no hard step.
+        float room = max(limit - top, 0.0);
+        float knee = $GLOW_KNEE * room;
+        float soft = room - knee;
+        float wanted = energy * ($GLOW_GAIN * top + $GLOW_LIFT);
+        // A program on some devices gives a wrong result for exp of a large negative value. Thus the value has a limit.
+        float over = min((wanted - knee) / max(soft, 0.0001), 30.0);
+        float added = wanted <= knee ? wanted : knee + soft * (1.0 - exp(-over));
+        float3 color = rgb + added * tone;
 
         // The colour of a flame goes from red at its edge to yellow in its core. It does not use the base colour.
         float3 fire = mix($EDGE, $MIDDLE, smoothstep(0.0, $FLAME_MIDDLE_HEAT, heat));
@@ -124,6 +133,9 @@ internal class FlameUniforms {
     private val size: FloatArray = FloatArray(size = 2)
     private val motionValues: FloatArray = FloatArray(size = 3)
     private val base: FloatArray = FloatArray(size = 3)
+    private val limit: FloatArray = FloatArray(size = 1)
+    private var limitColor: Int = 0
+    private var hasLimit: Boolean = false
 
     fun apply(shader: RuntimeShader, width: Float, height: Float, argb: Int, motion: FlameMotion) {
         size[0] = width
@@ -136,7 +148,14 @@ internal class FlameUniforms {
         base[2] = Color.blue(argb) / 255f
         shader.setFloatUniform("size", size)
         shader.setFloatUniform("motion", motionValues)
+        // The base colour changes only during a fade. Thus most pictures use the limit of the picture before.
+        if (!hasLimit || limitColor != argb) {
+            limit[0] = glowLimit(red = base[0], green = base[1], blue = base[2])
+            limitColor = argb
+            hasLimit = true
+        }
         shader.setFloatUniform("base", base)
+        shader.setFloatUniform("limit", limit)
         shader.setFloatUniform("bands", motion.bands)
     }
 }

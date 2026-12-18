@@ -114,11 +114,12 @@ class FlameShaderTest {
 
     @Test
     fun theFlamesAreTheSameAboveAndBelowTheirLine() {
-        val quiet: Bitmap = render(name = "bands_mirror_0", argb = baseColors[3], motion = motion(level = 0f, speech = 0f))
-        val bitmap: Bitmap = render(name = "bands_mirror", argb = baseColors[3], motion = motion(level = 0.8f, speech = 0f))
-        // The circle is not the same above and below the line. Thus the check uses the change that the flames make.
+        // A colour that is brighter than the limit of its glow has no circle. Thus the picture has only the flames.
+        val color: Int = 0xFFB4B4B4.toInt()
+        val base: List<Float> = channels(argb = color)
+        val bitmap: Bitmap = render(name = "bands_mirror", argb = color, motion = motion(level = 0.8f, speech = 0f))
         fun change(x: Int, y: Int): List<Float> =
-            channels(argb = bitmap.getPixel(x, y)).zip(channels(argb = quiet.getPixel(x, y))) { loud: Float, silent: Float -> loud - silent }
+            channels(argb = bitmap.getPixel(x, y)).zip(base) { loud: Float, silent: Float -> loud - silent }
         assertEquals(expected = height * FLAME_AXIS, actual = (height - axisRow).toFloat(), message = "the line is between two rows")
         var lit: Int = 0
         for (offset: Int in 0 until height - axisRow) {
@@ -128,10 +129,16 @@ class FlameShaderTest {
                 for (index: Int in 0..2) {
                     assertEquals(expected = above[index], actual = below[index], absoluteTolerance = 0.012f, message = "mirror at $x, $offset")
                 }
-                if (below.max() > 0.05f) lit++
+                if (below.min() < -0.05f) lit++
             }
         }
         assertTrue(lit > width * 10, "the picture has flames: $lit")
+        // The picture above the flames is plain: the colour gets no circle and no wrong point.
+        for (y: Int in 0 until axisRow - (height * FLAME_MAX_HEIGHT).toInt() - 1) {
+            for (x: Int in 0 until width) {
+                assertTrue(change(x = x, y = y).all { it > -0.012f && it < 0.012f }, "plain at $x, $y")
+            }
+        }
     }
 
     @Test
@@ -160,9 +167,10 @@ class FlameShaderTest {
         val half: Bitmap = render(name = "speech_half", argb = color, motion = motion(level = 0f, speech = 0.5f))
         val full: Bitmap = render(name = "speech_full", argb = color, motion = motion(level = 0f, speech = 1f))
         val centre: List<Double> = listOf(idle, half, full).map { luminanceAt(bitmap = it, x = width / 2, y = height / 2) }
-        assertTrue(centre[0] > base * 1.25 && centre[0] < base * 2.0, "clear and not bright without speech: ${centre[0]} on $base")
+        assertTrue(centre[0] > base * 1.8 && centre[0] < base * 2.6, "clear and not bright without speech: ${centre[0]} on $base")
         assertTrue(centre[1] > centre[0] * 1.15 && centre[2] > centre[1] * 1.1, "brighter with speech: $centre")
-        assertTrue(centre[2] > base * 4.0, "bright with full speech: ${centre[2]} on $base")
+        assertTrue(centre[1] > base * 5.0, "bright with half speech: ${centre[1]} on $base")
+        assertTrue(centre[2] > base * 6.5, "bright with full speech: ${centre[2]} on $base")
         // The circle at rest reaches a point near the side.
         val rest: Double = luminanceAt(bitmap = idle, x = width / 2 + (width * 0.36f).toInt(), y = height / 2)
         assertTrue(rest > base * 1.05, "large without speech: $rest on $base")
@@ -189,6 +197,12 @@ class FlameShaderTest {
                 }
             }
             assertTrue(lowest >= 3.0, "contrast $lowest of $name")
+            // The circle is brightest at the top of its pulse.
+            val peak: FlameMotion = motion(level = 1f, speech = 1f, seconds = 2.74f)
+            assertTrue(peak.pulse > 0.95f, "the top of the pulse: ${peak.pulse}")
+            val brightest: Bitmap = render(name = "${name}_pulse", argb = color, motion = peak)
+            val middle: Double = whiteContrast(rgb = channels(argb = brightest.getPixel(width / 2, height / 2)))
+            assertTrue(middle >= 3.0, "contrast $middle in the middle of ${name}_pulse")
         }
     }
 

@@ -597,9 +597,10 @@ def components_page() -> Library:
 
 
 def screens_page(library: Library) -> Box:
-    content: Box = Box(name="Content", axis=Axis.COLUMN, gap=8, padding=(12, 12, 12, 12), grow=True, stretch=True, children=[
+    # The screen has no auto layout: the slot of the background lies under the content, and the bar is at the bottom.
+    content: Box = Box(name="Content", width=384, height=720, axis=Axis.COLUMN, gap=8, padding=(12, 12, 12, 12), position=(0, 0), children=[
         instance(name="StatusArea", of=library.status_area, stretch=True),
-        Box(name="ButtonRow", axis=Axis.ROW, gap=8, stretch=True, children=[
+        Box(name="ButtonRow", axis=Axis.ROW, gap=8, stretch=True, height=61, children=[
             instance(name="Connection", of=library.buttons[("connection", "active")], grow=True, stretch=True),
             instance(name="Mic", of=library.buttons[("mic", "active")], grow=True, stretch=True),
             instance(name="Voice", of=library.buttons[("voice", "active")], grow=True, stretch=True),
@@ -614,12 +615,13 @@ def screens_page(library: Library) -> Box:
             instance(name="Send", of=library.send["disabled"]),
         ]),
     ])
-    screen: Box = Box(name="screen/Conversation", width=384, height=800, axis=Axis.COLUMN, position=(0, 0), fill="#101418", children=[
+    screen: Box = Box(name="screen/Conversation", width=384, height=800, position=(0, 0), fill="#101418", children=[
         instance(name="slot/background", of=library.backgrounds["green"], width=384, height=720),
         content,
-        instance(name="NavBar", of=library.nav_bar, stretch=True),
+        instance(name="NavBar", of=library.nav_bar, width=384, height=80),
     ])
     screen.children[0].position = (0, 0)
+    screen.children[2].position = (0, 720)
     return Box(name="Screens", kind=Kind.PAGE, children=[screen])
 
 

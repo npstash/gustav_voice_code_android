@@ -12,3 +12,6 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+
+# Python bytecode
+__pycache__/

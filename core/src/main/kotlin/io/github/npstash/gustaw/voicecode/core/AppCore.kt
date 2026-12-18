@@ -94,7 +94,8 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     fun sound(): SoundLevel = when (conversation.state.value.soundSource) {
         SoundSource.None -> SoundLevel.Silence
         SoundSource.Microphone -> meter.microphone()
-        SoundSource.Service -> meter.service()
+        // The speech of the service moves only the circle: the flames show only the sound of the microphone.
+        SoundSource.Service -> SoundLevel(bands = SoundLevel.Silence.bands, speech = meter.service().speech)
     }
 
     init {

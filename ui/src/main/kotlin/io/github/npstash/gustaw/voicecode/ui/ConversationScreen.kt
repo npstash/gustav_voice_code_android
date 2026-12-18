@@ -3,31 +3,33 @@ package io.github.npstash.gustaw.voicecode.ui
 import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,8 +40,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
@@ -48,12 +51,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
@@ -66,6 +66,9 @@ import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
 import io.github.npstash.gustaw.voicecode.core.view.DevicesState
 import io.github.npstash.gustaw.voicecode.core.view.EntryDelivery
 import io.github.npstash.gustaw.voicecode.core.view.RETRY_TEXT
+import io.github.npstash.gustaw.voicecode.theme.Axis
+import io.github.npstash.gustaw.voicecode.theme.BoxLook
+import io.github.npstash.gustaw.voicecode.theme.Design
 import io.github.npstash.gustaw.voicecode.theme.Spacing
 import io.github.npstash.gustaw.voicecode.theme.signalColors
 import java.time.Instant
@@ -76,13 +79,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The height of one status line. */
-internal val STATUS_LINE_HEIGHT: TextUnit = 16.sp
+internal val STATUS_LINE_HEIGHT: TextUnit = Design.Status.agent.lineHeight
 
 /** The number of lines of the status area. */
 internal const val STATUS_LINES: Int = 3
-
-/** The background of an entry and of a device list lets the picture behind it through. Its text does not. */
-internal const val PANEL_ALPHA: Float = 0.3f
 
 private val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -93,15 +93,14 @@ internal fun ConversationScreen(
     onAction: (ConversationAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize().imePadding().padding(Spacing.m)) {
+    Column(
+        modifier = Modifier.fillMaxSize().imePadding().padding(paddingValues = Design.Screen.padding),
+        verticalArrangement = Arrangement.spacedBy(Design.Screen.gap),
+    ) {
         StatusLines(state = state, onAction = onAction)
-        Spacer(modifier = Modifier.size(Spacing.s))
         ButtonRow(state = state, onAction = onAction)
-        Spacer(modifier = Modifier.size(Spacing.s))
         DeviceLists(state = devices, onAction = onDevices)
-        Spacer(modifier = Modifier.size(Spacing.s))
         Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
-        Spacer(modifier = Modifier.size(Spacing.s))
         TypedCommandRow(canSend = state.canSend, onSend = { text -> onAction(ConversationAction.SendTyped(text = text)) })
     }
 }
@@ -121,18 +120,17 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
         state.agentChat?.let { it.title ?: it.id },
         state.agentChat?.workspace,
     )
-    val style: TextStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = STATUS_LINE_HEIGHT)
     val height: Dp = with(LocalDensity.current) { STATUS_LINE_HEIGHT.toDp() * STATUS_LINES }
     val status: String? = state.status
     Row(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
         Column(modifier = Modifier.weight(1f)) {
-            StatusLine(text = parts.joinToString(separator = " · "), style = style)
-            status?.let { StatusLine(text = it, style = style, italic = true) }
+            StatusLine(text = parts.joinToString(separator = " · "), style = Design.Status.agent)
+            status?.let { StatusLine(text = it, style = Design.Status.action) }
             state.connectionMessage?.let { message: String ->
                 Text(
                     text = message,
-                    style = style,
-                    color = if (state.connection == ConnectionState.Connected) signalColors.caution else MaterialTheme.colorScheme.error,
+                    style = Design.Status.error,
+                    color = if (state.connection == ConnectionState.Connected) signalColors.caution else Design.Status.error.color,
                     // One line: a long error scrolls from right to left, thus no part of it is cut away.
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
@@ -148,27 +146,15 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
                     .padding(horizontal = Spacing.m),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = RETRY_TEXT,
-                    style = style,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
+                Text(text = RETRY_TEXT, style = Design.Status.retry, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun StatusLine(text: String, style: TextStyle, italic: Boolean = false) {
-    Text(
-        text = text,
-        style = style,
-        fontStyle = if (italic) FontStyle.Italic else null,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+private fun StatusLine(text: String, style: TextStyle) {
+    Text(text = text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -180,8 +166,14 @@ private fun Entries(state: ConversationState, onAction: (ConversationAction) -> 
             listState.scrollToItem(index = state.entries.size - 1)
         }
     }
+    val panel: BoxLook = Design.ConversationPanel.look
+    val shape: RoundedCornerShape = RoundedCornerShape(size = panel.radius)
+    val framed: Modifier = modifier
+        .background(color = panel.fill, shape = shape)
+        .border(width = panel.strokeWidth, color = panel.stroke, shape = shape)
+        .clip(shape = shape)
     if (state.entries.isEmpty()) {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(modifier = framed, contentAlignment = Alignment.Center) {
             Text(
                 text = if (state.connection == ConnectionState.Connected) "No entries" else "No connection",
                 style = MaterialTheme.typography.bodyMedium,
@@ -190,61 +182,75 @@ private fun Entries(state: ConversationState, onAction: (ConversationAction) -> 
         }
         return
     }
-    LazyColumn(modifier = modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+    LazyColumn(
+        modifier = framed,
+        state = listState,
+        contentPadding = Design.ConversationPanel.padding,
+        verticalArrangement = Arrangement.spacedBy(space = Design.ConversationPanel.gap, alignment = Alignment.Bottom),
+    ) {
         itemsIndexed(items = state.entries) { _, entry -> EntryRow(entry = entry, state = state, onAction = onAction) }
     }
+}
+
+private fun bubbleKind(kind: EntryKind): Design.BubbleKind = when (kind) {
+    EntryKind.Spoken -> Design.BubbleKind.Spoken
+    EntryKind.Typed -> Design.BubbleKind.Typed
+    EntryKind.NotSent -> Design.BubbleKind.NotSent
+    EntryKind.Reply -> Design.BubbleKind.Reply
+    EntryKind.Notice, EntryKind.Unknown -> Design.BubbleKind.Notice
 }
 
 @Composable
 private fun EntryRow(entry: ConversationEntry, state: ConversationState, onAction: (ConversationAction) -> Unit) {
     val fromUser: Boolean =
         entry.kind == EntryKind.Spoken || entry.kind == EntryKind.Typed || entry.kind == EntryKind.NotSent
+    val look: Design.BubbleLook = Design.Bubble.look(kind = bubbleKind(kind = entry.kind))
     val alignment: Alignment = when {
         entry.kind == EntryKind.Notice || entry.kind == EntryKind.Unknown -> Alignment.Center
         fromUser -> Alignment.CenterEnd
         else -> Alignment.CenterStart
     }
-    val background: Color = when {
-        entry.kind == EntryKind.Notice -> Color.Transparent
-        fromUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = PANEL_ALPHA)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = PANEL_ALPHA)
-    }
+    val size: Modifier = if (look.hugWidth) Modifier.widthIn(max = look.maxWidth) else Modifier.fillMaxWidth()
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 320.dp)
-                .background(color = background, shape = MaterialTheme.shapes.medium)
-                .padding(horizontal = Spacing.m, vertical = Spacing.s),
+        Row(
+            modifier = size
+                .background(color = look.fill, shape = RoundedCornerShape(size = look.radius))
+                .padding(paddingValues = look.padding),
         ) {
-            Text(
-                text = listOfNotNull(entry.title ?: entryLabel(entry.kind), clockTime(entry.time))
-                    .joinToString(separator = " · "),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (entry.kind == EntryKind.NotSent) signalColors.caution else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = entry.text,
-                style = if (entry.kind == EntryKind.Notice) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-            )
-            val original: String? = entry.original
-            if (original != null && original != entry.text) {
+            Column(modifier = if (look.hugWidth) Modifier.weight(weight = 1f, fill = false) else Modifier.weight(weight = 1f)) {
                 Text(
-                    text = original,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontStyle = FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = listOfNotNull(entry.title ?: entryLabel(entry.kind), clockTime(entry.time))
+                        .joinToString(separator = " · "),
+                    style = look.header,
                 )
-            }
-            entry.delivery?.let { delivery -> deliveryCaption(delivery = delivery) }?.let { caption ->
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (entry.delivery?.stage == DeliveryStage.Failed) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        signalColors.caution
-                    },
-                )
+                Text(text = entry.text, style = look.text)
+                val original: String? = entry.original
+                if (original != null && original != entry.text) {
+                    Text(
+                        text = original,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                entry.delivery?.let { delivery -> deliveryCaption(delivery = delivery) }?.let { caption ->
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (entry.delivery?.stage == DeliveryStage.Failed) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            signalColors.caution
+                        },
+                    )
+                }
+                state.replayFailure?.takeIf { entry.id != null && it.entryId == entry.id }?.let { failure ->
+                    Text(
+                        text = "No replay: ${failure.message}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             if (entry.canCopy) {
                 EntryActions(entry = entry, state = state, onAction = onAction)
@@ -258,7 +264,7 @@ private fun EntryRow(entry: ConversationEntry, state: ConversationState, onActio
 private fun EntryActions(entry: ConversationEntry, state: ConversationState, onAction: (ConversationAction) -> Unit) {
     val clipboard: Clipboard = LocalClipboard.current
     val scope: CoroutineScope = rememberCoroutineScope()
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val icons: @Composable () -> Unit = {
         SmallIcon(icon = AudioIcons.copy, description = "Copy", enabled = true) {
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Voice Code", entry.text))) }
         }
@@ -273,20 +279,22 @@ private fun EntryActions(entry: ConversationEntry, state: ConversationState, onA
                 onAction(ConversationAction.Replay(entryId = id))
             }
         }
-        state.replayFailure?.takeIf { it.entryId == id }?.let { failure ->
-            Text(
-                text = "No replay: ${failure.message}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+    }
+    when (Design.Bubble.actionsAxis) {
+        Axis.Column -> Column(verticalArrangement = Arrangement.spacedBy(Design.Bubble.actionsGap)) { icons() }
+        Axis.Row -> Row(horizontalArrangement = Arrangement.spacedBy(Design.Bubble.actionsGap)) { icons() }
     }
 }
 
 @Composable
 private fun SmallIcon(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)) {
-        Icon(imageVector = icon, contentDescription = description, modifier = Modifier.size(18.dp))
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(Design.Bubble.actionSize),
+        colors = IconButtonDefaults.iconButtonColors(contentColor = Design.Bubble.actionsColor),
+    ) {
+        Icon(imageVector = icon, contentDescription = description, modifier = Modifier.size(Design.Bubble.actionIconSize))
     }
 }
 
@@ -300,15 +308,33 @@ private fun deliveryCaption(delivery: EntryDelivery): String? = when (delivery.s
 @Composable
 private fun TypedCommandRow(canSend: Boolean, onSend: (String) -> Unit) {
     var text: String by rememberSaveable { mutableStateOf("") }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
+    val field: BoxLook = Design.CommandField.look
+    val shape: RoundedCornerShape = RoundedCornerShape(size = field.radius)
+    val placeholder: TextStyle = Design.CommandField.placeholder
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Design.Screen.commandBarGap)) {
+        BasicTextField(
             value = text,
             onValueChange = { text = it },
             modifier = Modifier.weight(1f),
-            placeholder = { Text(text = if (canSend) "Type a command" else "Connect to send a command") },
+            textStyle = placeholder.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             maxLines = 4,
+            decorationBox = { input: @Composable () -> Unit ->
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = Design.CommandField.height)
+                        .background(color = field.fill, shape = shape)
+                        .border(width = field.strokeWidth, color = field.stroke, shape = shape)
+                        .padding(paddingValues = Design.CommandField.padding),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (text.isEmpty()) {
+                        Text(text = if (canSend) "Type a command" else "Connect to send a command", style = placeholder)
+                    }
+                    input()
+                }
+            },
         )
-        Spacer(modifier = Modifier.width(Spacing.s))
         FilledIconButton(
             onClick = {
                 // Without a connection the text stays in the field.
@@ -316,8 +342,19 @@ private fun TypedCommandRow(canSend: Boolean, onSend: (String) -> Unit) {
                 text = ""
             },
             enabled = canSend && text.isNotBlank(),
+            modifier = Modifier.size(Design.SendButton.size),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = Design.SendButton.enabledFill,
+                contentColor = Design.SendButton.enabledIcon,
+                disabledContainerColor = Design.SendButton.disabledFill,
+                disabledContentColor = Design.SendButton.disabledIcon,
+            ),
         ) {
-            Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = "Send",
+                modifier = Modifier.size(Design.SendButton.iconSize),
+            )
         }
     }
 }

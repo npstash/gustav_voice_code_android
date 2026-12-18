@@ -273,3 +273,8 @@
 - 20261218-16 Opus-5.5 1427f032ccbb The changes of the hold go out in their own queue, in their order
 - 20261218-17 Opus-5.5 e452e8fd38ed The sound meter makes only the bands of the microphone and only the strength of the speech of the service
 - 20261218-18 Nestor 04082fd141db Version 0.3.2
+- 20261218-19 Nestor c81ac9a133d1 The Figma file figma/design.fig, saved with Save local copy, is the only source of the look of the views; the build reads it directly, without the Figma servers
+- 20261218-20 Nestor c81ac9a133d1 The design file gives the styles and the properties of each named component and state; the code keeps which parts a view has and their order; a new part starts in the code and then gets its layer in the design file
+- 20261218-21 Nestor c81ac9a133d1 tokens.json is generated from the design file and kept in the repository; run.sh build generates it before each build, and run.sh test checks that it agrees
+- 20261218-22 Nestor c81ac9a133d1 A layer of the design file that the app needs and that is missing stops the build with its name and its use; a layer that the app does not read gives a warning
+- 20261218-23 Opus-5.5 c81ac9a133d1 The design file marks the area of the animated background with the layer slot/background, and the states of the parts as variants of component sets

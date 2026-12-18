@@ -2,6 +2,7 @@ package io.github.npstash.gustaw.voicecode.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,9 +17,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,16 +27,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.ports.AudioInput
@@ -45,34 +43,42 @@ import io.github.npstash.gustaw.voicecode.core.view.DeviceView
 import io.github.npstash.gustaw.voicecode.core.view.DevicesAction
 import io.github.npstash.gustaw.voicecode.core.view.DevicesState
 import io.github.npstash.gustaw.voicecode.core.view.WAITING_TEXT
-import io.github.npstash.gustaw.voicecode.theme.Spacing
-import io.github.npstash.gustaw.voicecode.theme.signalColors
+import io.github.npstash.gustaw.voicecode.theme.ControlKind
+import io.github.npstash.gustaw.voicecode.theme.ControlState
+import io.github.npstash.gustaw.voicecode.theme.Design
+import io.github.npstash.gustaw.voicecode.theme.StateColors
 
 /** The number of entries that each list shows at one time. */
 private const val VISIBLE: Int = 3
-private val entryHeight: Dp = 36.dp
-private val buttonHeight: Dp = 48.dp
-private const val DISABLED_ALPHA: Float = 0.5f
 
 /** The buttons for the connection, the microphone and the voice. */
 @Composable
 internal fun ButtonRow(state: ConversationState, onAction: (ConversationAction) -> Unit) {
     val connecting: Boolean = state.connection == ConnectionState.Connecting || state.connection == ConnectionState.Reconnecting
-    Row(modifier = Modifier.fillMaxWidth().height(buttonHeight), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(Design.ControlButton.height),
+        horizontalArrangement = Arrangement.spacedBy(Design.Screen.buttonRowGap),
+    ) {
+        val connectionState: ControlState = when {
+            state.connection == ConnectionState.Connected -> ControlState.Active
+            connecting -> ControlState.Connecting
+            else -> ControlState.Inactive
+        }
+        val connectionColors: StateColors = Design.ControlButton.colors(kind = ControlKind.Connection, state = connectionState)
         ToggleButton(
             label = connectionLabel(state.connection),
             description = "Connection",
             on = state.canSetMic,
             active = state.connection == ConnectionState.Connected,
             enabled = true,
-            activeColor = signalColors.positive,
+            colors = connectionColors,
             onChange = { on -> onAction(if (on) ConversationAction.Connect else ConversationAction.Disconnect) },
-            modifier = Modifier.weight(1.4f),
+            modifier = Modifier.weight(1f),
         ) {
             if (connecting) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(Design.ControlButton.iconSize),
+                    color = connectionColors.content,
                     strokeWidth = 2.dp,
                 )
             }
@@ -83,7 +89,7 @@ internal fun ButtonRow(state: ConversationState, onAction: (ConversationAction) 
             on = state.micOn,
             active = state.micActive,
             enabled = state.canSetMic,
-            activeColor = signalColors.open,
+            colors = Design.ControlButton.colors(kind = ControlKind.Mic, state = if (state.micActive) ControlState.Active else ControlState.Inactive),
             onChange = { on -> onAction(ConversationAction.SetMic(on = on)) },
             modifier = Modifier.weight(1f),
         ) {
@@ -95,7 +101,7 @@ internal fun ButtonRow(state: ConversationState, onAction: (ConversationAction) 
             on = state.voiceOn,
             active = state.voiceActive,
             enabled = state.canSetVoice,
-            activeColor = signalColors.active,
+            colors = Design.ControlButton.colors(kind = ControlKind.Voice, state = if (state.voiceActive) ControlState.Active else ControlState.Inactive),
             onChange = { on -> onAction(ConversationAction.SetVoice(on = on)) },
             modifier = Modifier.weight(1f),
         ) {
@@ -106,10 +112,10 @@ internal fun ButtonRow(state: ConversationState, onAction: (ConversationAction) 
 
 @Composable
 private fun ButtonIcon(icon: ImageVector) {
-    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
+    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(Design.ControlButton.iconSize))
 }
 
-/** The icon shows the setting. The colour shows the fact. The outline keeps the button visible on each background. */
+/** The icon shows the setting. The colours show the fact. The outline keeps the button visible on each background. */
 @Composable
 private fun ToggleButton(
     label: String,
@@ -117,7 +123,7 @@ private fun ToggleButton(
     on: Boolean,
     active: Boolean,
     enabled: Boolean,
-    activeColor: Color,
+    colors: StateColors,
     onChange: (Boolean) -> Unit,
     modifier: Modifier,
     icon: @Composable () -> Unit,
@@ -126,22 +132,22 @@ private fun ToggleButton(
         checked = on,
         onCheckedChange = onChange,
         enabled = enabled,
-        shape = MaterialTheme.shapes.medium,
-        color = if (active) activeColor else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (active) signalColors.onSignal else MaterialTheme.colorScheme.onSurfaceVariant,
-        border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
-        modifier = modifier.fillMaxHeight().alpha(if (enabled) 1f else DISABLED_ALPHA).semantics {
+        shape = RoundedCornerShape(size = Design.ControlButton.radius),
+        color = colors.fill,
+        contentColor = colors.content,
+        border = BorderStroke(width = Design.ControlButton.strokeWidth, color = colors.stroke),
+        modifier = modifier.fillMaxHeight().alpha(if (enabled) 1f else Design.DISABLED_OPACITY).semantics {
             contentDescription = description
             stateDescription = (if (on) "on" else "off") + if (on && !active) ", not active" else ""
         },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = Spacing.s),
+            modifier = Modifier.padding(paddingValues = Design.ControlButton.padding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space = Spacing.xs, alignment = Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(space = Design.ControlButton.gap, alignment = Alignment.CenterHorizontally),
         ) {
             icon()
-            Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = label, style = Design.ControlButton.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -149,7 +155,7 @@ private fun ToggleButton(
 /** The list of the microphones and the list of the output devices, in one row. */
 @Composable
 internal fun DeviceLists(state: DevicesState, onAction: (DevicesAction) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Design.Screen.deviceRowGap)) {
         DeviceList(title = "Input", modifier = Modifier.weight(1f), enabled = state.available, inUse = 0, count = 2) {
             val own: String? = state.ownMicrophone?.name
             item(key = "automatic") {
@@ -223,14 +229,17 @@ private fun DeviceList(
             listState.animateScrollToItem(index = inUse - 1)
         }
     }
+    val shape: RoundedCornerShape = RoundedCornerShape(size = Design.DevicePanel.look.radius)
     Column(
         modifier = modifier
-            .alpha(if (enabled) 1f else DISABLED_ALPHA)
-            .background(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = PANEL_ALPHA), shape = MaterialTheme.shapes.medium)
-            .padding(all = Spacing.xs),
+            .alpha(if (enabled) 1f else Design.DISABLED_OPACITY)
+            .background(color = Design.DevicePanel.look.fill, shape = shape)
+            .border(width = Design.DevicePanel.look.strokeWidth, color = Design.DevicePanel.look.stroke, shape = shape)
+            .padding(paddingValues = Design.DevicePanel.padding),
+        verticalArrangement = Arrangement.spacedBy(Design.DevicePanel.gap),
     ) {
-        Text(text = title, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = Spacing.s))
-        LazyColumn(modifier = Modifier.fillMaxWidth().height(entryHeight * VISIBLE), state = listState, content = content)
+        Text(text = title, style = Design.DevicePanel.title, modifier = Modifier.padding(paddingValues = Design.DeviceItem.padding))
+        LazyColumn(modifier = Modifier.fillMaxWidth().height(Design.DeviceItem.height * VISIBLE), state = listState, content = content)
     }
 }
 
@@ -245,45 +254,28 @@ private fun DeviceRow(
     onClick: () -> Unit,
     dimmed: Boolean = false,
 ) {
+    val look: Design.DeviceLook = Design.DeviceItem.look(chosen = chosen, inUse = inUse)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(entryHeight)
-            .alpha(if (dimmed) DISABLED_ALPHA else 1f)
+            .height(Design.DeviceItem.height)
+            .alpha(if (dimmed) Design.DISABLED_OPACITY else 1f)
             .padding(vertical = 1.dp)
-            .background(
-                color = if (chosen) MaterialTheme.colorScheme.surface.copy(alpha = CHOSEN_ALPHA) else Color.Transparent,
-                shape = MaterialTheme.shapes.small,
-            )
+            .background(color = look.fill, shape = RoundedCornerShape(size = Design.DeviceItem.radius))
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 selected = chosen
                 if (inUse) stateDescription = "in use"
             }
-            .padding(horizontal = Spacing.s),
+            .padding(paddingValues = Design.DeviceItem.padding),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (inUse) FontWeight.Bold else null,
-            color = if (inUse) signalColors.active else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(text = name, style = look.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (note != null) {
-            Text(
-                text = note,
-                style = MaterialTheme.typography.labelSmall,
-                color = signalColors.caution,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(text = note, style = Design.DeviceItem.note, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
-
-private const val CHOSEN_ALPHA: Float = 0.6f
 
 private fun connectionLabel(connection: ConnectionState): String = when (connection) {
     ConnectionState.Disconnected, ConnectionState.Failed, ConnectionState.Replaced -> "Disconnected"

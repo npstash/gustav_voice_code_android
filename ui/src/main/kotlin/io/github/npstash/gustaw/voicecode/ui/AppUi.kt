@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.npstash.gustaw.voicecode.background.BackgroundStyle
+import io.github.npstash.gustaw.voicecode.background.FlameStyle
 import io.github.npstash.gustaw.voicecode.background.SoundFrame
 import io.github.npstash.gustaw.voicecode.background.VoiceBackground
 import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
@@ -35,6 +37,7 @@ import io.github.npstash.gustaw.voicecode.core.view.NavigationState
 import io.github.npstash.gustaw.voicecode.core.view.SettingsAction
 import io.github.npstash.gustaw.voicecode.core.view.SettingsState
 import io.github.npstash.gustaw.voicecode.core.view.Tone
+import io.github.npstash.gustaw.voicecode.theme.Design
 import io.github.npstash.gustaw.voicecode.theme.ToneColors
 import io.github.npstash.gustaw.voicecode.theme.VoiceCodeTheme
 
@@ -66,13 +69,22 @@ fun AppUi(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                NavigationBar {
+                NavigationBar(containerColor = Design.NavBar.fill) {
                     for (item in barItems) {
+                        val selected: Boolean = item.view == navigation.view
+                        val look: Design.NavLook = if (selected) Design.NavBar.selected else Design.NavBar.unselected
                         NavigationBarItem(
-                            selected = item.view == navigation.view,
+                            selected = selected,
                             onClick = { onNavigation(NavigationAction.Open(view = item.view)) },
                             icon = { Icon(imageVector = item.icon, contentDescription = null) },
-                            label = { Text(text = item.label) },
+                            label = { Text(text = item.label, style = look.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Design.NavBar.selected.icon,
+                                selectedTextColor = Design.NavBar.selected.label.color,
+                                indicatorColor = Design.NavBar.selected.indicator,
+                                unselectedIconColor = Design.NavBar.unselected.icon,
+                                unselectedTextColor = Design.NavBar.unselected.label.color,
+                            ),
                         )
                     }
                 }
@@ -83,9 +95,13 @@ fun AppUi(
                 VoiceBackground(
                     style = BackgroundStyle.entries.firstOrNull { it.id == settings.background } ?: BackgroundStyle.Plain,
                     color = toneColor(tone = conversation.tone),
+                    flames = designFlames,
                     moving = conversation.voiceActive,
                     sound = { sound().let { SoundFrame(bands = it.bands, speech = it.speech) } },
-                    modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
+                    // The area of the slot of the background in the design: from the edges of the screen and from the bar.
+                    modifier = Modifier
+                        .padding(bottom = padding.calculateBottomPadding())
+                        .padding(paddingValues = Design.Screen.background),
                 )
             }
             Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -108,6 +124,16 @@ fun AppUi(
         }
     }
 }
+
+private fun channels(color: Color): List<Float> = listOf(color.red, color.green, color.blue)
+
+/** The flames in the colours and on the line of the design. */
+private val designFlames: FlameStyle = FlameStyle(
+    edge = channels(color = Design.Flames.edge),
+    middle = channels(color = Design.Flames.middle),
+    core = channels(color = Design.Flames.core),
+    axis = Design.Flames.BASELINE,
+)
 
 private fun toneColor(tone: Tone): Color = when (tone) {
     Tone.Green -> ToneColors.green

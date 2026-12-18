@@ -88,7 +88,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - A call is active (REQ-010) → the voice cannot go on. It can go off.
   - A reconnect (REQ-004) or a call → the settings of the microphone and of the voice stay.
   - The user selects Disconnect, or the connection ends for good → both settings go back to on. Each Connect of the user starts with both on.
-- Each setting shall show as an icon, normal or crossed. The fact shall show as a colour: the microphone is red while its audio goes to the service, the voice is blue while the app can play speech, else each is gray.
+- Each setting shall show as an icon, normal or crossed. The fact shall show as the state of its button: active while the audio of the microphone goes to the service, or while the app can play speech; else inactive.
 - While the microphone or the voice is off, the app shall run no recording of the microphone, also after a reconnect (REQ-004) and after a call (REQ-010). A recording that the SDK starts in this state shall end in 1 s, and no audio of the microphone shall go out in this time.
 
 #### REQ-008 — Call mode
@@ -154,19 +154,19 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-029 — Background of the view Conversation
 
-- **Basic Flow:** The background of the view Conversation shall have the colour of the state. The entries and the device lists let it through: their backgrounds are 30 % opaque:
+- **Basic Flow:** The background of the view Conversation shall have the tone of the state. The entries and the device lists let it through:
 
-  | State | Colour |
+  | State | Tone |
   | --- | --- |
   | Connected, Listening, the agent is ready, the microphone and the voice are on: speech is a command | green |
-  | Speech is no command now: the transcription runs, the command is on its way, the agent works, a reply or a replay is spoken or waits, or the agent is not reachable | light red |
-  | The agent works and speech is a command (later, service issue #64) | light orange |
-  | The microphone is off; while the agent works or a reply is spoken, light red applies | blue |
+  | Speech is no command now: the transcription runs, the command is on its way, the agent works, a reply or a replay is spoken or waits, or the agent is not reachable | red |
+  | The agent works and speech is a command (later, service issue #64) | orange |
+  | The microphone is off; while the agent works or a reply is spoken, red applies | blue |
   | The voice is off, or a call is active | gray |
   | No connection, connecting or reconnecting | dark |
 
-- The background "Flames" shall show the sound in 16 frequency bands as flames. The flames stand on a horizontal line at 20 % of the height above the bottom. The flames grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the colour. The flames do not use the colour: they are always amber in the core and red at the edges. They cover the colour and the circle. The flames shall show only the sound of the microphone. They show it only while speech is a command (green or light orange). The circle shall show only the speech of the service while it is spoken, and not the sound of the microphone. Without sound, the circle breathes slowly while the voice is active.
-- **Alternative Flow:** The background "Plain" (BACKGROUND) has only the colour. With the voice off, without a connection, and in the power saving mode of the phone, the picture stands still.
+- The background "Flames" shall show the sound in 16 frequency bands as flames. The flames stand on a horizontal line. They grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the state. The flames have their own colours, not the tone. They cover the tone and the circle. The flames shall show only the sound of the microphone. They show it only while speech is a command (green or orange). The circle shall show only the speech of the service while it is spoken, and not the sound of the microphone. Without sound, the circle breathes slowly while the voice is active.
+- **Alternative Flow:** The background "Plain" (BACKGROUND) has only the tone. With the voice off, without a connection, and in the power saving mode of the phone, the picture stands still.
 
 #### REQ-019 — State
 
@@ -227,7 +227,7 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
-- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the colour of the state (REQ-029). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the tone of the state (REQ-029). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
 - **Actions:**
   - Connection button: Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184); Disconnect → the connection ends (REQ-002).
   - Microphone → mute or unmute (REQ-007; service REQ-175).
@@ -237,7 +237,7 @@ The views follow the principles of the user interface of the SRS of the project 
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app. At the top a status area with the height of three small lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The second line shows the latest action of the agent. The last line shows an error. The error stays in one line: a long error scrolls in its line. While the app can try again, Try now is at the right of the status area, also without an error. Its touch area has the full height of the status area. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. Connection is green when connected, else gray, with a ring while it connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use.
+- **Realization:** The first screen of the app, in the look of the design file (see "Design file"). At the top a status area with the height of three status lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The second line shows the latest action of the agent. The last line shows an error. The error stays in one line: a long error scrolls in its line. While the app can try again, Try now is at the right of the status area, also without an error. Its touch area has the full height of the status area. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. The button Connection shows a ring while the app connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use. Below them the frame of the conversation, with the newest entry at the bottom. A reply and a notice have the icons Copy and Replay beside the text. At the bottom the command field and the button Send. The animated background fills the area of the slot of the background.
 
 ### UI-02 — Commands
 
@@ -248,7 +248,7 @@ The views follow the principles of the user interface of the SRS of the project 
   - Select a choice, with a value if it needs one → the next output (service REQ-064 to REQ-066, REQ-189).
   - Back (`0`) → the step before.
 - **Feedback:** The output lines of the service. An error line of the service.
-- **Realization:** A screen of the app, with a button for each command and each choice.
+- **Realization:** A screen of the app, with a button for each command and each choice, in the tokens of the design file.
 
 ### UI-04 — Settings
 
@@ -256,7 +256,36 @@ The views follow the principles of the user interface of the SRS of the project 
 - **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029).
 - **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies. Switch a device on or off; swipe a device that is not connected to remove it (REQ-010).
 - **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid.
-- **Realization:** A screen of the app.
+- **Realization:** A screen of the app, in the tokens of the design file.
+
+### Design file
+
+The Figma file `figma/design.fig` gives the look of the views: each colour, size, gap, padding, corner, outline and text style. The owner edits it in Figma and saves it with "Save local copy" under the same name. The build reads it. A layer that this list names and the file does not have stops the build with the name of the layer and its use. A layer that the app does not read gives a warning. The sizes are in dp, the text sizes in sp.
+
+A path names a layer from its page. `>` separates two layers. `[name=value]` selects a variant of a component set.
+
+| Page | Layer | The app reads |
+| --- | --- | --- |
+| Tokens | `color/primary`, `color/onPrimary`, `color/primaryContainer`, `color/onPrimaryContainer`, `color/background`, `color/onBackground`, `color/surface`, `color/onSurface`, `color/surfaceVariant`, `color/onSurfaceVariant`, `color/outline`, `color/error`, `color/onError`, `color/positive`, `color/caution`, `color/active`, `color/onSignal` | The fill: the colours of the theme |
+| Tokens | `spacing/xs`, `spacing/s`, `spacing/m`, `spacing/l`, `spacing/xl` | The width |
+| Tokens | `radius/s`, `radius/m`, `radius/l` | The corner radius |
+| Tokens | `text/titleLarge`, `text/titleMedium`, `text/bodyLarge`, `text/bodyMedium`, `text/bodySmall`, `text/labelLarge`, `text/labelMedium`, `text/labelSmall` | The text size and the font weight: the text styles of the theme |
+| Tokens | `opacity/disabled` | The layer opacity of a part that the user cannot use now |
+| Components | `ControlButton[kind=connection, state=active\|inactive\|connecting]`, `ControlButton[kind=mic\|voice, state=active\|inactive]`, each with `label`; `mic` and `voice` with `icon` | The buttons Connection, Mic and Voice: fill, outline and the colour of `label` per state; height, corners, outline width, gap and side padding of `kind=connection, state=active`; size of `icon` of `kind=mic, state=active`; text style of `label` |
+| Components | `DevicePanel` with `title` | A device list: fill, outline, corners, gap, padding, the text style of the title |
+| Components | `DeviceItem[chosen=true\|false, inUse=true\|false]` with `label`; `chosen=false, inUse=false` also with `note` | A device in a list: the fill per choice, the colour and the weight of the name per use; height, corners, side padding and text size of `chosen=false, inUse=false`; the text style of the note "no voice link" |
+| Components | `ConversationPanel` | The frame of the conversation: fill, outline, corners, gap between entries, padding |
+| Components | `Bubble[kind=spoken\|typed\|notSent\|reply\|notice]` with `body > header` and `body > text`; `kind=reply` also with `actions > copy > glyph` | An entry of each kind: fill, corners, padding, hug or fill width, max width, the text styles of the header and of the text; the direction, the gap and the icon colour of `actions`, the touch size of `copy` and the size of `glyph` |
+| Components | `CommandField` with `placeholder` | The command field: fill, outline, corners, height, side padding, the text style of the hint |
+| Components | `SendButton[state=enabled\|disabled]` with `icon` | The button Send: fill and icon colour per state; the width and the icon size of `state=enabled` |
+| Components | `StatusArea` with `lines > agent`, `lines > action`, `lines > error`, and `retry` | The text style, the line height and the italic font of each status line and of Try now |
+| Components | `NavBar`; `NavItem[selected=true\|false]` with `indicator > icon` and `label` | The bar of the views: its fill; the mark, the icon colour and the text style of a selected and of another view |
+| Components | `Background[tone=green\|red\|orange\|blue\|gray\|dark]` | The fill: the tone of each state (REQ-029) |
+| Components | `Flames` with `flame/edge`, `flame/middle`, `flame/core` and `flame/baseline` | The fill of the edge, the middle and the core of a flame; the line of the flames: the middle of `flame/baseline` as a part of the height of `Flames`, from the bottom |
+| Screens | `screen/Conversation > Content` with `StatusArea`, `ButtonRow`, `DeviceRow`, `ConversationPanel` and `CommandBar` | The padding of the view and the gap between its parts; the gaps in `ButtonRow`, `DeviceRow` and `CommandBar` |
+| Screens | `screen/Conversation > slot/background`, `screen/Conversation > NavBar` | The area of the animated background: the distances of the slot from the left, top and right edges of the screen and from the top of `NavBar` |
+
+The layers above use auto layout where the app reads a gap, a padding or a direction. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
 
 ---
 

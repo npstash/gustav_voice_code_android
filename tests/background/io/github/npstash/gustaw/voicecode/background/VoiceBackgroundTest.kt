@@ -43,7 +43,7 @@ class VoiceBackgroundTest {
 
     private fun show(style: BackgroundStyle, color: MutableState<Color>, moving: MutableState<Boolean>) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { VoiceBackground(style = style, color = color.value, moving = moving.value, sound = sound) }
+        rule.setContent { VoiceBackground(style = style, color = color.value, flames = FlameStyle.Default, moving = moving.value, sound = sound) }
         rule.mainClock.advanceTimeByFrame()
     }
 

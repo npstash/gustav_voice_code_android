@@ -35,7 +35,7 @@ abstract class GenerateTokens : DefaultTask() {
         file.parentFile.mkdirs()
         file.writeText(
             "package io.github.npstash.gustaw.voicecode.theme\n\n" +
-                "/** The design tokens. The build makes this file from tokens.json. */\n" +
+                "/** The design tokens. The build makes this file from tokens.json; run.sh design-import makes tokens.json from the Figma file. */\n" +
                 "internal object Tokens {\n" + lines.joinToString(separator = "") { "    $it\n" } + "}\n",
         )
     }
@@ -56,12 +56,22 @@ abstract class GenerateTokens : DefaultTask() {
         val name: String = path.first() + path.drop(1).joinToString("") { it.replaceFirstChar(Char::uppercase) }
         val type: String = (element["\$type"] as? JsonPrimitive)?.content.orEmpty()
         val text: String = (value as? JsonPrimitive)?.content.orEmpty()
+        val number = Regex("-?[0-9]+(\\.[0-9]+)?")
         lines += when {
             type == "color" && Regex("#[0-9A-Fa-f]{6}").matches(text) ->
                 "const val $name: Long = 0xFF${text.drop(1).uppercase()}"
-            type == "dimension" && Regex("[0-9]+px").matches(text) ->
-                "const val $name: Int = ${text.removeSuffix("px")}"
-            else -> throw GradleException("The token ${path.joinToString(".")} has no supported type and value")
+            type == "color" && Regex("#[0-9A-Fa-f]{8}").matches(text) ->
+                "const val $name: Long = 0x${text.substring(7).uppercase()}${text.substring(1, 7).uppercase()}"
+            type == "dimension" && text.endsWith("px") && number.matches(text.removeSuffix("px")) ->
+                "const val $name: Float = ${text.removeSuffix("px")}f"
+            type == "number" && number.matches(text) -> "const val $name: Float = ${text}f"
+            type == "fontWeight" && Regex("[0-9]+").matches(text) -> "const val $name: Int = $text"
+            type == "boolean" && (text == "true" || text == "false") -> "const val $name: Boolean = $text"
+            type == "axis" && text == "row" -> "val $name: Axis = Axis.Row"
+            type == "axis" && text == "column" -> "val $name: Axis = Axis.Column"
+            else -> throw GradleException(
+                "The token ${path.joinToString(".")} has no supported type and value. Run: run.sh design-import",
+            )
         }
     }
 }

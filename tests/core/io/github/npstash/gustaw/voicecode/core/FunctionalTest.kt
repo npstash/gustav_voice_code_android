@@ -138,7 +138,7 @@ class FunctionalTest {
         val app = TestApp(scope = this)
         app.configStore.local =
             """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password",
-                "speech_side": "app"}"""
+                "later_key": "value"}"""
         connect(app = app)
         assertEquals(
             expected = setOf("protocol", "app_version"),

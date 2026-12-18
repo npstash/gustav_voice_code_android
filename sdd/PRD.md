@@ -38,7 +38,7 @@ Change the stable core of this document only through a pull request. User storie
 
 - A release build, a signing key and a store.
 - A storage of the conversation on the phone. The history is on the service.
-- A voice gate on the phone, and a speech of the replies made on the phone.
+- A voice gate on the phone.
 - The design in a design tool and the receiver of a wireless display. The app only gives the interfaces for them.
 - Other platforms than Android 14 and later.
 

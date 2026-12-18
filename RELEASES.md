@@ -78,11 +78,6 @@
 ### Functional changes
 - The audio mode and the headset stay while the app has no room (REQ-008, REQ-010).
 - A call of another app is found by its recording (REQ-008).
-- With the speech side app, the app checks the speech engine before each login. Without a usable engine, the service speaks (REQ-012).
-- After 3 speech items that the engine does not speak, the service speaks until the next Connect (REQ-012).
-
-### UI changes
-- The view Settings shows the result of the last check of the speech engine (UI-04).
 
 ### Bug fixes
 - An error of the local file is a problem of Settings. The app starts with the default values (REQ-026).
@@ -156,7 +151,7 @@
 - A foreground service keeps the connection with the screen off (REQ-006).
 - The app sends a continuous microphone stream in call mode (REQ-007, REQ-008, REQ-009).
 - The user selects the audio device. Without a selection the order is Bluetooth, wired headset, speaker (REQ-010).
-- The speech comes from the service or from the speech engine of the phone (REQ-011, REQ-012, REQ-013, REQ-014, REQ-015).
+- The service speaks the replies (REQ-011).
 - The app loads the history of the service at each connect and stores no conversation (REQ-016, REQ-017).
 - The user can type a command (REQ-018).
 - The settings are a default file and a local file (REQ-024, REQ-025, REQ-026, REQ-027).

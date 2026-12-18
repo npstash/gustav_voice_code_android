@@ -266,3 +266,4 @@
 - 20261218-09 Fable-5.2 e27f44f44538 The glow of the circle has a limit for each colour, so that white text keeps a contrast of 3:1; the limit makes the glow smaller only on green, light orange and gray, at full speech and near the top of the pulse
 - 20261218-10 Opus-5.5 9c005383dfe2 The strength of speech of the microphone has its own loudness range, 15 dB lower than that of the service; the loudness counts as speech for 300 ms after the detector found speech
 - 20261218-11 Nestor ee9b397da412 Version 0.3.2
+- 20261218-12 Nestor fbb97b9a8c40 The circle shows only the speech of the service, not the sound of the microphone; this replaces 20261218-10

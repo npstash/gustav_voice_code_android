@@ -437,7 +437,7 @@ class FunctionalTest {
     }
 
     @Test
-    fun theSpeechOfTheServiceMovesOnlyTheCircleAndTheMicrophoneMovesTheFlames() = runTest {
+    fun theSpeechOfTheServiceMovesOnlyTheCircleAndTheMicrophoneMovesOnlyTheFlames() = runTest {
         val app = TestApp(scope = this)
         connect(app = app)
         startItems(app = app)
@@ -450,6 +450,6 @@ class FunctionalTest {
         runCurrent()
         val heard: SoundLevel = app.core.sound()
         assertEquals(expected = List(size = SoundLevel.BANDS) { 0.1f }, actual = heard.bands)
-        assertEquals(expected = 0.1f, actual = heard.speech)
+        assertEquals(expected = 0f, actual = heard.speech)
     }
 }

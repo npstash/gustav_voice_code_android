@@ -35,7 +35,6 @@ data class LoginError(
 @Serializable
 data class Hello(
     val protocol: Int,
-    @SerialName("speech_side") val speechSide: SpeechSide? = null,
     @SerialName("app_version") val appVersion: String? = null,
 )
 
@@ -45,7 +44,6 @@ data class Welcome(
     val conversation: String,
     val user: String,
     val administrator: Boolean,
-    @SerialName("speech_side") val speechSide: SpeechSide,
     /** A new value for each accepted Hello. Each item of the service has the value of its load. */
     val load: Int,
 )
@@ -62,25 +60,6 @@ data class CommandRun(
     val command: String,
     val choice: Int? = null,
     val value: String? = null,
-)
-
-@Serializable
-enum class PlaybackEvent {
-    @SerialName("started")
-    Started,
-
-    @SerialName("ended")
-    Ended,
-
-    @SerialName("failed")
-    Failed,
-}
-
-@Serializable
-data class PlaybackReport(
-    val output: String,
-    val index: Int,
-    val event: PlaybackEvent,
 )
 
 /** Active: the service speaks nothing until the hold ends, and drops the speech of this time. */

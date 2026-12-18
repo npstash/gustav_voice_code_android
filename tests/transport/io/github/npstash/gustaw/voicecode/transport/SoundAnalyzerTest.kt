@@ -11,11 +11,16 @@ import kotlin.test.assertTrue
 
 class SoundAnalyzerTest {
     private var now: Long = 0
-    private var speech: Boolean = true
-    private val analyzer = SoundAnalyzer(isSpeech = { speech }, clock = { now })
+    private val analyzer = SoundAnalyzer(speech = true, clock = { now })
 
     /** 200 ms of a tone in buffers of 10 ms. */
-    private fun feed(hz: Double, loudness: Double, rate: Int = 48_000, channels: Int = 1) {
+    private fun feed(
+        hz: Double,
+        loudness: Double,
+        rate: Int = 48_000,
+        channels: Int = 1,
+        analyzer: SoundAnalyzer = this.analyzer,
+    ) {
         val size: Int = rate / 100
         for (part in 0 until 20) {
             val buffer: ByteBuffer = ByteBuffer.allocateDirect(size * 2 * channels).order(ByteOrder.LITTLE_ENDIAN)
@@ -53,12 +58,11 @@ class SoundAnalyzerTest {
     }
 
     @Test
-    fun noSpeechSilenceAndAnOldSoundGiveNoStrength() {
-        speech = false
-        feed(hz = 300.0, loudness = 0.5)
-        assertEquals(expected = 0f, actual = analyzer.level().speech)
-        assertTrue(actual = analyzer.level().bands.max() > 0f)
-        speech = true
+    fun anAnalyzerWithoutSpeechSilenceAndAnOldSoundGiveNoStrength() {
+        val bandsOnly = SoundAnalyzer(speech = false, clock = { now })
+        feed(hz = 300.0, loudness = 0.5, analyzer = bandsOnly)
+        assertEquals(expected = 0f, actual = bandsOnly.level().speech)
+        assertTrue(actual = bandsOnly.level().bands.max() > 0f)
         feed(hz = 300.0, loudness = 0.0)
         assertEquals(expected = 0f, actual = analyzer.level().speech)
         assertEquals(expected = 0f, actual = analyzer.level().bands.max())

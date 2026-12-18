@@ -71,9 +71,6 @@ class SessionTest {
     @Test
     fun aConnectCallsLoginJoinAndHelloInThisOrder() = runTest {
         val setup = Setup(scope = this)
-        setup.app.configStore.local =
-            """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password",
-                "speech_side": "app"}"""
         assertEquals(expected = ConnectStart.Started, actual = setup.app.core.session.connect())
         assertEquals(expected = ConnectStart.Active, actual = setup.app.core.session.connect())
         runCurrent()
@@ -83,11 +80,9 @@ class SessionTest {
             actual = setup.app.link.calls,
         )
         assertEquals(expected = "tester", actual = setup.app.link.loginRequests.single().user)
+        // Hello has only the protocol and the version of the app.
         val hello: JsonObject = Json.parseToJsonElement(setup.app.link.rpc(method = RpcMethod.Hello).single()).jsonObject
-        assertEquals(
-            expected = Json.parseToJsonElement("""{"protocol": 1, "speech_side": "app", "app_version": "0.0.0-test"}"""),
-            actual = hello,
-        )
+        assertEquals(expected = Json.parseToJsonElement("""{"protocol": 1, "app_version": "0.0.0-test"}"""), actual = hello)
         assertEquals(expected = listOf("start", "update:Connected"), actual = setup.app.foreground.calls)
 
         // The start items follow the item Connected, in their order.
@@ -1473,79 +1468,5 @@ class SessionTest {
         runCurrent()
         assertTrue(actual = setup.state.voiceOn)
         assertEquals(expected = true, actual = link.voiceOn)
-    }
-
-    @Test
-    fun withTheSpeechSideAppTheStopOfAReplayCutsOnlyItsItems() = runTest {
-        val setup = Setup(scope = this)
-        setup.app.configStore.local =
-            """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password",
-                "speech_side": "app"}"""
-        setup.app.core.session.connect()
-        runCurrent()
-        setup.app.speechEngine.speakTime = 1.seconds
-        val link = setup.app.link
-        val spoken: List<String> = setup.app.speechEngine.spoken
-        link.content(json = Examples.state(seq = 1, replay = 7))
-        link.speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "One.", replay = 7))
-        link.speech(json = Examples.speech(output = "o1", index = 1, last = true, text = "Two.", replay = 7))
-        advanceTimeBy(delayTime = 500.milliseconds)
-        // The service shows another replay: the first one stops at once, with no more report.
-        link.content(json = Examples.state(seq = 2, replay = 8))
-        link.speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Three.", replay = 8))
-        link.speech(json = Examples.speech(output = "o1", index = 1, last = true, text = "Two.", replay = 7))
-        advanceTimeBy(delayTime = 3.seconds)
-        assertEquals(expected = listOf("en:One.", "stop", "en:Three."), actual = spoken)
-        assertEquals(expected = 3, actual = link.rpc(method = RpcMethod.Playback).size)
-
-        // The stop of a replay that waits does not cut the output that plays.
-        link.speech(json = Examples.speech(output = "o3", index = 0, last = true, text = "A reply."))
-        runCurrent()
-        setup.app.core.session.replay(entry = 9, active = false)
-        advanceTimeBy(delayTime = 3.seconds)
-        assertEquals(expected = listOf("en:One.", "stop", "en:Three.", "en:A reply."), actual = spoken)
-        assertEquals(expected = 5, actual = link.rpc(method = RpcMethod.Playback).size)
-    }
-
-    @Test
-    fun withTheSpeechSideAppAHoldGoesOutBeforeThePlayerStopsAndDropsItsItems() = runTest {
-        val setup = Setup(scope = this)
-        setup.app.configStore.local =
-            """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password",
-                "speech_side": "app"}"""
-        setup.app.core.session.connect()
-        runCurrent()
-        setup.app.link.content(json = Examples.catalog(seq = 1))
-        setup.app.speechEngine.speakTime = 1.seconds
-        setup.app.link.speech(json = Examples.speech(output = "o1", index = 0, last = false, text = "One."))
-        setup.app.link.speech(json = Examples.speech(output = "o1", index = 1, last = true, text = "Two."))
-        advanceTimeBy(delayTime = 500.milliseconds)
-        setup.app.gate.open.value = false
-        advanceTimeBy(delayTime = 2.seconds)
-        // The hold is the next call after the start of the first item. No report comes for the dropped items.
-        val calls: List<String> = setup.app.link.rpcCalls
-            .filter { it.method == RpcMethod.Hold || it.method == RpcMethod.Playback }
-            .map { call ->
-                val json: JsonObject = Json.parseToJsonElement(call.payload).jsonObject
-                if (call.method == RpcMethod.Hold) "hold ${json["active"]}" else "${json["index"]} ${json["event"]}"
-            }
-        assertEquals(expected = listOf("0 \"started\"", "hold true"), actual = calls)
-        assertEquals(expected = listOf("en:One.", "stop"), actual = setup.app.speechEngine.spoken)
-
-        // An item that comes during the hold is dropped.
-        setup.app.link.speech(json = Examples.speech(output = "o2", index = 0, last = true, text = "Three."))
-        advanceTimeBy(delayTime = 2.seconds)
-        assertEquals(expected = listOf("en:One.", "stop"), actual = setup.app.speechEngine.spoken)
-        assertEquals(expected = 1, actual = setup.app.link.rpc(method = RpcMethod.Playback).size)
-
-        // After the hold, the app speaks each new output.
-        setup.app.gate.open.value = true
-        runCurrent()
-        assertEquals(expected = """{"active":false}""", actual = setup.app.link.rpc(method = RpcMethod.Hold).last())
-        setup.app.link.speech(json = Examples.speech(output = "o3", index = 0, last = false, text = "One."))
-        setup.app.link.speech(json = Examples.speech(output = "o3", index = 1, last = true, text = "Two."))
-        advanceTimeBy(delayTime = 3.seconds)
-        assertEquals(expected = listOf("en:One.", "stop", "en:One.", "en:Two."), actual = setup.app.speechEngine.spoken)
-        assertEquals(expected = 5, actual = setup.app.link.rpc(method = RpcMethod.Playback).size)
     }
 }

@@ -18,9 +18,6 @@ sealed interface Parsed<out T> {
     data class Invalid(val reason: String) : Parsed<Nothing>
 }
 
-/** What the app knows of a speech item that it cannot play. */
-data class BrokenSpeech(val load: Int, val output: String, val index: Int, val last: Boolean)
-
 /** The place of a content item in the order of its load. */
 data class ContentPlace(val load: Int, val seq: Long)
 
@@ -28,7 +25,6 @@ data class ContentPlace(val load: Int, val seq: Long)
 object Wire {
     private val contentTypes: Set<String> =
         setOf("state", "entry", "history_end", "delivery", "catalog", "command_output", "app.connection")
-    private val speechTypes: Set<String> = setOf("speech", "sounds")
 
     private val json: Json = Json {
         ignoreUnknownKeys = true
@@ -76,37 +72,11 @@ object Wire {
         }
     }
 
-    fun parseSpeech(text: String): Parsed<SpeechTopicItem> =
-        parseTyped(text = text, types = speechTypes, strategy = SpeechTopicItem.serializer())
-
-    /**
-     * The output, the index and the mark `last` of a speech item that is not valid, if the text has them.
-     * The app reports such an item as failed, so that the service does not wait for it.
-     */
-    fun brokenSpeech(text: String): BrokenSpeech? {
-        val element: JsonObject = jsonObject(text = text) ?: return null
-        val type: JsonPrimitive? = element["type"] as? JsonPrimitive
-        val output: JsonPrimitive? = element["output"] as? JsonPrimitive
-        val index: Int? = number(element = element, key = "index")?.toIntOrNull()
-        val load: Int? = number(element = element, key = "load")?.toIntOrNull()
-        if (type?.content != "speech" || output == null || !output.isString || index == null || load == null) {
-            return null
-        }
-        return BrokenSpeech(
-            load = load,
-            output = output.content,
-            index = index,
-            last = (element["last"] as? JsonPrimitive)?.content == "true",
-        )
-    }
-
     /** The JSON of the item: the text of the service if the item came from it, else the text that the app writes. */
     fun content(item: ContentItem): String = item.source ?: encodeContent(item = item)
 
     /** The JSON that the app writes for the item. A value that the app does not know is written as `unknown`. */
     fun encodeContent(item: ContentItem): String = json.encodeToString(ContentItem.serializer(), item)
-
-    fun speech(item: SpeechTopicItem): String = json.encodeToString(SpeechTopicItem.serializer(), item)
 
     fun loginRequest(request: LoginRequest): String = json.encodeToString(LoginRequest.serializer(), request)
 
@@ -121,8 +91,6 @@ object Wire {
     fun typedCommand(command: TypedCommand): String = json.encodeToString(TypedCommand.serializer(), command)
 
     fun commandRun(run: CommandRun): String = json.encodeToString(CommandRun.serializer(), run)
-
-    fun playbackReport(report: PlaybackReport): String = json.encodeToString(PlaybackReport.serializer(), report)
 
     fun hold(hold: Hold): String = json.encodeToString(Hold.serializer(), hold)
 

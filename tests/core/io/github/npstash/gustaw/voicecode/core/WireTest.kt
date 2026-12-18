@@ -2,7 +2,6 @@ package io.github.npstash.gustaw.voicecode.core
 
 import io.github.npstash.gustaw.voicecode.core.channel.toJson
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
-import io.github.npstash.gustaw.voicecode.core.model.BrokenSpeech
 import io.github.npstash.gustaw.voicecode.core.model.CatalogItem
 import io.github.npstash.gustaw.voicecode.core.model.ChoiceInput
 import io.github.npstash.gustaw.voicecode.core.model.CommandOutputItem
@@ -15,12 +14,8 @@ import io.github.npstash.gustaw.voicecode.core.model.DeliveryResult
 import io.github.npstash.gustaw.voicecode.core.model.EntryItem
 import io.github.npstash.gustaw.voicecode.core.model.EntryKind
 import io.github.npstash.gustaw.voicecode.core.model.HistoryEndItem
+import io.github.npstash.gustaw.voicecode.core.model.Hello
 import io.github.npstash.gustaw.voicecode.core.model.Parsed
-import io.github.npstash.gustaw.voicecode.core.model.SoundsItem
-import io.github.npstash.gustaw.voicecode.core.model.SpeechItem
-import io.github.npstash.gustaw.voicecode.core.model.SpeechKind
-import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
-import io.github.npstash.gustaw.voicecode.core.model.SpeechTopicItem
 import io.github.npstash.gustaw.voicecode.core.model.StateItem
 import io.github.npstash.gustaw.voicecode.core.model.Wire
 import kotlin.reflect.KClass
@@ -112,31 +107,16 @@ class WireTest {
         val content: Parsed<ContentItem> =
             Wire.parseContent(text = """{"type": "later_type", "seq": 1, "time": "${Examples.TIME}"}""")
         assertEquals(expected = Parsed.UnknownType(type = "later_type"), actual = content)
-        val speech: Parsed<SpeechTopicItem> = Wire.parseSpeech(text = Examples.state(seq = 1))
-        assertEquals(expected = Parsed.UnknownType(type = "state"), actual = speech)
     }
 
     @Test
-    fun eachSpeechItemGivesItsTypeAndTheSameJson() {
-        val parts = """[{"text": "Open ", "language": "en"}, {"text": "plik", "language": "pl"}]"""
-        val speech: String = Examples.speech(output = "o1", index = 0, last = false, text = "Open plik", parts = parts)
-        val cases: Map<String, KClass<out SpeechTopicItem>> = mapOf(
-            speech to SpeechItem::class,
-            Examples.sound(output = "o2", number = 2) to SpeechItem::class,
-            Examples.SOUNDS to SoundsItem::class,
+    fun helloHasOnlyTheProtocolAndTheVersionAndWelcomeNeedsItsLoad() {
+        assertEquals(
+            expected = parse(text = """{"protocol": 1, "app_version": "1.2.3"}"""),
+            actual = parse(text = Wire.hello(hello = Hello(protocol = 1, appVersion = "1.2.3"))),
         )
-        for ((json, type) in cases) {
-            val parsed: Parsed<SpeechTopicItem> = Wire.parseSpeech(text = json)
-            assertIs<Parsed.Item<SpeechTopicItem>>(parsed, json)
-            assertEquals(expected = type, actual = parsed.item::class)
-            assertEquals(expected = parse(text = json), actual = parse(text = Wire.speech(item = parsed.item)))
-        }
-        assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = speech, field = "parts")))
-        assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = Examples.SOUNDS, field = "sounds")))
-        assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = speech, field = "load")))
-        assertIs<Parsed.Invalid>(Wire.parseSpeech(text = without(json = Examples.SOUNDS, field = "load")))
         val welcome = """{"protocol": 1, "conversation": "livekit/tester", "user": "tester", "administrator": true,
-            "speech_side": "app", "load": 7}"""
+            "load": 7, "later_field": 1}"""
         assertEquals(expected = 7, actual = Wire.parseWelcome(text = welcome)?.load)
         assertEquals(expected = null, actual = Wire.parseWelcome(text = without(json = welcome, field = "load")))
     }
@@ -167,10 +147,6 @@ class WireTest {
             actual = output is Parsed.Item &&
                 (output.item as CommandOutputItem).choices.last().input == ChoiceInput.Unknown,
         )
-        val speech: Parsed<SpeechTopicItem> = Wire.parseSpeech(
-            text = Examples.speech(output = "o1", index = 0, last = true, text = "Hi.").replace("\"reply\"", "\"status\""),
-        )
-        assertTrue(actual = speech is Parsed.Item && (speech.item as SpeechItem).kind == SpeechKind.Unknown)
         // A receiver of the content channel gets the value of the service, not a value of the app.
         assertEquals(expected = "\"Sleeping\"", actual = parse(text = stateItem.toJson()).getValue("state").toString())
         assertEquals(
@@ -197,23 +173,6 @@ class WireTest {
     }
 
     @Test
-    fun aSpeechItemThatIsNotValidStillGivesItsOutputAndIndex() {
-        val speech: String = Examples.speech(output = "o1", index = 3, last = true, text = "Hi.")
-        assertEquals(
-            expected = BrokenSpeech(load = 1, output = "o1", index = 3, last = true),
-            actual = Wire.brokenSpeech(text = without(json = speech, field = "parts")),
-        )
-        assertEquals(
-            expected = BrokenSpeech(load = 1, output = "o1", index = 3, last = false),
-            actual = Wire.brokenSpeech(text = without(json = speech, field = "last")),
-        )
-        assertEquals(expected = null, actual = Wire.brokenSpeech(text = without(json = speech, field = "output")))
-        assertEquals(expected = null, actual = Wire.brokenSpeech(text = without(json = speech, field = "load")))
-        assertEquals(expected = null, actual = Wire.brokenSpeech(text = Examples.SOUNDS))
-        assertEquals(expected = null, actual = Wire.brokenSpeech(text = "not JSON"))
-    }
-
-    @Test
     fun theConnectionItemHasTheEnvelopeOfTheService() {
         val item = ConnectionItem(
             time = Examples.TIME,
@@ -221,14 +180,13 @@ class WireTest {
             connection = ConnectionState.Connected,
             user = "tester",
             administrator = true,
-            speechSide = SpeechSide.App,
         )
         val json: JsonObject = parse(text = Wire.content(item = item))
         assertEquals(
             expected = parse(
                 text = """{"type": "app.connection", "seq": 0, "time": "${Examples.TIME}", "load": 4,
                     "connection": "Connected",
-                    "message": null, "user": "tester", "administrator": true, "speech_side": "app"}""",
+                    "message": null, "user": "tester", "administrator": true}""",
             ),
             actual = json,
         )

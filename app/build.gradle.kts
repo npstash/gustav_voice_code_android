@@ -54,7 +54,6 @@ abstract class ManifestCheck : DefaultTask() {
     fun check() {
         val text: String = manifest.get().asFile.readText()
         val needed: List<String> = listOf(
-            "android.intent.action.TTS_SERVICE",
             "android.permission.RECORD_AUDIO",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE",
             "android.permission.WAKE_LOCK",

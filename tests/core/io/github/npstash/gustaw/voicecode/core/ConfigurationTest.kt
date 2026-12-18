@@ -6,7 +6,6 @@ import io.github.npstash.gustaw.voicecode.core.config.Configuration
 import io.github.npstash.gustaw.voicecode.core.config.LoadedConfig
 import io.github.npstash.gustaw.voicecode.core.config.SetResult
 import io.github.npstash.gustaw.voicecode.core.config.ValueSource
-import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -23,7 +22,6 @@ class ConfigurationTest {
     fun withoutALocalFileEachValueIsTheDefault() {
         val loaded: LoadedConfig = Configuration(store = FakeConfigStore(local = null)).load()
         assertEquals(expected = "", actual = loaded.config.serviceUrl)
-        assertEquals(expected = SpeechSide.Service, actual = loaded.config.speechSide)
         assertEquals(expected = 10.seconds, actual = loaded.config.loginTimeout)
         assertEquals(expected = 5.seconds, actual = loaded.config.rejoinInterval)
         assertEquals(expected = 500, actual = loaded.config.chatEntriesMax)
@@ -39,12 +37,11 @@ class ConfigurationTest {
     fun validLocalValuesWinAndOtherValuesGiveTheDefaultWithAReason() {
         val store = FakeConfigStore(
             local = """{"service_url": "http://voice-code.example.org", "user": "tester", "password": "example-password",
-                "speech_side": "app", "login_timeout_s": 2.5, "rejoin_interval_s": 0, "chat_entries_max": 60.5,
+                "login_timeout_s": 2.5, "rejoin_interval_s": 0, "chat_entries_max": 60.5,
                 "later_key": true, "theme": "dark"}""",
         )
         val loaded: LoadedConfig = Configuration(store = store).load()
         assertEquals(expected = "tester", actual = loaded.config.user)
-        assertEquals(expected = SpeechSide.App, actual = loaded.config.speechSide)
         assertEquals(expected = 2.5.seconds, actual = loaded.config.loginTimeout)
         assertEquals(expected = "", actual = loaded.config.serviceUrl)
         assertEquals(expected = 5.seconds, actual = loaded.config.rejoinInterval)
@@ -54,7 +51,8 @@ class ConfigurationTest {
             actual = loaded.problems.map { it.key }.toSet(),
         )
         assertTrue(actual = loaded.problems.all { it.reason.isNotEmpty() })
-        assertEquals(expected = listOf("later_key", "theme"), actual = loaded.unknownKeys)
+        // A key that the app does not know gives no value and no problem.
+        assertEquals(expected = ConfigKey.entries, actual = loaded.values.map { it.key })
         val sources: Map<ConfigKey, ValueSource> = loaded.values.associate { it.key to it.source }
         assertEquals(expected = ValueSource.Local, actual = sources[ConfigKey.User])
         assertEquals(expected = ValueSource.Default, actual = sources[ConfigKey.ServiceUrl])
@@ -78,7 +76,6 @@ class ConfigurationTest {
             ConfigKey.ServiceUrl to listOf("https://voice-code.example.org", "https://voice-code.example.org:8443", ""),
             ConfigKey.User to listOf("a", "user_01-x", "a".repeat(32)),
             ConfigKey.Password to listOf("with space \" and quote"),
-            ConfigKey.SpeechSide to listOf("service", "app"),
             ConfigKey.LoginTimeoutS to listOf("1", "60", "2.5"),
             ConfigKey.RejoinIntervalS to listOf("1", "300"),
             ConfigKey.ChatEntriesMax to listOf("50", "5000"),
@@ -92,7 +89,6 @@ class ConfigurationTest {
                 "https://voice-code.example.org?x=1",
             ),
             ConfigKey.User to listOf("Upper", "a".repeat(33), "with space", "dot.name"),
-            ConfigKey.SpeechSide to listOf("phone"),
             ConfigKey.LoginTimeoutS to listOf("0", "61", "ten"),
             ConfigKey.RejoinIntervalS to listOf("0.5", "301"),
             ConfigKey.ChatEntriesMax to listOf("49", "5001", "100.5"),
@@ -111,7 +107,7 @@ class ConfigurationTest {
 
     @Test
     fun theLocalFileGetsOnlyTheKeysThatDiffer() {
-        val store = FakeConfigStore(local = """{"user": "tester", "speech_side": "service", "later_key": 1}""")
+        val store = FakeConfigStore(local = """{"user": "tester", "chat_entries_max": 500, "later_key": 1}""")
         val configuration = Configuration(store = store)
         assertEquals(expected = SetResult.Written, actual = configuration.set(key = ConfigKey.LoginTimeoutS, text = "20"))
         assertEquals(expected = setOf("user", "login_timeout_s", "later_key"), actual = localKeys(store = store).keys)
@@ -124,7 +120,7 @@ class ConfigurationTest {
 
         // A value that is not valid changes nothing.
         val writes: Int = store.writes
-        assertIs<SetResult.NotValid>(configuration.set(key = ConfigKey.SpeechSide, text = "phone"))
+        assertIs<SetResult.NotValid>(configuration.set(key = ConfigKey.LoginTimeoutS, text = "0"))
         assertEquals(expected = writes, actual = store.writes)
     }
 

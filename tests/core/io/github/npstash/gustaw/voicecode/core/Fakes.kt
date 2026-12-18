@@ -4,7 +4,6 @@ import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ContentItem
 import io.github.npstash.gustaw.voicecode.core.model.LoginRequest
 import io.github.npstash.gustaw.voicecode.core.model.LoginResult
-import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
 import io.github.npstash.gustaw.voicecode.core.channel.ContentReceiver
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.AudioDevice
@@ -14,7 +13,6 @@ import io.github.npstash.gustaw.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustaw.voicecode.core.ports.AudioInput
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
-import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
 import io.github.npstash.gustaw.voicecode.core.ports.LocalText
 import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
@@ -23,16 +21,11 @@ import io.github.npstash.gustaw.voicecode.core.ports.LoginOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.Permissions
-import io.github.npstash.gustaw.voicecode.core.ports.PlayResult
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustaw.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
-import io.github.npstash.gustaw.voicecode.core.ports.SoundData
 import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustaw.voicecode.core.ports.SoundMeter
-import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
-import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
-import io.github.npstash.gustaw.voicecode.core.ports.Topic
 import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import java.time.Instant
 import kotlin.time.Duration
@@ -48,7 +41,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 
-const val DEFAULTS_JSON: String = """{"service_url": "", "user": "", "password": "", "speech_side": "service",
+const val DEFAULTS_JSON: String = """{"service_url": "", "user": "", "password": "",
     "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500, "background": "flames"}"""
 
 const val LOCAL_JSON: String =
@@ -73,7 +66,6 @@ class FakeServiceLink : ServiceLink {
 
     /** The audio of the call is on. The call `stopAudio` is in the list only if it switched the audio off. */
     var audioOn: Boolean = false
-    var welcomeSpeechSide: SpeechSide? = null
     var administrator: Boolean = true
     var rpcAnswer: (RpcCall) -> RpcOutcome? = { null }
 
@@ -96,11 +88,7 @@ class FakeServiceLink : ServiceLink {
     }
 
     fun content(json: String) {
-        emit(event = LinkEvent.TextItem(topic = Topic.Content, text = json))
-    }
-
-    fun speech(json: String) {
-        emit(event = LinkEvent.TextItem(topic = Topic.Speech, text = json))
+        emit(event = LinkEvent.TextItem(text = json))
     }
 
     fun count(call: String): Int = calls.count { it == call }
@@ -167,22 +155,15 @@ class FakeServiceLink : ServiceLink {
             return answer
         }
         if (method == RpcMethod.Hello) {
-            val side: String = when (welcomeSpeechSide ?: helloSpeechSide(payload = payload)) {
-                SpeechSide.Service -> "service"
-                SpeechSide.App -> "app"
-            }
             delay(duration = helloTime)
             load += 1
             return RpcOutcome.Answer(
                 payload = """{"protocol": 1, "conversation": "livekit/tester", "user": "tester",
-                    "administrator": $administrator, "speech_side": "$side", "load": $load, "later_field": 1}""",
+                    "administrator": $administrator, "load": $load, "later_field": 1}""",
             )
         }
         return RpcOutcome.Answer(payload = """{"request": null}""")
     }
-
-    private fun helloSpeechSide(payload: String): SpeechSide =
-        if (payload.contains("\"speech_side\":\"app\"")) SpeechSide.App else SpeechSide.Service
 }
 
 class FakeAudioDevices : AudioDevices {
@@ -239,66 +220,6 @@ class FakeAudioDevices : AudioDevices {
     }
 }
 
-class FakeSpeechEngine : SpeechEngine {
-    val languages: MutableSet<String> = mutableSetOf("en", "pl")
-
-    /** The texts that fail. */
-    val failing: MutableSet<String> = mutableSetOf()
-
-    /** Each text with its language, and the stops, in their order. */
-    val spoken: MutableList<String> = mutableListOf()
-    var speakTime: Duration = 100.milliseconds
-
-    /** The name of the engine that the app can use, or null if no engine starts for the app. */
-    var engineName: String? = "Test engine"
-    var prepares: Int = 0
-
-    override suspend fun prepare(languages: List<String>): EngineCheck {
-        prepares += 1
-        val name: String = engineName ?: return EngineCheck.NotUsable(reason = "no engine starts")
-        val missing: List<String> = languages.filter { it !in this.languages }
-        return if (missing.isEmpty()) EngineCheck.Usable(name = name) else EngineCheck.NotUsable(reason = "no voice for $missing")
-    }
-
-    override suspend fun canSpeak(language: String): Boolean = language in languages
-
-    override suspend fun speak(text: String, language: String): PlayResult {
-        spoken += "$language:$text"
-        delay(duration = speakTime)
-        return if (text in failing) PlayResult.Failed else PlayResult.Done
-    }
-
-    override fun stop() {
-        spoken += "stop"
-    }
-
-    override fun shutdown() {
-        spoken += "shutdown"
-    }
-}
-
-class FakeSoundPlayer : SoundPlayer {
-    val loaded: MutableMap<Int, Int> = mutableMapOf()
-    val played: MutableList<Int> = mutableListOf()
-
-    override fun load(sounds: List<SoundData>) {
-        for (sound in sounds) {
-            loaded[sound.number] = sound.wav.size
-        }
-    }
-
-    override suspend fun play(number: Int): PlayResult {
-        if (number !in loaded) {
-            return PlayResult.Failed
-        }
-        played += number
-        delay(duration = 50.milliseconds)
-        return PlayResult.Done
-    }
-
-    override fun stop() = Unit
-}
-
 class FakeNetwork : NetworkWatch {
     private val mutableChanges: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
     override val changes: Flow<Unit> = mutableChanges
@@ -310,7 +231,7 @@ class FakeNetwork : NetworkWatch {
 }
 
 class FakeSoundMeter : SoundMeter {
-    override fun microphone(): SoundLevel = SoundLevel(bands = List(size = SoundLevel.BANDS) { 0.1f }, speech = 0.1f)
+    override fun microphone(): List<Float> = List(size = SoundLevel.BANDS) { 0.1f }
 
     override fun service(): SoundLevel = SoundLevel(bands = List(size = SoundLevel.BANDS) { 0.9f }, speech = 0.9f)
 }
@@ -437,8 +358,6 @@ class ListReceiver : ContentReceiver {
 class TestApp(scope: TestScope) {
     val link: FakeServiceLink = FakeServiceLink()
     val audioDevices: FakeAudioDevices = FakeAudioDevices()
-    val speechEngine: FakeSpeechEngine = FakeSpeechEngine()
-    val soundPlayer: FakeSoundPlayer = FakeSoundPlayer()
     val gate: FakeGate = FakeGate()
     val network: FakeNetwork = FakeNetwork()
     val configStore: FakeConfigStore = FakeConfigStore()
@@ -451,8 +370,6 @@ class TestApp(scope: TestScope) {
             ports = CorePorts(
                 serviceLink = link,
                 audioDevices = audioDevices,
-                speechEngine = speechEngine,
-                soundPlayer = soundPlayer,
                 voiceGate = gate,
                 networkWatch = network,
                 configStore = configStore,

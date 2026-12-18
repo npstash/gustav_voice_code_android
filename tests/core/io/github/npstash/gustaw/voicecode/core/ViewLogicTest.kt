@@ -451,10 +451,10 @@ class ViewLogicTest {
         var state: SettingsState = settings.state.value
         assertEquals(expected = ConfigKey.entries, actual = state.values.map { it.key })
         assertEquals(expected = ValueSource.Local, actual = value(key = ConfigKey.User).source)
-        assertEquals(expected = ValueSource.Default, actual = value(key = ConfigKey.SpeechSide).source)
+        assertEquals(expected = ValueSource.Default, actual = value(key = ConfigKey.LoginTimeoutS).source)
+        // The key that the app does not know gives no error.
         assertEquals(expected = listOf(ConfigKey.RejoinIntervalS), actual = state.errors.map { it.key })
         assertEquals(expected = "5", actual = value(key = ConfigKey.RejoinIntervalS).value)
-        assertEquals(expected = listOf("later_key"), actual = state.unknownKeys)
         assertFalse(actual = state.pendingConnect)
         // The password shows only as set.
         assertEquals(
@@ -463,29 +463,29 @@ class ViewLogicTest {
         )
         assertTrue(actual = "example-password" !in state.toString())
 
-        settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "app"))
+        settings.onAction(SettingsAction.Set(key = ConfigKey.LoginTimeoutS, value = "20"))
         settings.onAction(SettingsAction.Set(key = ConfigKey.RejoinIntervalS, value = "5"))
         state = settings.state.value
-        assertEquals(expected = "app", actual = value(key = ConfigKey.SpeechSide).value)
-        assertEquals(expected = ValueSource.Local, actual = value(key = ConfigKey.SpeechSide).source)
+        assertEquals(expected = "20", actual = value(key = ConfigKey.LoginTimeoutS).value)
+        assertEquals(expected = ValueSource.Local, actual = value(key = ConfigKey.LoginTimeoutS).source)
         assertEquals(expected = emptyList(), actual = state.errors)
         assertTrue(actual = state.pendingConnect)
         assertEquals(
-            expected = setOf("user", "password", "speech_side", "later_key"),
+            expected = setOf("user", "password", "login_timeout_s", "later_key"),
             actual = Json.parseToJsonElement(app.configStore.local.orEmpty()).jsonObject.keys,
         )
 
         val writes: Int = app.configStore.writes
-        settings.onAction(SettingsAction.Set(key = ConfigKey.SpeechSide, value = "phone"))
+        settings.onAction(SettingsAction.Set(key = ConfigKey.LoginTimeoutS, value = "0"))
         state = settings.state.value
-        assertEquals(expected = "app", actual = value(key = ConfigKey.SpeechSide).value)
-        assertEquals(expected = listOf(ConfigKey.SpeechSide), actual = state.errors.map { it.key })
+        assertEquals(expected = "20", actual = value(key = ConfigKey.LoginTimeoutS).value)
+        assertEquals(expected = listOf(ConfigKey.LoginTimeoutS), actual = state.errors.map { it.key })
         assertEquals(expected = writes, actual = app.configStore.writes)
 
-        settings.onAction(SettingsAction.Reset(key = ConfigKey.SpeechSide))
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.LoginTimeoutS))
         settings.onAction(SettingsAction.Reset(key = ConfigKey.Password))
-        assertEquals(expected = ValueSource.Default, actual = value(key = ConfigKey.SpeechSide).source)
-        assertEquals(expected = "service", actual = value(key = ConfigKey.SpeechSide).value)
+        assertEquals(expected = ValueSource.Default, actual = value(key = ConfigKey.LoginTimeoutS).source)
+        assertEquals(expected = "10", actual = value(key = ConfigKey.LoginTimeoutS).value)
         assertFalse(actual = value(key = ConfigKey.Password).isSet)
         assertEquals(
             expected = setOf("user", "later_key"),

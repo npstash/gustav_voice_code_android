@@ -17,7 +17,6 @@ import io.github.npstash.gustaw.voicecode.core.channel.FIRST_SEQ
 import io.github.npstash.gustaw.voicecode.core.config.AppConfig
 import io.github.npstash.gustaw.voicecode.core.config.ConfigKey
 import io.github.npstash.gustaw.voicecode.core.config.Configuration
-import io.github.npstash.gustaw.voicecode.core.model.BrokenSpeech
 import io.github.npstash.gustaw.voicecode.core.model.CommandRun
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionItem
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
@@ -27,23 +26,16 @@ import io.github.npstash.gustaw.voicecode.core.model.Hello
 import io.github.npstash.gustaw.voicecode.core.model.Hold
 import io.github.npstash.gustaw.voicecode.core.model.LoginRequest
 import io.github.npstash.gustaw.voicecode.core.model.Parsed
-import io.github.npstash.gustaw.voicecode.core.model.PlaybackReport
 import io.github.npstash.gustaw.voicecode.core.model.ROOM_PROTOCOL
 import io.github.npstash.gustaw.voicecode.core.model.Replay
 import io.github.npstash.gustaw.voicecode.core.model.RpcErrorCode
 import io.github.npstash.gustaw.voicecode.core.model.ServiceErrorCode
-import io.github.npstash.gustaw.voicecode.core.model.SoundsItem
-import io.github.npstash.gustaw.voicecode.core.model.SpeechItem
-import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
-import io.github.npstash.gustaw.voicecode.core.model.SpeechTopicItem
 import io.github.npstash.gustaw.voicecode.core.model.TypedCommand
-import io.github.npstash.gustaw.voicecode.core.model.StateItem
 import io.github.npstash.gustaw.voicecode.core.model.Welcome
 import io.github.npstash.gustaw.voicecode.core.model.Wire
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
 import io.github.npstash.gustaw.voicecode.core.ports.Clock
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
-import io.github.npstash.gustaw.voicecode.core.ports.EngineCheck
 import io.github.npstash.gustaw.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
@@ -54,9 +46,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.Permissions
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustaw.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
-import io.github.npstash.gustaw.voicecode.core.ports.Topic
 import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
-import io.github.npstash.gustaw.voicecode.core.speech.SpeechPlayer
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 import java.util.TreeMap
@@ -86,7 +76,6 @@ data class SessionState(
     val message: String? = null,
     val user: String? = null,
     val administrator: Boolean? = null,
-    val speechSide: SpeechSide? = null,
     /** The setting of the user for the microphone. */
     val micOn: Boolean = true,
     /** The setting of the user for the audio in both directions. */
@@ -96,21 +85,6 @@ data class SessionState(
     /** The app waits for the next login: a connect of the user gives the login at once. */
     val waiting: Boolean = false,
 )
-
-/** The speech engine of the phone, as the last check of the session found it. */
-sealed interface SpeechEngineUse {
-    /** No connect with the speech side `app` checked the engine yet. */
-    data object NotChecked : SpeechEngineUse
-
-    data class Used(val name: String) : SpeechEngineUse
-
-    /** The app can use no engine: the service speaks. */
-    data object None : SpeechEngineUse
-}
-
-/** The text for the user when the configuration has the speech side `app` and the app can use no engine. */
-const val NO_ENGINE_TEXT: String = "This phone has no speech engine that the app can use. The service speaks. " +
-    "Install an engine, e.g. Speech Services by Google, and connect again."
 
 /** The message of the state while the app makes no timed try to connect. */
 const val IDLE_TEXT: String = "No connection. The app waits for the network or for Try now."
@@ -133,13 +107,12 @@ sealed interface CallResult {
 
 /**
  * The connection to the service: the steps of a connect, the rejoin, the calls of the room protocol
- * and the path of the content items and the speech items.
+ * and the path of the content items.
  */
 class Session(
     private val link: ServiceLink,
     private val configuration: Configuration,
     private val channel: ContentChannel,
-    private val speech: SpeechPlayer,
     private val foreground: ForegroundControl,
     private val permissions: Permissions,
     private val gate: VoiceGate,
@@ -176,9 +149,6 @@ class Session(
 
         /** The SDK started a reconnect and gave no event after it. */
         data object SdkReconnect : Timeout
-
-        /** The speech engine of the phone does not speak. */
-        data object EngineFailed : Timeout
     }
 
     private sealed interface HelloResult {
@@ -196,14 +166,6 @@ class Session(
         data object Ended : HelloResult
     }
 
-    /** A call that the session sends in the order of its queue. */
-    private sealed interface Outgoing {
-        data class Report(val report: PlaybackReport) : Outgoing
-
-        /** The app can play no speech, or can again: the service drops its speech, or speaks again. */
-        data class HoldChange(val active: Boolean) : Outgoing
-    }
-
     /** A content item that came, or only its place if the app cannot use the item. */
     private class Received(val item: ContentItem?)
 
@@ -212,7 +174,7 @@ class Session(
     private val helloLock: Mutex = Mutex()
     private var job: Job? = null
     private var teardown: Job? = null
-    private var helloPayload: String = ""
+    private val helloPayload: String = Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, appVersion = appVersion))
 
     /** The load of the last Welcome, or null without one. The app takes only the items of this load. */
     private var currentLoad: Int? = null
@@ -220,13 +182,13 @@ class Session(
     /** The items of another load that came while a Hello had no answer yet: they can be of its load. */
     private val pendingItems: ArrayDeque<LinkEvent.TextItem> = ArrayDeque()
 
-    /** Takes the playback reports while the session handles the events of the room. */
-    private var reportSink: ((PlaybackReport) -> Unit)? = null
-
     /** The service refused a hold: the log has the line about it. */
     private var holdRefused: Boolean = false
 
-    /** Takes a change of the hold of the service while the session handles the events of the room. */
+    /**
+     * Takes a change of the hold of the service while the session handles the events of the room. Active: the app
+     * can play no audio of the service, and the service drops its speech. Not active: the service speaks again.
+     */
     private var holdSink: ((Boolean) -> Unit)? = null
     private var expectedSeq: Long = FIRST_SEQ
 
@@ -243,19 +205,6 @@ class Session(
 
     /** The message of the state Connected: the functions that are off without a permission, or null. */
     private var permissionNote: String? = null
-
-    /** The text for the user while the service speaks in place of the app, or null. */
-    private var engineNote: String? = null
-
-    /**
-     * The reason why the app has no usable speech engine in this connect of the user, or null. The service speaks
-     * until the next Connect of the user: a rejoin starts no new check.
-     */
-    private var noEngine: String? = null
-    private val mutableSpeechEngine: MutableStateFlow<SpeechEngineUse> = MutableStateFlow(SpeechEngineUse.NotChecked)
-
-    /** The conversation entry that the service speaks again, as its last state item told. */
-    private var replayed: Long? = null
 
     /** The number of loads in sequence whose first item did not come. */
     private var emptyLoads: Int = 0
@@ -286,15 +235,11 @@ class Session(
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
-    /** The speech engine that the app uses with the speech side `app`. */
-    val speechEngine: StateFlow<SpeechEngineUse> = mutableSpeechEngine.asStateFlow()
-
     /** The load of the last Welcome of this connection, or null without one. */
     val load: Int?
         get() = currentLoad
 
     init {
-        speech.onEngineFailed = { timeouts.trySend(Timeout.EngineFailed) }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             launch {
                 network.changes.collect {
@@ -373,7 +318,7 @@ class Session(
         }
     }
 
-    /** True while the app can play speech and send audio: the voice is on, and no call has the audio. */
+    /** True while the app can play the audio of the service and send audio: the voice is on, and no call has the audio. */
     private val audible: Boolean
         get() = gate.open.value && mutableState.value.voiceOn
 
@@ -392,12 +337,8 @@ class Session(
     )
 
     /** The service speaks the conversation entry again, or stops that. */
-    suspend fun replay(entry: Long, active: Boolean): CallResult {
-        if (!active) {
-            speech.cutReplay(entry = entry)
-        }
-        return call(method = RpcMethod.Replay, payload = Wire.replay(replay = Replay(entry = entry, active = active)))
-    }
+    suspend fun replay(entry: Long, active: Boolean): CallResult =
+        call(method = RpcMethod.Replay, payload = Wire.replay(replay = Replay(entry = entry, active = active)))
 
     private fun end(state: SessionState) {
         val active: Job? = job
@@ -470,7 +411,6 @@ class Session(
         lastLogin = null
         networkChange = null
         triesEnd = null
-        noEngine = null
         rejoinWait = configuration.load().config.rejoinInterval
         while (true) {
             val config: AppConfig = configuration.load().config
@@ -485,7 +425,6 @@ class Session(
                         }
                         is End.Lost -> {
                             log.warning(message = "The connection ended: ${end.reason}")
-                            speech.stop()
                             link.leave()
                             triesEnd = clock.elapsed() + REJOIN_TIME_MAX
                             currentLoad = null
@@ -622,7 +561,6 @@ class Session(
         link.stopAudio()
         currentLoad = null
         pendingItems.clear()
-        speech.shutdown()
         link.leave()
         foreground.stop()
     }
@@ -659,8 +597,6 @@ class Session(
             is JoinOutcome.NotPossible -> return Attempt.Stop(message = join.message)
             is JoinOutcome.Failed -> return Attempt.Retry(message = "The join of the room failed: ${join.message}")
         }
-        val side: SpeechSide = usableSide(wanted = config.speechSide)
-        helloPayload = Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, speechSide = side, appVersion = appVersion))
         return when (val hello: HelloResult = hello()) {
             is HelloResult.Welcomed, is HelloResult.Done -> {
                 // The service answered: only now the app switches the audio on and publishes the microphone.
@@ -693,48 +629,6 @@ class Session(
                 Attempt.Retry(message = "The connection ended")
             }
         }
-    }
-
-    /**
-     * The speech side of the Hello. The side `app` needs a speech engine that the app can use: without one the
-     * service speaks in this connection, and the setting stays. The side `service` starts no check.
-     */
-    private suspend fun usableSide(wanted: SpeechSide): SpeechSide {
-        if (wanted != SpeechSide.App) {
-            engineNote = null
-            return wanted
-        }
-        val check: EngineCheck = noEngine?.let { EngineCheck.NotUsable(reason = it) } ?: speech.prepare()
-        return when (check) {
-            is EngineCheck.Usable -> {
-                engineNote = null
-                mutableSpeechEngine.value = SpeechEngineUse.Used(name = check.name)
-                SpeechSide.App
-            }
-            is EngineCheck.NotUsable -> {
-                if (noEngine == null) {
-                    log.warning(message = "No speech engine that the app can use (${check.reason}): the service speaks")
-                }
-                noEngine = check.reason
-                engineNote = NO_ENGINE_TEXT
-                mutableSpeechEngine.value = SpeechEngineUse.None
-                SpeechSide.Service
-            }
-        }
-    }
-
-    /** The speech engine does not speak: the service speaks from now, after a new Hello in the same room. */
-    private suspend fun onEngineFailed(): End? {
-        if (mutableState.value.speechSide != SpeechSide.App || currentLoad == null || sdkReconnecting) {
-            return null
-        }
-        log.warning(message = "No speech engine that the app can use (the engine did not speak): the service speaks")
-        noEngine = "the engine did not speak"
-        speech.stop()
-        helloPayload = Wire.hello(
-            hello = Hello(protocol = ROOM_PROTOCOL, speechSide = usableSide(wanted = SpeechSide.App), appVersion = appVersion),
-        )
-        return helloAgain()
     }
 
     /**
@@ -818,23 +712,19 @@ class Session(
             currentLoad = welcome.load
         }
         shownLoad = welcome.load
-        val notes: List<String> = listOfNotNull(permissionNote, engineNote)
-        publishConnected(welcome = welcome, message = notes.joinToString(separator = " ").ifEmpty { null })
+        publishConnected(welcome = welcome, message = permissionNote)
         waitForLoadStart()
-        val sink: ((PlaybackReport) -> Unit)? = reportSink
-        if (sink != null) {
-            if (welcome.speechSide == SpeechSide.App) speech.start(onReport = sink) else speech.stop()
+        if (serving != null) {
             applyMic()
         }
-        // The service starts each load without a hold and without a replay.
-        replayed = null
+        // The service starts each load without a hold.
         if (!audible) {
             holdSink?.invoke(true)
         }
         val waiting: List<LinkEvent.TextItem> = pendingItems.toList()
         pendingItems.clear()
         // An item that is not of the new load is of no load that the app can get: it is dropped.
-        waiting.forEach { onText(event = it, hold = false) }
+        waiting.forEach { onContent(event = it, hold = false) }
     }
 
     /** Starts the wait for the first item of the load. The service can lose the start items of an early Hello. */
@@ -844,13 +734,6 @@ class Session(
         loadWait = serving?.launch {
             clock.wait(duration = LOAD_START_WAIT)
             timeouts.trySend(Timeout.LoadStart(load = load))
-        }
-    }
-
-    private fun onText(event: LinkEvent.TextItem, hold: Boolean = true) {
-        when (event.topic) {
-            Topic.Content -> onContent(event = event, hold = hold)
-            Topic.Speech -> onSpeech(event = event, hold = hold)
         }
     }
 
@@ -874,50 +757,39 @@ class Session(
                 message = message,
                 user = welcome.user,
                 administrator = welcome.administrator,
-                speechSide = welcome.speechSide,
             ),
         )
     }
 
     /** Handles the events of the room until the connection ends. */
     private suspend fun serve(): End = coroutineScope {
-        val outgoing: Channel<Outgoing> = Channel(capacity = QUEUE_MAX)
-        val reporter: Job = launch {
-            for (item in outgoing) {
-                send(item = item)
-            }
-        }
-        val onReport: (PlaybackReport) -> Unit = { report ->
-            if (outgoing.trySend(Outgoing.Report(report = report)).isFailure) {
-                log.warning(message = "The queue of the playback reports is full: a report is dropped")
+        // The service gets the changes of the hold in their order.
+        val holds: Channel<Boolean> = Channel(capacity = QUEUE_MAX)
+        val holder: Job = launch {
+            for (active in holds) {
+                sendHold(active = active)
             }
         }
         val onHold: (Boolean) -> Unit = { active ->
-            if (outgoing.trySend(Outgoing.HoldChange(active = active)).isFailure) {
-                log.warning(message = "The queue of the playback reports is full: a hold change is dropped")
+            if (holds.trySend(active).isFailure) {
+                log.warning(message = "The queue of the hold changes is full: a hold change is dropped")
             }
         }
-        // Applies the settings and the gate at the start, then at each change. While the app can play no speech,
-        // the service drops its speech. The hold goes into the queue before the player stops.
+        // Applies the settings and the gate at the start, then at each change. While the app can play no audio of
+        // the service, the service drops its speech.
         val gateWatch: Job = launch {
             var start = true
             combine(gate.open, mutableState.map { it.voiceOn }) { open, on -> open && on }.distinctUntilChanged().collect { on ->
                 applyMic()
-                if (on) {
-                    speech.resume()
-                    if (!start) onHold(false)
-                } else {
+                if (!on) {
                     onHold(true)
-                    speech.hold()
+                } else if (!start) {
+                    onHold(false)
                 }
                 start = false
             }
         }
-        if (mutableState.value.speechSide == SpeechSide.App) {
-            speech.start(onReport = onReport)
-        }
         serving = this
-        reportSink = onReport
         holdSink = onHold
         while (timeouts.tryReceive().isSuccess) {
             // The end of a wait of the connection before is not valid.
@@ -934,7 +806,6 @@ class Session(
             end
         } finally {
             serving = null
-            reportSink = null
             holdSink = null
             orderWait?.cancel()
             orderWait = null
@@ -944,34 +815,22 @@ class Session(
             returnWait = null
             reconnectWait?.cancel()
             reconnectWait = null
-            reporter.cancel()
+            holder.cancel()
             gateWatch.cancel()
         }
     }
 
-    private suspend fun send(item: Outgoing) {
-        when (item) {
-            is Outgoing.Report -> {
-                val outcome: RpcOutcome =
-                    callAfterHello(method = RpcMethod.Playback, payload = Wire.playbackReport(report = item.report))
-                if (outcome is RpcOutcome.Error) {
-                    log.warning(message = "A playback report failed: ${outcome.message}")
+    private suspend fun sendHold(active: Boolean) {
+        val outcome: RpcOutcome = callAfterHello(method = RpcMethod.Hold, payload = Wire.hold(hold = Hold(active = active)))
+        when {
+            outcome !is RpcOutcome.Error -> Unit
+            // A service of an earlier version has no hold: it refuses the call, or it has no such method.
+            outcome.code == ServiceErrorCode.BAD_REQUEST || outcome.code == RpcErrorCode.METHOD_NOT_SUPPORTED ->
+                if (!holdRefused) {
+                    holdRefused = true
+                    log.info(message = "The service has no hold of its outputs: ${outcome.message}")
                 }
-            }
-            is Outgoing.HoldChange -> {
-                val outcome: RpcOutcome =
-                    callAfterHello(method = RpcMethod.Hold, payload = Wire.hold(hold = Hold(active = item.active)))
-                when {
-                    outcome !is RpcOutcome.Error -> Unit
-                    // A service of an earlier version has no hold: it refuses the call, or it has no such method.
-                    outcome.code == ServiceErrorCode.BAD_REQUEST || outcome.code == RpcErrorCode.METHOD_NOT_SUPPORTED ->
-                        if (!holdRefused) {
-                            holdRefused = true
-                            log.info(message = "The service has no hold of its outputs: ${outcome.message}")
-                        }
-                    else -> log.warning(message = "The hold of the outputs (active=${item.active}) failed: ${outcome.message}")
-                }
-            }
+            else -> log.warning(message = "The hold of the outputs (active=$active) failed: ${outcome.message}")
         }
     }
 
@@ -1005,7 +864,7 @@ class Session(
                 is DisconnectReason.DuplicateIdentity -> End.Replaced
                 is DisconnectReason.Other -> End.Lost(reason = reason.text)
             }
-            is LinkEvent.TextItem -> onText(event = event)
+            is LinkEvent.TextItem -> onContent(event = event, hold = true)
             is LinkEvent.ServiceTrack -> log.info(message = "The audio track of the service: playing=${event.playing}")
         }
         return null
@@ -1037,7 +896,6 @@ class Session(
     private suspend fun onServiceLeft(): End? {
         currentLoad = null
         loadWait?.cancel()
-        speech.stop()
         publish(
             state = mutableState.value.copy(connection = ConnectionState.Reconnecting, message = "The service left the room"),
         )
@@ -1058,7 +916,6 @@ class Session(
     private suspend fun onTimeout(timeout: Timeout): End? = when (timeout) {
         is Timeout.SdkReconnect ->
             if (sdkReconnecting) End.Lost(reason = "the reconnect of the SDK did not end") else null
-        is Timeout.EngineFailed -> onEngineFailed()
         // During a reconnect of the SDK, the Hello after it tells if the service is there.
         is Timeout.ServiceReturn ->
             if (currentLoad == null && !sdkReconnecting) End.Lost(reason = "the service left the room") else null
@@ -1132,10 +989,7 @@ class Session(
             val next: Received = heldContent.remove(expectedSeq) ?: break
             expectedSeq += 1
             progress = true
-            next.item?.let { item ->
-                if (item is StateItem) onReplay(entry = item.replay)
-                channel.publish(item = item)
-            }
+            next.item?.let { item -> channel.publish(item = item) }
         }
         if (progress || heldContent.isEmpty()) {
             orderWait?.cancel()
@@ -1150,47 +1004,12 @@ class Session(
         }
     }
 
-    /** The state of the service shows a replay no more: its speech stops, if the app makes it. */
-    private fun onReplay(entry: Long?) {
-        val before: Long? = replayed
-        replayed = entry
-        if (before != null && before != entry) {
-            speech.cutReplay(entry = before)
-        }
-    }
-
     /** The missing items did not come in time: the app continues with the lowest `seq` that it has. */
     private fun acceptGap() {
         val first: Long = heldContent.keys.firstOrNull() ?: return
         log.warning(message = "Content items: seq $first came, seq $expectedSeq was expected")
         expectedSeq = first
         releaseContent()
-    }
-
-    private fun onSpeech(event: LinkEvent.TextItem, hold: Boolean) {
-        if (mutableState.value.speechSide != SpeechSide.App) {
-            return
-        }
-        when (val parsed: Parsed<SpeechTopicItem> = Wire.parseSpeech(text = event.text)) {
-            is Parsed.UnknownType -> log.warning(message = "A speech item of the unknown type ${parsed.type} is dropped")
-            is Parsed.Invalid -> {
-                // The service waits for the report of each speech item, also of one that the app cannot play.
-                val broken: BrokenSpeech? = Wire.brokenSpeech(text = event.text)
-                log.warning(message = "A speech item is not valid: ${parsed.reason}")
-                if (broken != null && isCurrent(load = broken.load, event = event, hold = hold)) {
-                    speech.enqueueBroken(item = broken)
-                }
-            }
-            is Parsed.Item -> {
-                val item: SpeechTopicItem = parsed.item
-                if (isCurrent(load = item.load, event = event, hold = hold)) {
-                    when (item) {
-                        is SoundsItem -> speech.loadSounds(item = item)
-                        is SpeechItem -> speech.enqueue(item = item)
-                    }
-                }
-            }
-        }
     }
 
     private fun publish(state: SessionState) {
@@ -1217,7 +1036,6 @@ class Session(
                 message = state.message,
                 user = state.user,
                 administrator = state.administrator,
-                speechSide = state.speechSide,
             ),
         )
     }

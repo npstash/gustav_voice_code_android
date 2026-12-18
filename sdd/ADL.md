@@ -265,3 +265,9 @@
 - 20261218-08 Fable-5.2 e27f44f44538 The circle without speech is 2 times brighter
 - 20261218-09 Fable-5.2 e27f44f44538 The glow of the circle has a limit for each colour, so that white text keeps a contrast of 3:1; the limit makes the glow smaller only on green, light orange and gray, at full speech and near the top of the pulse
 - 20261218-10 Nestor 9c005383dfe2 The circle shows only the speech of the service, not the sound of the microphone
+- 20261218-11 Nestor 1427f032ccbb The app has no speech of its own: the speech side app, the speech items, the playback reports and the sounds of the service are removed; the service always speaks
+- 20261218-12 Nestor 1427f032ccbb Hello has no speech side
+- 20261218-13 Nestor 1427f032ccbb Unknown keys of the local configuration file are ignored and not shown
+- 20261218-14 Opus-5.5 1427f032ccbb The microphone has no speech detector: nothing uses the strength of its speech; the sound meter gives only the bands of the microphone, and the WebRTC speech detector library is removed
+- 20261218-15 Opus-5.5 1427f032ccbb The app reads the text streams of the topic voice_code.content only
+- 20261218-16 Opus-5.5 1427f032ccbb The changes of the hold go out in their own queue, in their order

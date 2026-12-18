@@ -28,11 +28,12 @@ private const val SPEECH_TOP_DB: Double = -15.0
 private const val STALE_NANOS: Long = 200_000_000
 
 /**
- * Makes the level of a sound for the picture: the energy in 16 frequency bands and the strength of the speech.
- * It keeps no audio but the last window. One audio thread feeds it, and the main thread reads the last level.
+ * Makes the level of a sound for the picture: the energy in 16 frequency bands and, if `speech` is true, the
+ * strength of the speech. Without `speech`, the strength is 0. It keeps no audio but the last window.
+ * One audio thread feeds it, and the main thread reads the last level.
  */
 internal class SoundAnalyzer(
-    private val isSpeech: (ShortArray) -> Boolean,
+    private val speech: Boolean,
     private val clock: () -> Long = System::nanoTime,
 ) {
     private class Timed(val level: SoundLevel, val at: Long)
@@ -93,16 +94,16 @@ internal class SoundAnalyzer(
         for (index in 0 until STEP) {
             window[WINDOW - STEP + index] = step[index] / FULL_SCALE
         }
-        last = Timed(level = SoundLevel(bands = bands(), speech = speech()), at = clock())
+        last = Timed(level = SoundLevel(bands = bands(), speech = if (speech) strength() else 0f), at = clock())
     }
 
-    private fun speech(): Float {
+    /** The loudness of the last step. */
+    private fun strength(): Float {
         var power = 0.0
         for (sample in step) {
             power += (sample / FULL_SCALE).toDouble().pow(n = 2)
         }
-        val loud: Float = scale(db = decibels(power = power / STEP), floor = SPEECH_FLOOR_DB, top = SPEECH_TOP_DB)
-        return if (loud > 0f && isSpeech(step)) loud else 0f
+        return scale(db = decibels(power = power / STEP), floor = SPEECH_FLOOR_DB, top = SPEECH_TOP_DB)
     }
 
     private fun bands(): List<Float> {

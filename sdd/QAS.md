@@ -11,24 +11,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Quality attribute:** Performance
 - **Source of stimulus:** A test program of the service, in the room of a test user
 - **Stimulus:** Plays a click into the room. The speaker of the phone plays it, and the microphone of the phone takes it back into the room.
-- **Environment:** The target device with the speech side `service`, its speaker on, in a quiet room. Once on Wi-Fi, once on a mobile network. The LiveKit server runs on the target host of the service.
+- **Environment:** The target device with its speaker on, in a quiet room. Once on Wi-Fi, once on a mobile network. The LiveKit server runs on the target host of the service.
 - **Artifact:** The app: module `transport`, audio in call mode; the LiveKit server
 - **Response:** The click returns to the test program.
 - **Response measure:** Time from the send of the click to its return ≤ ROUND_TRIP_MAX (500 ms), on Wi-Fi and on a mobile network.
 - **Related ADR:** —. Decision: WebRTC over UDP, with the LiveKit server on the target host.
 - **Verification (test):** M-07 (manual).
-
-## QAS-002 — Speech of the app on a link with packet loss
-
-- **Quality attribute:** Performance
-- **Source of stimulus:** The service
-- **Stimulus:** Sends the speech items of a reply of 200 words.
-- **Environment:** The speech side `app`. A link with PACKET_LOSS (10 %) between the phone and the LiveKit server.
-- **Artifact:** The app: speech player in `core`, speech engine in `transport`
-- **Response:** The app speaks each item with its own speech engine, after the item before.
-- **Response measure:** Gaps in the speech of one reply = 0
-- **Related ADR:** —. Decision: speech items in place of audio.
-- **Verification (test):** M-08 (manual).
 
 ## QAS-003 — Change of the network
 
@@ -107,7 +95,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 | ID | Attribute | Measure | ADR | Test |
 | :-: | :-: | :-: | :-: | :-: |
 | QAS-001 | Performance | ≤ ROUND_TRIP_MAX (500 ms) on Wi-Fi and on a mobile network | — | manual |
-| QAS-002 | Performance | 0 gaps at PACKET_LOSS (10 %) | — | manual |
 | QAS-003 | Availability | ≤ RESUME_MAX (5 s), 0 changed agent sessions | — | manual |
 | QAS-004 | Availability | 0 interruptions in SCREEN_OFF_TIME (30 min) | — | manual |
 | QAS-005 | Performance | 0 echo utterances | — | manual |
@@ -120,6 +107,5 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
 | ROUND_TRIP_MAX | 500 | ms | — | Maximum audio round trip from the service through the phone back to the service |
-| PACKET_LOSS | 10 | % | — | Packet loss of the test link of QAS-002 |
 | RESUME_MAX | 5 | s | — | Maximum time from a change of the network to the return of the audio |
 | SCREEN_OFF_TIME | 30 | min | — | Time with the screen off in QAS-004 |

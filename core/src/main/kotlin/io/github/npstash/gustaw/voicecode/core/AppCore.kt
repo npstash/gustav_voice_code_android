@@ -13,11 +13,8 @@ import io.github.npstash.gustaw.voicecode.core.ports.Permissions
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustaw.voicecode.core.ports.SoundMeter
-import io.github.npstash.gustaw.voicecode.core.ports.SoundPlayer
-import io.github.npstash.gustaw.voicecode.core.ports.SpeechEngine
 import io.github.npstash.gustaw.voicecode.core.ports.VoiceGate
 import io.github.npstash.gustaw.voicecode.core.session.Session
-import io.github.npstash.gustaw.voicecode.core.speech.SpeechPlayer
 import io.github.npstash.gustaw.voicecode.core.view.CommandsLogic
 import io.github.npstash.gustaw.voicecode.core.view.ConversationLogic
 import io.github.npstash.gustaw.voicecode.core.view.DeviceMemory
@@ -31,8 +28,6 @@ import kotlinx.coroutines.CoroutineScope
 class CorePorts(
     val serviceLink: ServiceLink,
     val audioDevices: AudioDevices,
-    val speechEngine: SpeechEngine,
-    val soundPlayer: SoundPlayer,
     val voiceGate: VoiceGate,
     val networkWatch: NetworkWatch,
     val configStore: ConfigStore,
@@ -50,18 +45,10 @@ class CorePorts(
 class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     val configuration: Configuration = Configuration(store = ports.configStore)
     val contentChannel: ContentChannel = ContentChannel(scope = scope, log = ports.log)
-    private val speechPlayer: SpeechPlayer = SpeechPlayer(
-        engine = ports.speechEngine,
-        sounds = ports.soundPlayer,
-        clock = ports.clock,
-        scope = scope,
-        log = ports.log,
-    )
     val session: Session = Session(
         link = ports.serviceLink,
         configuration = configuration,
         channel = contentChannel,
-        speech = speechPlayer,
         foreground = ports.foregroundControl,
         permissions = ports.permissions,
         gate = ports.voiceGate,
@@ -72,7 +59,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         appVersion = appVersion,
     )
     val navigation: NavigationLogic = NavigationLogic()
-    val settings: SettingsLogic = SettingsLogic(configuration = configuration, speechEngine = session.speechEngine, scope = scope)
+    val settings: SettingsLogic = SettingsLogic(configuration = configuration)
     val devices: DevicesLogic = DevicesLogic(
         devices = ports.audioDevices,
         memory = DeviceMemory(store = ports.configStore, log = ports.log),
@@ -94,7 +81,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     fun sound(): SoundLevel = when (conversation.state.value.soundSource) {
         SoundSource.None -> SoundLevel.Silence
         // The microphone moves only the flames, and the speech of the service moves only the circle.
-        SoundSource.Microphone -> SoundLevel(bands = meter.microphone().bands, speech = 0f)
+        SoundSource.Microphone -> SoundLevel(bands = meter.microphone(), speech = 0f)
         SoundSource.Service -> SoundLevel(bands = SoundLevel.Silence.bands, speech = meter.service().speech)
     }
 

@@ -15,16 +15,6 @@ enum class ConnectionState {
     Failed,
 }
 
-/** The place where the speech of the replies is made. */
-@Serializable
-enum class SpeechSide {
-    @SerialName("service")
-    Service,
-
-    @SerialName("app")
-    App,
-}
-
 /** The state of the conversation at the service. */
 @Serializable(with = ConversationPhaseSerializer::class)
 enum class ConversationPhase {
@@ -270,7 +260,6 @@ data class ConnectionItem(
     val message: String? = null,
     val user: String? = null,
     val administrator: Boolean? = null,
-    @SerialName("speech_side") val speechSide: SpeechSide? = null,
 ) : ContentItem {
     override val source: String?
         get() = null

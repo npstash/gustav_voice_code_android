@@ -149,13 +149,7 @@ class ScreensTest {
             SettingValue(key = ConfigKey.ServiceUrl, value = "https://voice-code.example.org", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.User, value = "tester", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.Password, value = "", source = ValueSource.Default, isSet = false),
-            SettingValue(
-                key = ConfigKey.SpeechSide,
-                value = "app",
-                source = ValueSource.Local,
-                isSet = true,
-                note = "Speech engine: Test engine",
-            ),
+            SettingValue(key = ConfigKey.LoginTimeoutS, value = "20", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.RejoinIntervalS, value = "5", source = ValueSource.Default, isSet = true),
         ),
         errors = listOf(
@@ -163,7 +157,6 @@ class ScreensTest {
             SettingError(key = ConfigKey.Password, reason = "A connect needs this value"),
             SettingError(key = ConfigKey.RejoinIntervalS, reason = "Must be from 1 to 300"),
         ),
-        unknownKeys = listOf("later_key"),
         pendingConnect = true,
     )
 
@@ -427,10 +420,9 @@ class ScreensTest {
             rule.onNodeWithText(text = text).assertIsDisplayed()
         }
         picture(name = "settings")
-        rule.onNodeWithText(text = "later_key", substring = true).assertExists()
+        rule.onNodeWithText(text = "Login timeout (s)").assertExists()
         rule.onNodeWithText(text = "Must be from 1 to 300").assertExists()
         rule.onNodeWithText(text = "The local file cannot be read: config.json: open failed: EACCES (Permission denied)").assertExists()
-        rule.onNodeWithText(text = "Speech engine: Test engine").assertExists()
         assertEquals(expected = emptyList(), actual = actions)
     }
 

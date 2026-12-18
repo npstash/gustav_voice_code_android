@@ -257,3 +257,4 @@
 - 20261217-44 Opus-5.5 2231e115b921 Try now is a text at the right of the status area, with the full height of the area as its touch area
 - 20261218-01 Nestor 6823f3c25e50 The entries and the device lists stay 30 % opaque; the core of the flames stays amber for the contrast of white text
 - 20261218-02 Nestor 6823f3c25e50 The error in the status area has one line; a long error scrolls in it
+- 20261218-03 Nestor 0ece659c4873 Version 0.3.1

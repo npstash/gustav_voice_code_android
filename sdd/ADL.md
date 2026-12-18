@@ -272,3 +272,4 @@
 - 20261218-15 Opus-5.5 1427f032ccbb The app reads the text streams of the topic voice_code.content only
 - 20261218-16 Opus-5.5 1427f032ccbb The changes of the hold go out in their own queue, in their order
 - 20261218-17 Opus-5.5 e452e8fd38ed The sound meter makes only the bands of the microphone and only the strength of the speech of the service
+- 20261218-18 Nestor 04082fd141db Version 0.3.2

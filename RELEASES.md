@@ -1,5 +1,17 @@
 # Releases
 
+## 0.3.2 — 2026-12-18 — 04082fd141db
+
+### Functional changes
+- Hello has only the protocol and the version of the app (REQ-001).
+- The app ignores a key of the local file that it does not know, and does not show it (REQ-026).
+
+### UI changes
+- The flames show only the sound of the microphone (REQ-029).
+- The circle shows only the speech of the service (REQ-029).
+- The flames are 20 % less bright. The circle is 50 % brighter with speech and 2 times brighter without speech (REQ-029).
+- The six background colours are 20 % brighter (REQ-029).
+
 ## 0.3.1 — 2026-12-18 — 6ec538aff9cd
 
 ### UI changes

@@ -82,28 +82,63 @@ class FlameShaderTest {
         assertNull(compileFlameShader(source = "half4 main(float2 xy) { return nothing; }"))
     }
 
+    /** The first row below the line of the flames. The row above it is its mirror row. */
+    private val axisRow: Int = height - (height * FLAME_AXIS).toInt()
+
     @Test
-    fun theFlamesStayInTheLowestFifthAndGrowWithTheEnergy() {
+    fun theFlamesStayAroundTheirLineAndGrowWithTheEnergy() {
         val color: Int = baseColors[0]
         val quiet: Bitmap = render(name = "bands_0", argb = color, motion = motion(level = 0f, speech = 0f))
         val half: Bitmap = render(name = "bands_half", argb = color, motion = motion(level = 0.5f, speech = 0f))
         val loud: Bitmap = render(name = "bands_full", argb = color, motion = motion(level = 1f, speech = 0f))
-        val flameTop: Int = height - (height * FLAME_MAX_HEIGHT).toInt() - 1
+        val flameTop: Int = height - (height * (FLAME_AXIS + FLAME_MAX_HEIGHT)).toInt() - 1
         for (y: Int in 0 until flameTop) {
             for (x: Int in 0 until width) {
                 assertEquals(expected = quiet.getPixel(x, y), actual = loud.getPixel(x, y), message = "no flame at $x, $y")
             }
         }
-        val bottom: IntRange = height - 12 until height
-        val low: Double = meanLuminance(bitmap = quiet, rows = bottom)
-        val middle: Double = meanLuminance(bitmap = half, rows = bottom)
-        val high: Double = meanLuminance(bitmap = loud, rows = bottom)
+        val line: IntRange = axisRow - 6 until axisRow + 6
+        val low: Double = meanLuminance(bitmap = quiet, rows = line)
+        val middle: Double = meanLuminance(bitmap = half, rows = line)
+        val high: Double = meanLuminance(bitmap = loud, rows = line)
         assertEquals(expected = luminance(rgb = channels(argb = color)), actual = low, absoluteTolerance = 0.002)
         assertTrue(middle > low * 1.3 && high > middle * 1.2, "brighter with more energy: $low, $middle, $high")
-        // A flame with more energy is higher.
-        val upper: IntRange = height - (height * 0.12f).toInt() until height - (height * 0.08f).toInt()
-        assertEquals(expected = low, actual = meanLuminance(bitmap = half, rows = upper), absoluteTolerance = 0.002)
-        assertTrue(meanLuminance(bitmap = loud, rows = upper) > low * 1.1)
+        // A flame with more energy is longer, up and down.
+        val near: Int = (height * 0.08f).toInt()
+        val far: Int = (height * 0.12f).toInt()
+        for (rows: IntRange in listOf(axisRow - far until axisRow - near, axisRow + near until axisRow + far)) {
+            assertEquals(expected = low, actual = meanLuminance(bitmap = half, rows = rows), absoluteTolerance = 0.002)
+            assertTrue(meanLuminance(bitmap = loud, rows = rows) > low * 1.1)
+        }
+    }
+
+    @Test
+    fun theFlamesAreTheSameAboveAndBelowTheirLine() {
+        // A colour that is brighter than the limit of its glow has no circle. Thus the picture has only the flames.
+        val color: Int = 0xFFB4B4B4.toInt()
+        val base: List<Float> = channels(argb = color)
+        val bitmap: Bitmap = render(name = "bands_mirror", argb = color, motion = motion(level = 0.8f, speech = 0f))
+        fun change(x: Int, y: Int): List<Float> =
+            channels(argb = bitmap.getPixel(x, y)).zip(base) { loud: Float, silent: Float -> loud - silent }
+        assertEquals(expected = height * FLAME_AXIS, actual = (height - axisRow).toFloat(), message = "the line is between two rows")
+        var lit: Int = 0
+        for (offset: Int in 0 until height - axisRow) {
+            for (x: Int in 0 until width) {
+                val above: List<Float> = change(x = x, y = axisRow - 1 - offset)
+                val below: List<Float> = change(x = x, y = axisRow + offset)
+                for (index: Int in 0..2) {
+                    assertEquals(expected = above[index], actual = below[index], absoluteTolerance = 0.012f, message = "mirror at $x, $offset")
+                }
+                if (below.min() < -0.05f) lit++
+            }
+        }
+        assertTrue(lit > width * 10, "the picture has flames: $lit")
+        // The picture above the flames is plain: the colour gets no circle and no wrong point.
+        for (y: Int in 0 until axisRow - (height * FLAME_MAX_HEIGHT).toInt() - 1) {
+            for (x: Int in 0 until width) {
+                assertTrue(change(x = x, y = y).all { it > -0.012f && it < 0.012f }, "plain at $x, $y")
+            }
+        }
     }
 
     @Test
@@ -114,10 +149,10 @@ class FlameShaderTest {
         val color: Int = baseColors[3]
         val bitmap: Bitmap = render(name = "bands_2_and_15", argb = color, motion = motion)
         val base: Double = luminance(rgb = channels(argb = color))
-        val bottom: IntRange = height - 8 until height
+        val line: IntRange = axisRow - 4 until axisRow + 4
         val band: Float = width.toFloat() / BAND_COUNT
         fun bandLuminance(index: Int): Double =
-            meanLuminance(bitmap = bitmap, rows = bottom, columns = (index * band).toInt() + 5 until ((index + 1) * band).toInt() - 4)
+            meanLuminance(bitmap = bitmap, rows = line, columns = (index * band).toInt() + 5 until ((index + 1) * band).toInt() - 4)
         assertTrue(bandLuminance(index = 2) > base * 1.5)
         assertTrue(bandLuminance(index = 15) > base * 1.5, "the highest band is at the right")
         assertEquals(expected = base, actual = bandLuminance(index = 8), absoluteTolerance = 0.002)
@@ -125,19 +160,24 @@ class FlameShaderTest {
     }
 
     @Test
-    fun theCircleIsFaintWithoutSpeechAndLargerAndBrighterWithSpeech() {
+    fun theCircleIsClearWithoutSpeechAndLargerAndBrighterWithSpeech() {
         val color: Int = baseColors[1]
         val base: Double = luminance(rgb = channels(argb = color))
         val idle: Bitmap = render(name = "speech_0", argb = color, motion = motion(level = 0f, speech = 0f))
         val half: Bitmap = render(name = "speech_half", argb = color, motion = motion(level = 0f, speech = 0.5f))
         val full: Bitmap = render(name = "speech_full", argb = color, motion = motion(level = 0f, speech = 1f))
         val centre: List<Double> = listOf(idle, half, full).map { luminanceAt(bitmap = it, x = width / 2, y = height / 2) }
-        assertTrue(centre[0] > base && centre[0] < base * 1.25, "faint without speech: ${centre[0]} on $base")
+        assertTrue(centre[0] > base * 1.8 && centre[0] < base * 2.6, "clear and not bright without speech: ${centre[0]} on $base")
         assertTrue(centre[1] > centre[0] * 1.15 && centre[2] > centre[1] * 1.1, "brighter with speech: $centre")
-        // A point outside of the circle at rest is inside of the larger circle.
-        val x: Int = width / 2 + (width * 0.36f).toInt()
-        val side: List<Double> = listOf(idle, full).map { luminanceAt(bitmap = it, x = x, y = height / 2) }
-        assertTrue(side[0] < base * 1.03 && side[1] > base * 1.15, "larger with speech: $side on $base")
+        assertTrue(centre[1] > base * 5.0, "bright with half speech: ${centre[1]} on $base")
+        assertTrue(centre[2] > base * 6.5, "bright with full speech: ${centre[2]} on $base")
+        // The circle at rest reaches a point near the side.
+        val rest: Double = luminanceAt(bitmap = idle, x = width / 2 + (width * 0.36f).toInt(), y = height / 2)
+        assertTrue(rest > base * 1.05, "large without speech: $rest on $base")
+        // A point above the circle at rest is inside of the larger circle.
+        val y: Int = height / 2 - (width * 0.60f).toInt()
+        val above: List<Double> = listOf(idle, full).map { luminanceAt(bitmap = it, x = width / 2, y = y) }
+        assertTrue(above[0] < base * 1.03 && above[1] > base * 1.15, "larger with speech: $above on $base")
         // The edge is soft: the brightness falls in small steps from the middle to the side.
         for (step: Int in width / 2 until width - 1) {
             val drop: Double = luminanceAt(bitmap = full, x = step, y = height / 2) - luminanceAt(bitmap = full, x = step + 1, y = height / 2)
@@ -157,15 +197,22 @@ class FlameShaderTest {
                 }
             }
             assertTrue(lowest >= 3.0, "contrast $lowest of $name")
+            // The circle is brightest at the top of its pulse.
+            val peak: FlameMotion = motion(level = 1f, speech = 1f, seconds = 2.74f)
+            assertTrue(peak.pulse > 0.95f, "the top of the pulse: ${peak.pulse}")
+            val brightest: Bitmap = render(name = "${name}_pulse", argb = color, motion = peak)
+            val middle: Double = whiteContrast(rgb = channels(argb = brightest.getPixel(width / 2, height / 2)))
+            assertTrue(middle >= 3.0, "contrast $middle in the middle of ${name}_pulse")
         }
     }
 
     @Test
-    fun thePictureHasOnlyTheHueOfTheBaseColour() {
+    fun thePictureAboveTheFlamesHasOnlyTheHueOfTheBaseColour() {
         val color: Int = baseColors[2]
         val base: List<Float> = channels(argb = color)
         val bitmap: Bitmap = render(name = "hue", argb = color, motion = motion(level = 0.8f, speech = 0.8f))
-        for (y: Int in 0 until height step 3) {
+        val flameTop: Int = height - (height * (FLAME_AXIS + FLAME_MAX_HEIGHT)).toInt() - 1
+        for (y: Int in 0 until flameTop step 3) {
             for (x: Int in 0 until width step 3) {
                 val rgb: List<Float> = channels(argb = bitmap.getPixel(x, y))
                 val factor: Float = rgb[0] / base[0]
@@ -175,5 +222,55 @@ class FlameShaderTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun theFlamesHaveTheirOwnColoursOnEachBaseColour() {
+        val band: Float = width.toFloat() / BAND_COUNT
+        for (color: Int in baseColors) {
+            val name: String = "fire_${Integer.toHexString(color).substring(startIndex = 2)}"
+            val bitmap: Bitmap = render(name = name, argb = color, motion = motion(level = 1f, speech = 0f))
+            // The core of each loud flame is on the line. It has the yellow of the core and nothing of the base colour.
+            for (index: Int in 0 until BAND_COUNT) {
+                val rgb: List<Float> = channels(argb = bitmap.getPixel(((index + 0.5f) * band).toInt(), axisRow))
+                for (channel: Int in 0..2) {
+                    assertEquals(expected = FLAME_CORE_COLOR[channel], actual = rgb[channel], absoluteTolerance = 0.03f, message = "core of $index in $name")
+                }
+            }
+        }
+        // A flame of a medium level is smaller and not more transparent. Its core lets nothing of the base colour through.
+        val medium: List<Bitmap> = baseColors.map { color: Int ->
+            val name: String = "fire_medium_${Integer.toHexString(color).substring(startIndex = 2)}"
+            render(name = name, argb = color, motion = motion(level = 0.4f, speech = 0f))
+        }
+        for (index: Int in 0 until BAND_COUNT) {
+            val x: Int = ((index + 0.5f) * band).toInt()
+            val first: List<Float> = channels(argb = medium[0].getPixel(x, axisRow))
+            assertTrue(first[0] > 0.5f && first[0] < 0.7f && first[0] > first[1] * 1.5f && first[2] < 0.12f, "a flame colour in the core of $index: $first")
+            for (bitmap: Bitmap in medium.drop(n = 1)) {
+                val rgb: List<Float> = channels(argb = bitmap.getPixel(x, axisRow))
+                for (channel: Int in 0..2) {
+                    assertEquals(expected = first[channel], actual = rgb[channel], absoluteTolerance = 0.02f, message = "medium core of $index")
+                }
+            }
+        }
+        // On the darkest colour, a point with little red is a point of an edge. It has nearly no green.
+        val dark: Bitmap = render(name = "fire_edges", argb = baseColors[5], motion = motion(level = 1f, speech = 0f))
+        var edges: Int = 0
+        var cores: Int = 0
+        for (y: Int in axisRow - (height * FLAME_MAX_HEIGHT).toInt() until height) {
+            for (x: Int in 0 until width) {
+                val rgb: List<Float> = channels(argb = dark.getPixel(x, y))
+                if (rgb[0] > 0.20f && rgb[0] < 0.36f) {
+                    edges++
+                    assertTrue(rgb[1] < rgb[0] * 0.35f, "a red edge at $x, $y: $rgb")
+                }
+                if (rgb[1] > 0.36f) {
+                    cores++
+                    assertTrue(rgb[0] > 0.56f && rgb[0] < 0.7f && rgb[2] < 0.12f, "a yellow core at $x, $y: $rgb")
+                }
+            }
+        }
+        assertTrue(edges > 500 && cores > 500, "the picture has edges and cores: $edges, $cores")
     }
 }

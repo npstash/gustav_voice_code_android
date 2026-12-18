@@ -223,7 +223,12 @@ private fun DeviceList(
             listState.animateScrollToItem(index = inUse - 1)
         }
     }
-    Column(modifier = modifier.alpha(if (enabled) 1f else DISABLED_ALPHA)) {
+    Column(
+        modifier = modifier
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .background(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = PANEL_ALPHA), shape = MaterialTheme.shapes.medium)
+            .padding(all = Spacing.xs),
+    ) {
         Text(text = title, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = Spacing.s))
         LazyColumn(modifier = Modifier.fillMaxWidth().height(entryHeight * VISIBLE), state = listState, content = content)
     }

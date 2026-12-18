@@ -3,30 +3,43 @@ package io.github.npstash.gustaw.voicecode.background
 import android.graphics.Color
 import android.graphics.RuntimeShader
 
-/** The largest part of the height that a flame reaches. */
-internal const val FLAME_MAX_HEIGHT: Float = 0.20f
+/** The height of the line of the flames above the bottom line, as a part of the height. */
+internal const val FLAME_AXIS: Float = 0.20f
+
+/** The largest part of the height that a flame reaches up and down from its line. It does not go below the bottom line. */
+internal const val FLAME_MAX_HEIGHT: Float = FLAME_AXIS
 
 /** The radius of the circle at rest, as a part of the shorter side. */
-internal const val CIRCLE_RADIUS: Float = 0.22f
+internal const val CIRCLE_RADIUS: Float = 0.28f
 
 /** How much the full speech adds to the radius of the circle. */
 internal const val CIRCLE_SPEECH_GROWTH: Float = 0.50f
 
 /** The energy in the middle of the circle without speech. */
-internal const val CIRCLE_IDLE_ENERGY: Float = 0.10f
+internal const val CIRCLE_IDLE_ENERGY: Float = 0.22f
 
 /** The energy that the full speech adds in the middle of the circle. */
-internal const val CIRCLE_SPEECH_ENERGY: Float = 0.45f
+internal const val CIRCLE_SPEECH_ENERGY: Float = 0.58f
+
+/** The part of a flame, from its edge to its line, in which the flame becomes opaque. */
+internal const val FLAME_EDGE_WIDTH: Float = 0.30f
+
+private fun float3(color: List<Float>): String = "float3(${color.joinToString()})"
+
+private val EDGE: String = float3(color = FLAME_EDGE_COLOR)
+private val MIDDLE: String = float3(color = FLAME_MIDDLE_COLOR)
+private val CORE: String = float3(color = FLAME_CORE_COLOR)
 
 /**
- * The program that draws the flames and the circle. It makes one energy from 0 to 1 for each point
- * and brightens the base colour with it. It uses two layers of noise and no blur pass.
+ * The program that draws the circle and the flames. It brightens the base colour with the energy of the circle, up to `limit`.
+ * It draws the flames in their own colours over the result. It uses two layers of noise and no blur pass.
  */
 internal val FLAME_SHADER_SOURCE: String = """
     uniform float2 size;
     uniform float3 motion;
     uniform float bands[$BAND_COUNT];
     uniform float3 base;
+    uniform float limit;
 
     float hash(float2 p) {
         return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
@@ -48,15 +61,17 @@ internal val FLAME_SHADER_SOURCE: String = """
         float pulse = motion.z;
         float2 uv = xy / size;
         float y = 1.0 - uv.y;
-        float energy = 0.0;
+        float heat = 0.0;
+        float cover = 0.0;
 
-        // The flames. Only the points near the bottom line pay for them.
-        if (y < $FLAME_MAX_HEIGHT) {
-            float2 q = float2(uv.x * 26.0, y * size.y / size.x * 13.0);
+        // The flames. The lower half is the mirror picture of the upper half. Only the points near their line pay for them.
+        float d = abs(y - $FLAME_AXIS);
+        if (d < $FLAME_MAX_HEIGHT) {
+            float2 q = float2(uv.x * 26.0, d * size.y / size.x * 13.0);
             float n1 = noise(q - float2(0.0, time * 2.2));
             float n2 = noise(q * 2.3 + float2(time * 0.4, -time * 3.7));
             float flicker = 0.65 * n1 + 0.35 * n2;
-            float p = (uv.x + (n1 - 0.5) * 0.03 * y / $FLAME_MAX_HEIGHT) * $BAND_COUNT.0 - 0.5;
+            float p = (uv.x + (n1 - 0.5) * 0.03 * d / $FLAME_MAX_HEIGHT) * $BAND_COUNT.0 - 0.5;
             float pc = clamp(p, 0.0, ${BAND_COUNT - 1}.0);
             float e = 0.0;
             for (int i = 0; i < $BAND_COUNT; i++) {
@@ -66,20 +81,36 @@ internal val FLAME_SHADER_SOURCE: String = """
             e = clamp(e, 0.0, 1.0);
             float jet = 0.75 + 0.25 * cos(6.2832 * p);
             float h = $FLAME_MAX_HEIGHT * e * jet * (0.55 + 0.45 * flicker);
-            float v = clamp(1.0 - y / max(h, 0.0001), 0.0, 1.0);
-            energy = v * sqrt(v) * (0.35 + 0.65 * e) * smoothstep(0.0, 0.04, e);
+            float v = clamp(1.0 - d / max(h, 0.0001), 0.0, 1.0);
+            float present = smoothstep(0.0, 0.04, e);
+            heat = v * sqrt(v) * (0.35 + 0.65 * e) * present;
+            // A quiet flame is smaller and not more transparent. Thus the base colour shows only through the soft edge.
+            cover = smoothstep(0.0, $FLAME_EDGE_WIDTH, v) * present;
         }
 
         // The circle. Its edge is a smooth fall of the energy.
         float2 c = (xy - 0.5 * size) / min(size.x, size.y);
         float r = $CIRCLE_RADIUS * (1.0 + $CIRCLE_SPEECH_GROWTH * speech) * (1.0 + (0.05 + 0.07 * speech) * pulse);
         float glow = ($CIRCLE_IDLE_ENERGY + $CIRCLE_SPEECH_ENERGY * speech) * (1.0 + 0.25 * pulse);
-        energy = clamp(energy + glow * exp(-dot(c, c) / (r * r)), 0.0, 1.0);
+        float energy = clamp(glow * exp(-dot(c, c) / (r * r)), 0.0, 1.0);
 
         float3 rgb = base;
         float top = max(rgb.r, max(rgb.g, rgb.b));
         float3 tone = top > 0.001 ? rgb / top : float3(1.0);
-        float3 color = rgb + energy * ($GLOW_GAIN * rgb + $GLOW_LIFT * tone);
+        // The glow comes near to its limit smoothly. Thus white text stays readable and the circle gets no hard step.
+        float room = max(limit - top, 0.0);
+        float knee = $GLOW_KNEE * room;
+        float soft = room - knee;
+        float wanted = energy * ($GLOW_GAIN * top + $GLOW_LIFT);
+        // A program on some devices gives a wrong result for exp of a large negative value. Thus the value has a limit.
+        float over = min((wanted - knee) / max(soft, 0.0001), 30.0);
+        float added = wanted <= knee ? wanted : knee + soft * (1.0 - exp(-over));
+        float3 color = rgb + added * tone;
+
+        // The colour of a flame goes from red at its edge to yellow in its core. It does not use the base colour.
+        float3 fire = mix($EDGE, $MIDDLE, smoothstep(0.0, $FLAME_MIDDLE_HEAT, heat));
+        fire = mix(fire, $CORE, smoothstep($FLAME_MIDDLE_HEAT, $FLAME_CORE_HEAT, heat));
+        color = mix(color, fire, cover);
         // A small noise hides the steps of a slow gradient on a dark colour.
         color += (hash(xy) - 0.5) / 255.0;
         return half4(half3(clamp(color, 0.0, 1.0)), 1.0);
@@ -102,6 +133,9 @@ internal class FlameUniforms {
     private val size: FloatArray = FloatArray(size = 2)
     private val motionValues: FloatArray = FloatArray(size = 3)
     private val base: FloatArray = FloatArray(size = 3)
+    private val limit: FloatArray = FloatArray(size = 1)
+    private var limitColor: Int = 0
+    private var hasLimit: Boolean = false
 
     fun apply(shader: RuntimeShader, width: Float, height: Float, argb: Int, motion: FlameMotion) {
         size[0] = width
@@ -114,7 +148,14 @@ internal class FlameUniforms {
         base[2] = Color.blue(argb) / 255f
         shader.setFloatUniform("size", size)
         shader.setFloatUniform("motion", motionValues)
+        // The base colour changes only during a fade. Thus most pictures use the limit of the picture before.
+        if (!hasLimit || limitColor != argb) {
+            limit[0] = glowLimit(red = base[0], green = base[1], blue = base[2])
+            limitColor = argb
+            hasLimit = true
+        }
         shader.setFloatUniform("base", base)
+        shader.setFloatUniform("limit", limit)
         shader.setFloatUniform("bands", motion.bands)
     }
 }

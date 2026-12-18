@@ -8,6 +8,7 @@ import io.github.npstash.gustaw.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustaw.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
+import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustaw.voicecode.core.session.NO_ENGINE_TEXT
 import io.github.npstash.gustaw.voicecode.core.session.SpeechEngineUse
 import io.github.npstash.gustaw.voicecode.core.view.CommandsAction
@@ -433,5 +434,22 @@ class FunctionalTest {
             ),
             actual = app.link.rpc(method = RpcMethod.Playback),
         )
+    }
+
+    @Test
+    fun theSpeechOfTheServiceMovesOnlyTheCircleAndTheMicrophoneMovesTheFlames() = runTest {
+        val app = TestApp(scope = this)
+        connect(app = app)
+        startItems(app = app)
+        app.link.content(json = Examples.state(seq = 6, state = "Speaking"))
+        runCurrent()
+        val spoken: SoundLevel = app.core.sound()
+        assertEquals(expected = List(size = SoundLevel.BANDS) { 0f }, actual = spoken.bands)
+        assertEquals(expected = 0.9f, actual = spoken.speech)
+        app.link.content(json = Examples.state(seq = 7, state = "Listening"))
+        runCurrent()
+        val heard: SoundLevel = app.core.sound()
+        assertEquals(expected = List(size = SoundLevel.BANDS) { 0.1f }, actual = heard.bands)
+        assertEquals(expected = 0.1f, actual = heard.speech)
     }
 }

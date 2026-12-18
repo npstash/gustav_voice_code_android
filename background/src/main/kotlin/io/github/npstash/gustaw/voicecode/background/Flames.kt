@@ -39,7 +39,7 @@ internal const val FRAME_WAIT_MILLIS: Long = 25L
 private const val NANOS_IN_SECOND: Float = 1_000_000_000f
 
 /**
- * Draws the flames and the circle in the tone of `color`. It reads `color` and `sound` outside of the composition.
+ * Draws the circle in the tone of `color` and the flames in their own colours. It reads `color` and `sound` outside of the composition.
  * It draws only the plain colour if `moving` is false, in the power saving mode, or if the device refuses the program.
  */
 @Composable

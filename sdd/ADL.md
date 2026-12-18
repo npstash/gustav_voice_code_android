@@ -245,3 +245,24 @@
 - 20261217-32 Opus-5.5 0558ceddf3c6 The app finds hearing aids among the devices that Android offers for calls and selects them itself, beside the device switch of the SDK
 - 20261217-33 Opus-5.5 0558ceddf3c6 The bands are 16 logarithmic bands from 80 Hz to 7600 Hz of the audio at 16 kHz; a level older than 200 ms is silence
 - 20261217-34 Opus-5.5 0558ceddf3c6 Version 0.3.0
+- 20261217-35 Nestor ca21fb9c9604 The entries and the device lists have a background at 30 % opacity
+- 20261217-36 Nestor ca21fb9c9604 A new status line does not move the other parts of the view Conversation
+- 20261217-37 Opus-5.5 ca21fb9c9604 The status area has the fixed height of three lines; Try now is a text in the line of the error
+- 20261217-38 Nestor ca21fb9c9604 The six colours of the background are much deeper, at about 45 % of their earlier brightness
+- 20261217-39 Nestor ca21fb9c9604 The flames are symmetrical about a horizontal line at 20 % of the height above the bottom and do not go below the bottom
+- 20261217-40 Nestor ca21fb9c9604 The circle of the loudness is larger and brighter
+- 20261217-41 Fable-5.2 41349cc11bd5 The circle at rest has a radius of 28 % of the shorter side and grows by 50 % with full speech; its glow is about 3 times as strong as before
+- 20261217-42 Nestor ca21fb9c9604 The flames do not use the colour of the background: they are always yellow in the core and red at the edges; the circle keeps the tone of the colour
+- 20261217-43 Fable-5.2 0f22bcae46d7 The colours of a flame are a deep red at the edge, an orange and an amber in the core; the amber is the brightest yellow that keeps the contrast of white text at 3:1; the flames cover the circle
+- 20261217-44 Opus-5.5 2231e115b921 Try now is a text at the right of the status area, with the full height of the area as its touch area
+- 20261218-01 Nestor 6823f3c25e50 The entries and the device lists stay 30 % opaque; the core of the flames stays amber for the contrast of white text
+- 20261218-02 Nestor 6823f3c25e50 The error in the status area has one line; a long error scrolls in it
+- 20261218-03 Nestor 0ece659c4873 Version 0.3.1
+- 20261218-04 Nestor 6ec538aff9cd The flames show only the sound of the microphone; the speech of the service moves only the circle
+- 20261218-05 Nestor 15f69f704b11 The six colours of the background are 20 % brighter than in 20261217-38
+- 20261218-06 Nestor aeacb7d9e3da The colours of the flames have 80 % of their brightness; the hue and the way from red to amber stay
+- 20261218-07 Nestor e27f44f44538 The circle is 50 % brighter at each strength of the speech, and also brighter without speech
+- 20261218-08 Fable-5.2 e27f44f44538 The circle without speech is 2 times brighter
+- 20261218-09 Fable-5.2 e27f44f44538 The glow of the circle has a limit for each colour, so that white text keeps a contrast of 3:1; the limit makes the glow smaller only on green, light orange and gray, at full speech and near the top of the pulse
+- 20261218-10 Opus-5.5 9c005383dfe2 The strength of speech of the microphone has its own loudness range, 15 dB lower than that of the service; the loudness counts as speech for 300 ms after the detector found speech
+- 20261218-11 Nestor ee9b397da412 Version 0.3.2

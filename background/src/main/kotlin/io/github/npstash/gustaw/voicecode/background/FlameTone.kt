@@ -7,13 +7,13 @@ internal const val GLOW_GAIN: Float = 0.80f
 internal const val GLOW_LIFT: Float = 0.28f
 
 /** The colour at the edge of a flame: red, green and blue, each from 0 to 1. */
-internal val FLAME_EDGE_COLOR: List<Float> = listOf(0.55f, 0.07f, 0.03f)
+internal val FLAME_EDGE_COLOR: List<Float> = listOf(0.44f, 0.056f, 0.024f)
 
 /** The colour between the edge and the core of a flame. */
-internal val FLAME_MIDDLE_COLOR: List<Float> = listOf(0.80f, 0.30f, 0.04f)
+internal val FLAME_MIDDLE_COLOR: List<Float> = listOf(0.64f, 0.24f, 0.032f)
 
 /** The colour in the core of a loud flame. A brighter yellow makes white text hard to read. */
-internal val FLAME_CORE_COLOR: List<Float> = listOf(0.78f, 0.50f, 0.06f)
+internal val FLAME_CORE_COLOR: List<Float> = listOf(0.624f, 0.40f, 0.048f)
 
 /** The heat at which a flame has the middle colour. */
 internal const val FLAME_MIDDLE_HEAT: Float = 0.40f

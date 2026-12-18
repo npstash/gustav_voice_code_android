@@ -260,3 +260,4 @@
 - 20261218-03 Nestor 0ece659c4873 Version 0.3.1
 - 20261218-04 Nestor 6ec538aff9cd The flames show only the sound of the microphone; the speech of the service moves only the circle
 - 20261218-05 Nestor 15f69f704b11 The six colours of the background are 20 % brighter than in 20261217-38
+- 20261218-06 Nestor aeacb7d9e3da The colours of the flames have 80 % of their brightness; the hue and the way from red to amber stay

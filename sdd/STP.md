@@ -182,7 +182,7 @@ The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<fu
 | `FlameToneTest.moreEnergyIsBrighterAndKeepsTheHue` | Brightens with more energy. Expected: brighter, with the same hue. | background |
 | `FlameToneTest.blackGetsAGreyGlow` | Brightens black. Expected: a grey glow. | background |
 | `FlameToneTest.whiteTextIsReadableOnTheBrightestPoint` | Brightens each of the six base colours with full energy. Expected: white has a contrast of at least 3:1. | background (REQ-029) |
-| `FlameToneTest.aFlameIsRedAtItsEdgeAndYellowInItsCore` | Gives the colour of a flame from no heat to full heat. Expected: red at the edge, yellow in the core, more yellow with each step; the heat has a limit. | background (REQ-029) |
+| `FlameToneTest.aFlameIsRedAtItsEdgeAndYellowInItsCore` | Gives the colour of a flame from no heat to full heat. Expected: red at the edge, yellow in the core, more yellow with each step; no colour is bright; the heat has a limit. | background (REQ-029) |
 | `FlameToneTest.whiteTextIsReadableOnEachColourOfAFlame` | Gives the colour of a flame for each heat. Expected: white has a contrast of at least 3:1. | background (REQ-029) |
 | `FlameShaderTest.theProgramCompiles` | Compiles the shader program. Expected: a shader. | background |
 | `FlameShaderTest.aProgramWithAnErrorGivesNoShader` | Compiles a broken program. Expected: no shader and no crash. | background |
@@ -191,7 +191,7 @@ The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<fu
 | `FlameShaderTest.eachBandHasItsOwnFlame` | Draws only band 2 and band 15. Expected: each lights its own column, the lowest at the left. | background (REQ-029) |
 | `FlameShaderTest.theCircleIsClearWithoutSpeechAndLargerAndBrighterWithSpeech` | Draws the circle with no, half and full speech. Expected: clear at rest, with a glow near the side; then larger and brighter, at least 4 times the luminance of the colour in the middle; no hard edge. | background (REQ-029) |
 | `FlameShaderTest.thePictureAboveTheFlamesHasOnlyTheHueOfTheBaseColour` | Draws a loud picture. Expected: above the area of the flames, only the hue of the base colour. | background (REQ-029) |
-| `FlameShaderTest.theFlamesHaveTheirOwnColoursOnEachBaseColour` | Draws full bands and medium bands on each base colour, and on the darkest one looks at each point of the flames. Expected: the core of each flame has the same amber on each base colour, also at the medium level; a point of an edge is red; a bright point is amber. | background (REQ-029) |
+| `FlameShaderTest.theFlamesHaveTheirOwnColoursOnEachBaseColour` | Draws full bands and medium bands on each base colour, and on the darkest one looks at each point of the flames. Expected: the core of each flame has the same amber on each base colour, also at the medium level; a point of an edge is red; a bright point is amber; no point is brighter than the amber of the core. | background (REQ-029) |
 | `FlameShaderTest.whiteTextIsReadableOnEachPointOfTheLoudestPicture` | Draws the loudest picture for each base colour. Expected: white has a contrast of at least 3:1 on each pixel. | background (REQ-029) |
 
 ## 2. Component tests

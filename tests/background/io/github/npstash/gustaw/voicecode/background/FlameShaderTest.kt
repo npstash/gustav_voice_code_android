@@ -232,7 +232,7 @@ class FlameShaderTest {
         for (index: Int in 0 until BAND_COUNT) {
             val x: Int = ((index + 0.5f) * band).toInt()
             val first: List<Float> = channels(argb = medium[0].getPixel(x, axisRow))
-            assertTrue(first[0] > 0.6f && first[0] > first[1] * 1.5f && first[2] < 0.12f, "a flame colour in the core of $index: $first")
+            assertTrue(first[0] > 0.5f && first[0] < 0.7f && first[0] > first[1] * 1.5f && first[2] < 0.12f, "a flame colour in the core of $index: $first")
             for (bitmap: Bitmap in medium.drop(n = 1)) {
                 val rgb: List<Float> = channels(argb = bitmap.getPixel(x, axisRow))
                 for (channel: Int in 0..2) {
@@ -247,13 +247,13 @@ class FlameShaderTest {
         for (y: Int in axisRow - (height * FLAME_MAX_HEIGHT).toInt() until height) {
             for (x: Int in 0 until width) {
                 val rgb: List<Float> = channels(argb = dark.getPixel(x, y))
-                if (rgb[0] > 0.25f && rgb[0] < 0.45f) {
+                if (rgb[0] > 0.20f && rgb[0] < 0.36f) {
                     edges++
                     assertTrue(rgb[1] < rgb[0] * 0.35f, "a red edge at $x, $y: $rgb")
                 }
-                if (rgb[1] > 0.45f) {
+                if (rgb[1] > 0.36f) {
                     cores++
-                    assertTrue(rgb[0] > 0.7f && rgb[2] < 0.12f, "a yellow core at $x, $y: $rgb")
+                    assertTrue(rgb[0] > 0.56f && rgb[0] < 0.7f && rgb[2] < 0.12f, "a yellow core at $x, $y: $rgb")
                 }
             }
         }

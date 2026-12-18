@@ -2,13 +2,17 @@ package io.github.npstash.gustaw.voicecode.ui
 
 import android.content.ClipData
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,14 +38,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
@@ -64,8 +75,14 @@ import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** The background of an entry lets the picture behind it through. Its text does not. */
-private const val BUBBLE_ALPHA: Float = 0.6f
+/** The height of one status line. */
+internal val STATUS_LINE_HEIGHT: TextUnit = 16.sp
+
+/** The number of lines of the status area. */
+internal const val STATUS_LINES: Int = 3
+
+/** The background of an entry and of a device list lets the picture behind it through. Its text does not. */
+internal const val PANEL_ALPHA: Float = 0.3f
 
 private val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -89,7 +106,10 @@ internal fun ConversationScreen(
     }
 }
 
-/** Up to three small lines: the agent and its chat, the latest action of the agent, and an error. */
+/**
+ * Up to three small lines: the agent and its chat, the latest action of the agent, and an error.
+ * The area always has the height of three lines, thus a new line does not move the parts below it.
+ */
 @Composable
 private fun StatusLines(state: ConversationState, onAction: (ConversationAction) -> Unit) {
     val agent: String? = state.agent
@@ -101,30 +121,50 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
         state.agentChat?.let { it.title ?: it.id },
         state.agentChat?.workspace,
     )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        StatusLine(text = parts.joinToString(separator = " · "))
-        state.status?.let { StatusLine(text = it, italic = true) }
-        if (state.connectionMessage != null || state.canRetry) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val style: TextStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = STATUS_LINE_HEIGHT)
+    val height: Dp = with(LocalDensity.current) { STATUS_LINE_HEIGHT.toDp() * STATUS_LINES }
+    val status: String? = state.status
+    Row(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
+        Column(modifier = Modifier.weight(1f)) {
+            StatusLine(text = parts.joinToString(separator = " · "), style = style)
+            status?.let { StatusLine(text = it, style = style, italic = true) }
+            state.connectionMessage?.let { message: String ->
                 Text(
-                    text = state.connectionMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = message,
+                    style = style,
                     color = if (state.connection == ConnectionState.Connected) signalColors.caution else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
+                    // One line: a long error scrolls from right to left, thus no part of it is cut away.
+                    maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                 )
-                if (state.canRetry) {
-                    TextButton(onClick = { onAction(ConversationAction.Connect) }) { Text(text = RETRY_TEXT) }
-                }
+            }
+        }
+        if (state.canRetry) {
+            // The touch area has the full height of the status area. A button is higher than the area.
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = { onAction(ConversationAction.Connect) })
+                    .padding(horizontal = Spacing.m),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = RETRY_TEXT,
+                    style = style,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun StatusLine(text: String, italic: Boolean = false) {
+private fun StatusLine(text: String, style: TextStyle, italic: Boolean = false) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall,
+        style = style,
         fontStyle = if (italic) FontStyle.Italic else null,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -166,8 +206,8 @@ private fun EntryRow(entry: ConversationEntry, state: ConversationState, onActio
     }
     val background: Color = when {
         entry.kind == EntryKind.Notice -> Color.Transparent
-        fromUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = BUBBLE_ALPHA)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = BUBBLE_ALPHA)
+        fromUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = PANEL_ALPHA)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = PANEL_ALPHA)
     }
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Column(

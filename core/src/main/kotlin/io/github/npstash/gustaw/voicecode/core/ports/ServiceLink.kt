@@ -5,18 +5,14 @@ import io.github.npstash.gustaw.voicecode.core.model.LoginResult
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 
-/** The topics of the text streams of the service. */
-enum class Topic(val wireName: String) {
-    Content(wireName = "voice_code.content"),
-    Speech(wireName = "voice_code.speech"),
-}
+/** The topic of the text streams of the service. */
+const val CONTENT_TOPIC: String = "voice_code.content"
 
 /** The RPC methods of the service. */
 enum class RpcMethod(val wireName: String) {
     Hello(wireName = "voice_code.hello"),
     Typed(wireName = "voice_code.typed"),
     Run(wireName = "voice_code.run"),
-    Playback(wireName = "voice_code.playback"),
     Hold(wireName = "voice_code.hold"),
     Replay(wireName = "voice_code.replay"),
 }
@@ -73,7 +69,7 @@ sealed interface LinkEvent {
     data class Disconnected(val reason: DisconnectReason) : LinkEvent
 
     /** The full text of one text stream of the service. */
-    data class TextItem(val topic: Topic, val text: String) : LinkEvent
+    data class TextItem(val text: String) : LinkEvent
 
     /** The service left the room. The link mutes the microphone at once. */
     data object ServiceLeft : LinkEvent

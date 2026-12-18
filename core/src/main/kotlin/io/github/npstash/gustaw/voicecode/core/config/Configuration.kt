@@ -1,6 +1,5 @@
 package io.github.npstash.gustaw.voicecode.core.config
 
-import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
 import io.github.npstash.gustaw.voicecode.core.ports.ConfigStore
 import io.github.npstash.gustaw.voicecode.core.ports.LocalText
 import java.net.URI
@@ -19,7 +18,6 @@ enum class ConfigKey(val wireName: String, val secret: Boolean = false) {
     ServiceUrl(wireName = "service_url"),
     User(wireName = "user"),
     Password(wireName = "password", secret = true),
-    SpeechSide(wireName = "speech_side"),
     LoginTimeoutS(wireName = "login_timeout_s"),
     RejoinIntervalS(wireName = "rejoin_interval_s"),
     ChatEntriesMax(wireName = "chat_entries_max"),
@@ -39,7 +37,6 @@ data class AppConfig(
     val serviceUrl: String,
     val user: String,
     val password: String,
-    val speechSide: SpeechSide,
     val loginTimeout: Duration,
     val rejoinInterval: Duration,
     val chatEntriesMax: Int,
@@ -54,7 +51,7 @@ data class AppConfig(
         }
 
     override fun toString(): String =
-        "AppConfig(serviceUrl=$serviceUrl, user=$user, speechSide=$speechSide, loginTimeout=$loginTimeout, " +
+        "AppConfig(serviceUrl=$serviceUrl, user=$user, loginTimeout=$loginTimeout, " +
             "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax, background=$background)"
 }
 
@@ -77,7 +74,6 @@ data class LoadedConfig(
     val config: AppConfig,
     val values: List<ConfigValue>,
     val problems: List<ConfigProblem>,
-    val unknownKeys: List<String>,
 )
 
 sealed interface SetResult {
@@ -120,13 +116,8 @@ class Configuration(private val store: ConfigStore) {
                 source = if (checked is Checked.Valid) ValueSource.Local else ValueSource.Default,
             )
         }
-        val known: Set<String> = ConfigKey.entries.map { it.wireName }.toSet()
-        return LoadedConfig(
-            config = toConfig(values = effective),
-            values = values,
-            problems = problems,
-            unknownKeys = local.values.keys.filter { it !in known },
-        )
+        // A key of the local file that the app does not know has no effect.
+        return LoadedConfig(config = toConfig(values = effective), values = values, problems = problems)
     }
 
     /** Checks the text as the value of the key and writes it into the local file. */
@@ -205,7 +196,6 @@ class Configuration(private val store: ConfigStore) {
         serviceUrl = values.getValue(ConfigKey.ServiceUrl).content,
         user = values.getValue(ConfigKey.User).content,
         password = values.getValue(ConfigKey.Password).content,
-        speechSide = speechSides.getValue(values.getValue(ConfigKey.SpeechSide).content),
         loginTimeout = number(values = values, key = ConfigKey.LoginTimeoutS).seconds,
         rejoinInterval = number(values = values, key = ConfigKey.RejoinIntervalS).seconds,
         chatEntriesMax = number(values = values, key = ConfigKey.ChatEntriesMax).toInt(),
@@ -225,7 +215,7 @@ class Configuration(private val store: ConfigStore) {
     }
 
     private fun fromText(key: ConfigKey, text: String): JsonElement = when (key) {
-        ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.SpeechSide, ConfigKey.Background -> JsonPrimitive(text.trim())
+        ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Background -> JsonPrimitive(text.trim())
         ConfigKey.Password -> JsonPrimitive(text)
         ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS, ConfigKey.ChatEntriesMax ->
             text.trim().toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(text)
@@ -239,9 +229,6 @@ class Configuration(private val store: ConfigStore) {
             if (text.isEmpty() || userId.matches(text)) null else "Must be 1 to 32 characters of a-z, 0-9, _ and -"
         }
         ConfigKey.Password -> checkText(element = element) { null }
-        ConfigKey.SpeechSide -> checkText(element = element) { text ->
-            if (text in speechSides) null else "Must be service or app"
-        }
         ConfigKey.Background -> checkText(element = element) { text ->
             if (text in BACKGROUNDS) null else "Must be ${BACKGROUNDS.joinToString(separator = " or ")}"
         }
@@ -288,6 +275,5 @@ class Configuration(private val store: ConfigStore) {
 
     private companion object {
         val userId: Regex = Regex("[a-z0-9_-]{1,32}")
-        val speechSides: Map<String, SpeechSide> = mapOf("service" to SpeechSide.Service, "app" to SpeechSide.App)
     }
 }

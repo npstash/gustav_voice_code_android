@@ -45,7 +45,7 @@ class ConfigFilesTest {
 
     @Test
     fun aWriteReplacesTheLocalFileInOneStepAndKeepsOnlyTheLocalKeys() {
-        localFile.writeText("""{"user": "tester", "speech_side": "service"}""")
+        localFile.writeText("""{"user": "tester", "login_timeout_s": 10}""")
         val configuration = Configuration(store = files)
         assertEquals(expected = "tester", actual = configuration.load().config.user)
 

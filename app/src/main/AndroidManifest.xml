@@ -19,13 +19,6 @@
         tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
 
-    <!-- The app must see the speech engine of the system to use it. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
-        </intent>
-    </queries>
-
     <application
         android:name=".VoiceCodeApp"
         android:allowBackup="false"

@@ -41,7 +41,6 @@ import io.github.npstash.gustaw.voicecode.theme.signalColors
 
 /** The values of a key that has a fixed list. */
 private fun choices(key: ConfigKey): List<String>? = when (key) {
-    ConfigKey.SpeechSide -> listOf("service", "app")
     ConfigKey.Background -> BACKGROUNDS
     else -> null
 }
@@ -78,13 +77,6 @@ internal fun SettingsScreen(
             )
         }
         DeviceSettings(devices = devices.known, onAction = onDevices)
-        if (state.unknownKeys.isNotEmpty()) {
-            Text(
-                text = "Keys of the local file that the app does not use: ${state.unknownKeys.joinToString()}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = signalColors.caution,
-            )
-        }
     }
     val key: ConfigKey? = editing
     val edited: SettingValue? = state.values.firstOrNull { it.key == key }
@@ -126,9 +118,6 @@ private fun SettingCard(value: SettingValue, reasons: List<String>, onEdit: () -
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            value.note?.let { note ->
-                Text(text = note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             for (reason in reasons) {
                 Text(text = reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
@@ -150,10 +139,10 @@ private fun EditDialog(value: SettingValue, onSet: (String) -> Unit, onClose: ()
             val fixed: List<String>? = choices(key = value.key)
             if (fixed != null) {
                 Column {
-                    for (side in fixed) {
+                    for (choice in fixed) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = text == side, onClick = { text = side })
-                            Text(text = side)
+                            RadioButton(selected = text == choice, onClick = { text = choice })
+                            Text(text = choice)
                         }
                     }
                 }
@@ -182,7 +171,6 @@ private fun keyLabel(key: ConfigKey): String = when (key) {
     ConfigKey.ServiceUrl -> "Address of the service"
     ConfigKey.User -> "User"
     ConfigKey.Password -> "Password"
-    ConfigKey.SpeechSide -> "Speech side"
     ConfigKey.LoginTimeoutS -> "Login timeout (s)"
     ConfigKey.RejoinIntervalS -> "Rejoin interval (s)"
     ConfigKey.ChatEntriesMax -> "Conversation entries"
@@ -194,5 +182,5 @@ private fun keyboardType(key: ConfigKey): KeyboardType = when (key) {
     ConfigKey.Password -> KeyboardType.Password
     ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS -> KeyboardType.Decimal
     ConfigKey.ChatEntriesMax -> KeyboardType.Number
-    ConfigKey.User, ConfigKey.SpeechSide, ConfigKey.Background -> KeyboardType.Ascii
+    ConfigKey.User, ConfigKey.Background -> KeyboardType.Ascii
 }

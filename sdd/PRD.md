@@ -27,7 +27,7 @@ Change the stable core of this document only through a pull request. User storie
 
 - An Android app for one phone of each user, with four views: conversation, commands, devices and settings. It has no view of the log of the service.
 - Login with a user ID and a password at the front end livekit_bot of Voice Code. Audio and content go through a LiveKit room.
-- The speech of the replies on the service or on the phone, as the user selects.
+- The speech of the replies, made by the service.
 - Operation in the background with the screen off, and a reconnect after a network change.
 - Audio devices of the phone, wired headsets and Bluetooth devices, also a car.
 - An abstract content channel: the content of the views can go to more receivers, e.g. a wireless display.
@@ -38,7 +38,7 @@ Change the stable core of this document only through a pull request. User storie
 
 - A release build, a signing key and a store.
 - A storage of the conversation on the phone. The history is on the service.
-- A voice gate on the phone, and Piper on the phone.
+- A voice gate on the phone.
 - The design in a design tool and the receiver of a wireless display. The app only gives the interfaces for them.
 - Other platforms than Android 14 and later.
 
@@ -50,7 +50,7 @@ Write the required behaviour of the system as requirements in [SRS.md](SRS.md).
 
 Write measurable quality attributes as scenarios in [QAS.md](QAS.md). Each line links to its QAS.
 
-- **Performance:** QAS-001, QAS-002, QAS-005
+- **Performance:** QAS-001, QAS-005
 - **Security:** Not applicable for the app. The login and the room are in the design of the project gustaw_voice_code.
 - **Scalability:** Not applicable. Each app has one user.
 - **Availability:** QAS-003, QAS-004

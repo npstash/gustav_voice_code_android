@@ -64,50 +64,6 @@ interface AudioDevices {
     fun selectAutomatic()
 }
 
-enum class PlayResult {
-    Done,
-    Failed,
-}
-
-/** The result of the check of the speech engines of the phone. */
-sealed interface EngineCheck {
-    /** An engine started. `name` is its name for the user. */
-    data class Usable(val name: String) : EngineCheck
-
-    /** No engine starts for the app, or none has a voice for each language. */
-    data class NotUsable(val reason: String) : EngineCheck
-}
-
-interface SpeechEngine {
-    /**
-     * Starts an engine that has a voice for each language: the default engine of the system, else the next
-     * engine that starts. An engine that runs is the answer at once.
-     */
-    suspend fun prepare(languages: List<String>): EngineCheck
-
-    suspend fun canSpeak(language: String): Boolean
-
-    /** Speaks the text and returns at the end of the speech. */
-    suspend fun speak(text: String, language: String): PlayResult
-
-    fun stop()
-
-    /** Ends the engine and frees its resources. The next use starts it again. */
-    fun shutdown()
-}
-
-/** One sound of the connect as the bytes of a WAV file. */
-class SoundData(val number: Int, val wav: ByteArray)
-
-interface SoundPlayer {
-    fun load(sounds: List<SoundData>)
-
-    /** Plays the sound and returns at its end. */
-    suspend fun play(number: Int): PlayResult
-
-    fun stop()
-}
-
 /** Decides if the audio of the microphone goes out. */
 interface VoiceGate {
     val open: StateFlow<Boolean>
@@ -123,9 +79,11 @@ class SoundLevel(val bands: List<Float>, val speech: Float) {
 
 /** The level of the sound in each direction, for the picture only. Without sound it gives the silence. */
 interface SoundMeter {
-    fun microphone(): SoundLevel
+    /** The 16 frequency bands of the microphone, each from 0 to 1, the lowest one first. */
+    fun microphone(): List<Float>
 
-    fun service(): SoundLevel
+    /** The strength of the speech of the service, from 0 to 1. */
+    fun service(): Float
 }
 
 /** The network of the phone. */

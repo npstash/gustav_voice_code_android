@@ -62,8 +62,6 @@ class AppGraph(context: Context) {
         ports = CorePorts(
             serviceLink = transport.serviceLink,
             audioDevices = transport.audioDevices,
-            speechEngine = transport.speechEngine,
-            soundPlayer = transport.soundPlayer,
             voiceGate = transport.voiceGate,
             networkWatch = transport.networkWatch,
             configStore = transport.configStore,
@@ -88,9 +86,6 @@ class AppGraph(context: Context) {
         log.info(message = "Version ${BuildConfig.VERSION_NAME}. Configuration: ${loaded.config}")
         for (problem in loaded.problems) {
             log.warning(message = "Configuration: ${problem.key?.wireName ?: "local file"}: ${problem.reason}")
-        }
-        if (loaded.unknownKeys.isNotEmpty()) {
-            log.warning(message = "Configuration: keys that are not used: ${loaded.unknownKeys.joinToString()}")
         }
     }
 }

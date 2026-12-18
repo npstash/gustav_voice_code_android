@@ -2,7 +2,12 @@ package io.github.npstash.gustaw.voicecode.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -23,6 +29,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -145,13 +155,7 @@ class ScreensTest {
             SettingValue(key = ConfigKey.ServiceUrl, value = "https://voice-code.example.org", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.User, value = "tester", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.Password, value = "", source = ValueSource.Default, isSet = false),
-            SettingValue(
-                key = ConfigKey.SpeechSide,
-                value = "app",
-                source = ValueSource.Local,
-                isSet = true,
-                note = "Speech engine: Test engine",
-            ),
+            SettingValue(key = ConfigKey.LoginTimeoutS, value = "20", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.RejoinIntervalS, value = "5", source = ValueSource.Default, isSet = true),
         ),
         errors = listOf(
@@ -159,7 +163,6 @@ class ScreensTest {
             SettingError(key = ConfigKey.Password, reason = "A connect needs this value"),
             SettingError(key = ConfigKey.RejoinIntervalS, reason = "Must be from 1 to 300"),
         ),
-        unknownKeys = listOf("later_key"),
         pendingConnect = true,
     )
 
@@ -423,10 +426,9 @@ class ScreensTest {
             rule.onNodeWithText(text = text).assertIsDisplayed()
         }
         picture(name = "settings")
-        rule.onNodeWithText(text = "later_key", substring = true).assertExists()
+        rule.onNodeWithText(text = "Login timeout (s)").assertExists()
         rule.onNodeWithText(text = "Must be from 1 to 300").assertExists()
         rule.onNodeWithText(text = "The local file cannot be read: config.json: open failed: EACCES (Permission denied)").assertExists()
-        rule.onNodeWithText(text = "Speech engine: Test engine").assertExists()
         assertEquals(expected = emptyList(), actual = actions)
     }
 
@@ -495,5 +497,102 @@ class ScreensTest {
         rule.onNodeWithText(text = "No connection. The app waits for the network or for Try now.").assertIsDisplayed()
         rule.onNodeWithText(text = "Try now").performClick()
         assertEquals(expected = listOf(ConversationAction.Connect.toString()), actual = actions)
+    }
+
+    @Test
+    fun aNewStatusLineDoesNotMoveTheOtherParts() {
+        val state: MutableState<ConversationState> = mutableStateOf(value = connected.copy(status = null))
+        rule.setContent {
+            AppUi(
+                navigation = NavigationState(view = AppView.Conversation),
+                conversation = state.value,
+                commands = commands,
+                devices = devices,
+                settings = settings,
+                sound = { SoundLevel.Silence },
+                onNavigation = { actions += it.toString() },
+                onConversation = { actions += it.toString() },
+                onCommands = { actions += it.toString() },
+                onDevices = { actions += it.toString() },
+                onSettings = { actions += it.toString() },
+            )
+        }
+        val top: () -> Dp = { rule.onNodeWithContentDescription(label = "Microphone").getUnclippedBoundsInRoot().top }
+        val before: Dp = top()
+        state.value = connected.copy(
+            connection = ConnectionState.Reconnecting,
+            connectionMessage = "No connection. The app waits for the network or for Try now. A long reason takes more than one line.",
+            canRetry = true,
+        )
+        rule.waitForIdle()
+        rule.onNodeWithText(text = "Reads the test files").assertIsDisplayed()
+        rule.onNodeWithText(text = "Try now").assertIsDisplayed()
+        assertEquals(expected = before, actual = top())
+    }
+
+    /** A density with the font scale of Android, also its non-linear scale from Android 14. */
+    private fun scaledDensity(fontScale: Float): Density {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val configuration: Configuration = Configuration(context.resources.configuration)
+        configuration.fontScale = fontScale
+        return Density(context = context.createConfigurationContext(configuration))
+    }
+
+    /** Draws the view Conversation with three status lines and a long error, and checks the heights of the status area. */
+    private fun checkStatusArea(fontScale: Float) {
+        val density: Density = scaledDensity(fontScale = fontScale)
+        val error: String = "No connection. The app waits for the network or for Try now. A long reason takes more than one line."
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides density) {
+                AppUi(
+                    navigation = NavigationState(view = AppView.Conversation),
+                    conversation = connected.copy(
+                        connection = ConnectionState.Reconnecting,
+                        connectionMessage = error,
+                        canRetry = true,
+                    ),
+                    commands = commands,
+                    devices = devices,
+                    settings = settings,
+                    sound = { SoundLevel.Silence },
+                    onNavigation = { actions += it.toString() },
+                    onConversation = { actions += it.toString() },
+                    onCommands = { actions += it.toString() },
+                    onDevices = { actions += it.toString() },
+                    onSettings = { actions += it.toString() },
+                )
+            }
+        }
+        val line: Dp = with(density) { STATUS_LINE_HEIGHT.toDp() }
+        val tolerance: Dp = 1.dp
+        val errorBounds: DpRect = rule.onNodeWithText(text = error).getUnclippedBoundsInRoot()
+        // The node of "Try now" is its clickable area.
+        val retryBounds: DpRect = rule.onNodeWithText(text = "Try now").getUnclippedBoundsInRoot()
+        // The latest action is one line that cannot grow.
+        val oneLine: DpRect = rule.onNodeWithText(text = "Reads the test files").getUnclippedBoundsInRoot()
+        val errorHeight: Dp = errorBounds.bottom - errorBounds.top
+        assertTrue(
+            actual = (errorHeight - (oneLine.bottom - oneLine.top)).value in -tolerance.value..tolerance.value &&
+                errorHeight <= line + tolerance,
+            message = "the error has the height $errorHeight, the line of the latest action has ${oneLine.bottom - oneLine.top}",
+        )
+        assertTrue(
+            actual = (retryBounds.bottom - retryBounds.top - line * STATUS_LINES).value in -tolerance.value..tolerance.value,
+            message = "Try now has the height ${retryBounds.bottom - retryBounds.top}, the status area has ${line * STATUS_LINES}",
+        )
+        assertTrue(
+            actual = errorBounds.bottom <= retryBounds.bottom + tolerance,
+            message = "the error ends at ${errorBounds.bottom}, the status area at ${retryBounds.bottom}",
+        )
+    }
+
+    @Test
+    fun aLongErrorStaysOneLineAndTryNowHasTheHeightOfTheStatusArea() {
+        checkStatusArea(fontScale = 1f)
+    }
+
+    @Test
+    fun theStatusAreaHasThreeLinesAlsoAtALargeFontScale() {
+        checkStatusArea(fontScale = 2f)
     }
 }

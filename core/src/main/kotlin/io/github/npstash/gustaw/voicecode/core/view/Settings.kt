@@ -6,11 +6,6 @@ import io.github.npstash.gustaw.voicecode.core.config.Configuration
 import io.github.npstash.gustaw.voicecode.core.config.LoadedConfig
 import io.github.npstash.gustaw.voicecode.core.config.SetResult
 import io.github.npstash.gustaw.voicecode.core.config.ValueSource
-import io.github.npstash.gustaw.voicecode.core.model.SpeechSide
-import io.github.npstash.gustaw.voicecode.core.session.NO_ENGINE_TEXT
-import io.github.npstash.gustaw.voicecode.core.session.SpeechEngineUse
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,8 +16,6 @@ data class SettingValue(
     val value: String,
     val source: ValueSource,
     val isSet: Boolean,
-    /** A text about the use of the value, e.g. the speech engine of the speech side `app`. */
-    val note: String? = null,
 )
 
 /** The reason of a value that is not valid. `key` is null for the local file as a whole. */
@@ -34,7 +27,6 @@ data class SettingError(
 data class SettingsState(
     val values: List<SettingValue> = emptyList(),
     val errors: List<SettingError> = emptyList(),
-    val unknownKeys: List<String> = emptyList(),
     val pendingConnect: Boolean = false,
     /** The background of the view Conversation. */
     val background: String = BACKGROUNDS.first(),
@@ -50,20 +42,13 @@ sealed interface SettingsAction {
 }
 
 /** The logic of the view Settings: shows and changes the local configuration. */
-class SettingsLogic(
-    private val configuration: Configuration,
-    private val speechEngine: StateFlow<SpeechEngineUse>,
-    scope: CoroutineScope,
-) {
+class SettingsLogic(private val configuration: Configuration) {
     private val mutableState: MutableStateFlow<SettingsState> = MutableStateFlow(SettingsState())
-    private var shownExtra: List<SettingError> = emptyList()
 
     val state: StateFlow<SettingsState> = mutableState.asStateFlow()
 
     init {
         reload()
-        // A new check of the speech engine changes only its text: the errors that the view shows stay.
-        scope.launch { speechEngine.collect { show(extra = shownExtra, pendingConnect = mutableState.value.pendingConnect) } }
     }
 
     fun onAction(action: SettingsAction) {
@@ -110,14 +95,7 @@ class SettingsLogic(
         show(extra = emptyList(), pendingConnect = false)
     }
 
-    private fun engineNote(): String = when (val use: SpeechEngineUse = speechEngine.value) {
-        is SpeechEngineUse.NotChecked -> "The app checks the speech engine of the phone at the next connect."
-        is SpeechEngineUse.Used -> "Speech engine: ${use.name}"
-        is SpeechEngineUse.None -> NO_ENGINE_TEXT
-    }
-
     private fun show(extra: List<SettingError>, pendingConnect: Boolean) {
-        shownExtra = extra
         val loaded: LoadedConfig = configuration.load()
         mutableState.value = SettingsState(
             values = loaded.values.map { value ->
@@ -126,11 +104,9 @@ class SettingsLogic(
                     value = if (value.key.secret) "" else value.text,
                     source = value.source,
                     isSet = value.text.isNotEmpty(),
-                    note = if (value.key == ConfigKey.SpeechSide && loaded.config.speechSide == SpeechSide.App) engineNote() else null,
                 )
             },
             errors = loaded.problems.map { SettingError(key = it.key, reason = it.reason) } + extra,
-            unknownKeys = loaded.unknownKeys,
             pendingConnect = pendingConnect,
             background = loaded.config.background,
         )

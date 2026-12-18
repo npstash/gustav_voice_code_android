@@ -12,9 +12,9 @@ The app is the Android front end of Voice Code. The user speaks to a coding agen
 
 ## 2. Architectural drivers
 
-- Functional requirements: [SRS.md](SRS.md). Main features: connection (1), audio (2), speech on the app (3), content (4), content channel (5), configuration (6).
+- Functional requirements: [SRS.md](SRS.md). Main features: connection (1), audio (2), content (3), content channel (4), configuration (5).
 - Quality attributes: [QAS.md](QAS.md). Main drivers:
-  - audio round trip (QAS-001), speech with packet loss (QAS-002), echo (QAS-005);
+  - audio round trip (QAS-001), echo (QAS-005);
   - network change and screen off (QAS-003, QAS-004);
   - a new UI and a new receiver (QAS-006, QAS-007), tests without a device (QAS-008).
 - Constraints:
@@ -37,7 +37,6 @@ flowchart TD
     VC["Voice Code<br/><i>external system, front end livekit_bot</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
     ST["STUN servers<br/><i>external system, public</i>"]
-    TTS["Speech engine of Android<br/><i>external system</i>"]
     DEV["Audio devices<br/><i>speaker, earpiece, wired headset, Bluetooth, car</i>"]
     RX["Other receiver<br/><i>external system, e.g. a wireless display, later</i>"]
 
@@ -50,7 +49,6 @@ flowchart TD
     S <-->|audio, UDP| LK
     VC <-->|participant in the room| LK
     S -->|own address, STUN| ST
-    S -->|speech items, Android API| TTS
     S <-->|audio in call mode| DEV
     S -->|content items, content channel| RX
 ```
@@ -61,7 +59,6 @@ flowchart TD
 - **Voice Code:** The service. Its front end livekit_bot checks the login, gives the token and is the other participant of the room. It has the conversation, the history and the commands.
 - **LiveKit server:** Carries the audio and the data of the room.
 - **STUN servers:** The LiveKit SDK finds the public address of the phone with them.
-- **Speech engine of Android:** Speaks the speech items with the speech side `app`.
 - **Audio devices:** The input and the output of the audio, selected in call mode.
 - **Other receiver:** A later receiver of the content channel. Not part of this design: the app gives its interface (section 6.1).
 
@@ -73,7 +70,6 @@ flowchart TD
     CA["Caddy<br/><i>external system</i>"]
     VC["Voice Code, livekit_bot<br/><i>external system</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
-    TTS["Speech engine of Android<br/><i>external system</i>"]
     subgraph S["Voice Code Android app"]
         APP["App<br/><i>Kotlin, Jetpack Compose, LiveKit Android SDK</i><br/>modules core, theme, ui, transport, app"]
         CF[("config.json<br/><i>local configuration file</i>")]
@@ -87,14 +83,13 @@ flowchart TD
     CA -->|signalling, WebSocket| LK
     APP <-->|room protocol: audio, text streams, RPC, UDP| LK
     LK <-->|room protocol| VC
-    APP -->|speak, Android TextToSpeech| TTS
     APP -->|reads, writes| CF
     APP -->|reads| DF
 ```
 
 | Container | Technology | Responsibility |
 | --- | --- | --- |
-| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustaw.voicecode`. The three views, the connection, the audio, the speech of the app and the content channel. |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustaw.voicecode`. The three views, the connection, the audio and the content channel. |
 | `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
 | Default values | JSON file in the APK | The default value of each key (section 8.1). |
 
@@ -128,10 +123,9 @@ flowchart TD
     subgraph CORE["module core, no Android"]
         PORTS["ports<br/><i>interfaces to transport and app</i>"]
         SES["session<br/><i>connection state, protocol</i>"]
-        MOD["model<br/><i>content items, speech items</i>"]
+        MOD["model<br/><i>content items</i>"]
         CCH["content channel"]
         VL["view logic<br/><i>one for each view and the navigation: state and actions</i>"]
-        SPP["speech player"]
         CFG["configuration"]
         GATE["voice gate interface"]
     end
@@ -140,8 +134,6 @@ flowchart TD
         ROOM["room link<br/><i>LiveKit Room</i>"]
         AUD["audio devices<br/><i>call mode, AudioSwitchHandler</i>"]
         CAM["call audio machine<br/><i>states, events and effects, no Android</i>"]
-        SPE["speech engine<br/><i>Android TextToSpeech</i>"]
-        SND["sound player"]
         AOG["call gate"]
         CFS["config files"]
         NWW["network watch<br/><i>ConnectivityManager</i>"]
@@ -161,16 +153,11 @@ flowchart TD
     SES --> MOD
     SES -->|content items| CCH
     CCH -->|receiver of the screen| VL
-    SES -->|speech items, sounds| SPP
-    SPP -->|playback reports| SES
-    SPP --> PORTS
     VL --> PORTS
     CFG --> PORTS
     ROOM -->|login| LOGIN
     ROOM -.->|implements| PORTS
     AUD -.->|implements| PORTS
-    SPE -.->|implements| PORTS
-    SND -.->|implements| PORTS
     AOG -.->|implements| GATE
     ROOM -->|mutes the playback while closed| AOG
     AUD -->|the gate of the view of the machine| AOG
@@ -196,18 +183,17 @@ Module dependencies:
 | `app` | `core`, `transport` and the UI module; `theme` only through the UI module | — |
 
 - The Gradle task `moduleChecks` checks this table in each run of the tests (section 9).
-- The logic of `core` runs on one thread: the main thread of the app. `AppCore` of `core` makes the session, the content channel, the speech player and the view logics from the implementations of the ports.
+- The logic of `core` runs on one thread: the main thread of the app. `AppCore` of `core` makes the session, the content channel and the view logics from the implementations of the ports.
 
 Module `core` (a Kotlin JVM module):
 
 | Part | Responsibility |
 | --- | --- |
-| ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `SpeechEngine`, `SoundPlayer`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
-| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello with SPEECH_SIDE (`service`), start items (flow 7.1, REQ-003, REQ-012). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, flow 7.3). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, playback report. Puts the content items in the order of `seq` (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no speech (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
-| model | The content items and the speech items as Kotlin types. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
+| ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
+| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (flow 7.1, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, flow 7.3). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
+| model | The content items as Kotlin types. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
 | content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
 | view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
-| speech player | With the speech side `app`: plays the speech items of each output in order with the speech engine, and the sounds with the sound player. Gives the start and the end of each item to the session. The session sends each playback report through `ServiceLink` (REQ-013 to REQ-015). During a hold it plays nothing and drops each item (section 5.1.3). At the stop of a replay it cuts only the items of the replay. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The implementation is the call gate: closed during a call of the system (REQ-009, REQ-010). |
 
@@ -216,13 +202,11 @@ Module `transport` (an Android library module):
 | Part | Responsibility |
 | --- | --- |
 | login client | `POST /v1/login` at SERVICE_URL (empty) with HTTPS, with LOGIN_TIMEOUT (10 s). Part of `ServiceLink`. |
-| room link | The `Room` of the LiveKit SDK. Joins with the token, only at a `wss://` address; a join switches no audio on. A leave tells the audio devices that the room ended. When the session starts the audio after `Welcome`, it switches the audio devices on, makes the track `microphone`, switches it off, publishes it, and shows the mute at the publication: no audio leaves the phone before the session switches the microphone on. It calls the login client for the login. Keeps the track of the join: a mute always switches this track off, with or without a publication, and also mutes the publication `microphone` for the service. Keeps the track published after a full reconnect of the SDK (section 5.1.4). When the service leaves the room, it mutes the track at once and gives the event service left. When the service joins the room, it gives the event service joined. Subscribes the track `speech`. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handlers of the topics `voice_code.content` and `voice_code.speech`. It accepts a text stream only from LIVEKIT_IDENTITY (`voice_code.bot`), and gives the streams in the order in which the SDK gave them. The SDK 2.32.0 does not keep the order of the text streams of a topic: `core` puts the items in order. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
+| room link | The `Room` of the LiveKit SDK. Joins with the token, only at a `wss://` address; a join switches no audio on. A leave tells the audio devices that the room ended. When the session starts the audio after `Welcome`, it switches the audio devices on, makes the track `microphone`, switches it off, publishes it, and shows the mute at the publication: no audio leaves the phone before the session switches the microphone on. It calls the login client for the login. Keeps the track of the join: a mute always switches this track off, with or without a publication, and also mutes the publication `microphone` for the service. Keeps the track published after a full reconnect of the SDK (section 5.1.4). When the service leaves the room, it mutes the track at once and gives the event service left. When the service joins the room, it gives the event service joined. Subscribes the track `speech`. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handler of the topic `voice_code.content`. It accepts a text stream only from LIVEKIT_IDENTITY (`voice_code.bot`), and gives the streams in the order in which the SDK gave them. The SDK 2.32.0 does not keep the order of the text streams of a topic: `core` puts the items in order. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
 | audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with the device switch of the SDK, and the hearing aids and the headsets that Android hides itself (section 5.1.5). Leaves out the devices that the user switched off. Gives each event of Android to the call audio machine and runs its effects. Implements `AudioDevices` (REQ-008, REQ-010). |
-| sound meter | Takes the audio of the microphone and the audio that the app plays, as the SDK gives them, and makes the level of 16 frequency bands for the picture. For the microphone, a small speech detector (WebRTC) decides if the sound is speech. It keeps no audio, and nothing of it goes to the service. Implements `SoundMeter` (REQ-029). |
+| sound meter | Takes the audio of the microphone and the audio that the app plays, as the SDK gives them. For the microphone, it makes the level of 16 frequency bands for the flames. For the audio of the service, it makes the strength of the speech for the circle. It keeps no audio, and nothing of it goes to the service. Implements `SoundMeter` (REQ-029). |
 | call audio machine | Decides the audio of the call from a state and an event: when the audio is on, which device it uses, when the app asks for a voice link, and if a call of the system is active (section 5.1.5, flow 7.7). It has no Android type, no clock and no coroutine. |
-| speech engine | The speech engines of Android (`TextToSpeech`). Finds and starts an engine that the app can use (section 5.1.3). Speaks one part in its language, with the audio usage for voice communication. Implements `SpeechEngine` (REQ-012, REQ-013). |
 | network watch | Gives one item each time Android reports a new default network: the network returns or changes. It does not report the network of the start. Implements `NetworkWatch` (REQ-004). |
-| sound player | Plays the WAV of a sound with `AudioTrack`, with the audio usage for voice communication. Implements `SoundPlayer` (REQ-015). |
 | call gate | The implementation of `VoiceGate`: the gate is closed during a call of the system, and open at each other time. The audio devices set it from the view of the call audio machine (section 5.1.5). It installs no processing of the microphone audio. |
 | config files | Reads the default values from the APK and the local file `config.json`. Writes the local file. Reads and writes the file `devices.json` with the output devices that the app saw. An error of the local file is a result with its reason, not an exception (section 8.1). Implements `ConfigStore`. The file `defaults.json` is in the assets of this module. |
 
@@ -270,9 +254,9 @@ Module `app` (the Android application module):
 
 - The session checks the schema and `seq` of each content item of the service. Then it gives the item to the content channel. It also gives an item `app.connection` for each change of the connection state (section 8.3).
 - The channel has one dispatcher coroutine. It puts each item into the queue of each receiver, in order. Each receiver has its own queue and its own coroutine. Thus a slow receiver does not stop the others.
-- Each queue of `core` has a maximum of QUEUE_MAX (5000) items: the room events of the session, the requests and the receiver queues of the channel, the speech items and the playback reports. The channel removes a receiver whose queue is full, with a WARNING: the app does not keep items without a limit. A full queue of another kind drops the new item with a WARNING. The event disconnected is never dropped: the oldest room event makes room for it. The two queues of the room link, for the events and for the text streams in their order, have no limit: the session takes each item at once.
+- Each queue of `core` has a maximum of QUEUE_MAX (5000) items: the room events of the session, the changes of the hold, the requests and the receiver queues of the channel. The channel removes a receiver whose queue is full, with a WARNING: the app does not keep items without a limit. A full queue of another kind drops the new item with a WARNING. The event disconnected is never dropped: the oldest room event makes room for it. The two queues of the room link, for the events and for the text streams in their order, have no limit: the session takes each item at once.
 - The receiver of the screen is essential: the channel never removes it. An error of it on one item, or a full queue, gives a WARNING; the receiver gets the next items.
-- Each `Welcome` starts a load and gives its number `load`. Each content item and each speech item has the number of its load. The session drops an item of another load with a DEBUG line, before it puts the items in order. While a Hello has no answer, it keeps an item of an unknown load; after `Welcome` it takes the items of the new load and drops the others.
+- Each `Welcome` starts a load and gives its number `load`. Each content item has the number of its load. The session drops an item of another load with a DEBUG line, before it puts the items in order. While a Hello has no answer, it keeps an item of an unknown load; after `Welcome` it takes the items of the new load and drops the others.
 - If no content item with `seq` 1 of the load comes in LOAD_START_WAIT (5 s), the app sends Hello again: the service can lose the start items of a Hello that came before it knew the app. After LOAD_TRIES (3) loads in sequence without this item, the app leaves the room and joins again.
 - The carrier does not keep the order of the content items. An item that the app cannot use, e.g. of an unknown type, counts as received if it has `load` and `seq`. The session holds an item with a `seq` above the expected one, and gives the items to the channel in the order of `seq`. If an item does not come in ITEM_ORDER_WAIT (2 s), the session accepts the gap with a WARNING and continues with the lowest `seq` that it has. It drops an item that comes later with a lower `seq`, or again, with a WARNING. Each Hello with the answer `Welcome` starts the order again at `seq` 1.
 - The logics of the views Conversation and Commands are one receiver: the receiver of the screen. They get the content only from the channel.
@@ -281,27 +265,11 @@ Module `app` (the Android application module):
 - A receiver that throws an error gets a WARNING in the logcat. The channel removes it. The other receivers continue.
 - A later sender to a wireless display is a new module with a receiver. It writes each item as the JSON of the service, e.g. over Bluetooth or Wi-Fi. `core` and the views do not change (QAS-007).
 
-#### 5.1.3 Speech and audio
+#### 5.1.3 Audio
 
 - The audio mode for calls is on from the first `Welcome` of a connect until the connection ends for good (section 5.1.6). It gives the echo cancellation, the noise suppression and the gain control of the device. On the S23, the echo cancellation and the noise suppression are hardware; the gain control is software (LiveKit spike, 2026-12-14).
 - The device selection of the SDK works only in the audio mode for calls. In this mode, Android routes the input and the output to one device. Thus the list of the audio devices selects one device for both.
 - DTX and redundant audio (RED) are on, as the defaults of the SDK.
-- The speech engine and the sound player use the audio usage for voice communication. Thus their audio goes to the device of the call, e.g. the hands-free profile of a car. Not verified.
-- The carrier does not keep the order of the speech items. The speech player puts them in order: the outputs in the order of their first item, the items of one output by `index`. The item with `last` ends its output. A sound item whose sound did not come yet waits for the item `sounds` for ITEM_ORDER_WAIT (2 s), then plays or gets the report `failed`. An item waits for a missing item before it for ITEM_ORDER_WAIT (2 s); then the player skips the missing item, or ends an output without its last item, with a WARNING. It drops an item of an ended output and an item that comes again.
-- A speech item that does not agree with its schema, and that has `output`, `index` and the `load` of the current load, gets the playback report `failed` at its place in the order. An item of a kind that the app does not know is spoken as text.
-- The speech engine ends at Disconnect, `Replaced` and `Failed`. A lost connection with a rejoin only stops the speech. The engine starts again at the check of the next connect.
-- The check of the speech engine (REQ-012). With SPEECH_SIDE `app`, the session asks the speech player for the check before each Hello of a login; with `service` it starts no check and no engine. An engine that runs is the answer at once: a rejoin does not start it again.
-  - The speech engine of `transport` reads the engines of the phone from the package manager (the services of the action `android.intent.action.TTS_SERVICE`) and the default engine from the system setting `tts_default_synth`. It starts the default engine first, then each other engine. It takes the first engine that starts for the app in ENGINE_START_WAIT (2 s) and has a voice for each language of SPEECH_LANGUAGES (`en`, `pl`). The reason of each engine that it does not take goes into a WARNING.
-  - Seen on the S23 on 2026-12-16: the only engine is the one of Samsung (`com.samsung.SMT`). It refuses the bind of an app that is not from Samsung, and the start gives the status -1.
-  - With no usable engine the session sends Hello with the speech side `service`. The message of the state `Connected` and the view Settings say: "This phone has no speech engine that the app can use. The service speaks. Install an engine, e.g. Speech Services by Google, and connect again." The setting stays.
-  - The speech player counts the speech items in sequence that the engine does not speak. At SPEECH_FAILURES_MAX (3) it plays no more item and gives no more report, and tells the session. The session stops the player and sends Hello again in the same room with the speech side `service`: a new load starts (section 6.1). The service speaks until the next Connect of the user, also after a rejoin, with no new check.
-  - The session keeps the result "no usable engine" until the next Connect of the user: a rejoin starts no new check and sends Hello with `service`. If the connect is cancelled during the start of an engine, the speech engine of `transport` shuts the engine object down.
-  - The service makes an output that waits for its playback reports again for the new side (DESIGN of gustaw_voice_code, function "Connection"). Limit: the speech items that the app reported as `failed` before the new Hello, a maximum of SPEECH_FAILURES_MAX (3) in sequence, are ended for the service; it does not speak them again.
-  - The session gives the result of the last check to the logic of Settings: not checked, the name of the engine, or none.
-- The speech player plays one speech item at a time. It reports `started` before the first part and `ended` after the last part of each item (REQ-014).
-- During a hold (section 6.1), the speech player stops the speech engine and the sound player. It drops the item that plays, each item that waits and each item that comes, with no playback report: the service dropped them too. The session puts the hold into the queue of the playback reports before it stops the player.
-- The speech items of a replay have the ID of the conversation entry. At the stop of the replay, or when the item `state` shows it no more, the speech player drops the items of this replay with no playback report. Each other output continues.
-- Piper on the phone is a later implementation of `SpeechEngine`. The speech player does not change.
 
 #### 5.1.4 The microphone track and a full reconnect of the SDK
 
@@ -394,7 +362,6 @@ Section 11 gives the limits of these rules.
 - The foreground service starts at Connect, before the audio: Android allows the start of a service of the type `microphone` only while the app is visible. The wake lock is held from then until the service ends, also during the timed tries. It is released while the app makes no timed try (flow 7.3).
 - With the voice off, a rejoin starts no audio: the room gets the muted track, and the audio stays off.
 - A call of the system during a rejoin: the app sees it without a room, and the voice gate is closed when the next room connects.
-- The speech side `app`: the speech engine and the sound player play only items of a load, thus only after a `Welcome`.
 
 ## 6. Interfaces
 
@@ -405,7 +372,7 @@ Section 11 gives the limits of these rules.
 | Interface | Use by the app |
 | --- | --- |
 | Login endpoint (`POST /v1/login`) | The module `transport` sends `LoginRequest` with the user ID and the password. It gets `LoginResult`: the address of the LiveKit server, the room, the identity and the token. `401` gives "login failed", `429` gives "blocked" with the time of `retry_after_s` or of the header `Retry-After`, `400` gives the message of the service and no new try. `503`, each other status, an answer that is not valid and a network error give "not available" and a rejoin (REQ-001, REQ-004). The login goes only to an `https://` address. |
-| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.playback`, `voice_code.hold` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It reads the text streams of the topics `voice_code.content` and `voice_code.speech`. It plays the track `speech` of the service. |
+| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.hold` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service. |
 
 - The schemas of the messages are in the design of the project gustaw_voice_code, section 8.9. The module `core` has their Kotlin types.
 - The app sends Hello after each join (flow 7.1). It sends no other call before the answer `Welcome`.
@@ -417,7 +384,7 @@ Section 11 gives the limits of these rules.
 - The service joins while the app is in the room: the app sends Hello, because the service sends nothing before it. During a reconnect of the SDK, the Hello after the reconnect does this.
 - The two events can come in the other order. If the service leaves less than SERVICE_RETURN_WAIT (5 s) after its join, the app sends Hello at once: an answer shows that the service is there; an error gives a new login.
 - An RPC error of the service gives its message in the view of the call.
-- The app sends `voice_code.hold` with `active` true when the voice gate closes or the user switches the voice off, and with `active` false when both allow speech again (flow 7.9). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The hold of the service ends at each Hello and at each end of the connection: the app sends it again after each `Welcome` while it applies. The hold goes out in the queue of the playback reports: a call with the error `no_hello` gets a new Hello as each other call.
+- The app sends `voice_code.hold` with `active` true when the voice gate closes or the user switches the voice off, and with `active` false when both allow speech again (flow 7.9). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The hold of the service ends at each Hello and at each end of the connection: the app sends it again after each `Welcome` while it applies. The changes of the hold go out in their order. A call with the error `no_hello` gets a new Hello as each other call.
 - The app sends `voice_code.replay` with the ID of a conversation entry and `active`. The item `state` shows the entry in the field `replay` while the replay plays or waits. A refused start gives its message at the entry. A service before the version 0.2.0 refuses the call, and speaks after a hold what came during it.
 - A service before the version 0.1.3 of the room side refuses the hold with `bad_request` (2001); an SDK without the method gives the RPC error 1400. The app writes one INFO line for the first one and continues: the muted playback and the muted track still apply. Each other error of a hold gives a WARNING.
 - The item `state` of the service has the field `hold`. The views do not use it (section 8.3).
@@ -461,11 +428,9 @@ Section 11 gives the limits of these rules.
 
 | Port | Interface | Implemented by |
 | --- | --- | --- |
-| `ServiceLink` | Log in at an address with a timeout; join the room with a `LoginResult`, with no audio; start the audio: the audio mode for calls, the device selection, and the microphone of the room, published and muted; set the voice of the user on or off: off ends the audio and keeps the room, and a start of the audio then only publishes the muted microphone; leave the room, which keeps the audio for a maximum of AUDIO_KEEP_MAX (60 s); stop the audio; mute the microphone; call an RPC method with a JSON payload; events: reconnecting, reconnected, disconnected with a reason, a text stream item with its topic, the service left the room, the service joined the room, a track of the service | login client and room link of `transport` |
+| `ServiceLink` | Log in at an address with a timeout; join the room with a `LoginResult`, with no audio; start the audio: the audio mode for calls, the device selection, and the microphone of the room, published and muted; set the voice of the user on or off: off ends the audio and keeps the room, and a start of the audio then only publishes the muted microphone; leave the room, which keeps the audio for a maximum of AUDIO_KEEP_MAX (60 s); stop the audio; mute the microphone; call an RPC method with a JSON payload; events: reconnecting, reconnected, disconnected with a reason, a text stream item of the topic `voice_code.content`, the service left the room, the service joined the room, a track of the service | login client and room link of `transport` |
 | `AudioDevices` | The list of the audio devices with the device in use, the Bluetooth device that waits for its voice link and the choice of the user, and its changes; each device that the phone offers now; if the audio mode for calls is on; select a device, also the one of the choice, which asks for its voice link again; select the automatic order; select the microphone; set the devices that the app must not use (section 5.1.5) | audio devices of `transport` |
-| `SoundMeter` | The latest level of the microphone and of the speech of the service: 16 bands and the strength of speech; silence when no sound came for 200 ms | sound meter of `transport` |
-| `SpeechEngine` | Check and start an engine that has a voice for each given language, with the answer: the name of the engine, or the reason why none is usable; if it can speak a language; speak one text in one language until the end; stop; end the engine | speech engine of `transport` |
-| `SoundPlayer` | Load the sounds of the connect; play one sound until the end; stop | sound player of `transport` |
+| `SoundMeter` | The latest level of the microphone: 16 bands; the latest strength of the speech of the service; silence when no sound came for 200 ms | sound meter of `transport` |
 | `VoiceGate` | Open or closed for the audio of the microphone, and its changes | call gate of `transport` |
 | `NetworkWatch` | One item each time the network of the phone returns or changes | network watch of `transport` |
 | `ConfigStore` | Read the default values; read the local file, with the answer: its text, that it does not exist, or the reason why the app cannot read it; write the local file in one step, with the answer: the reason if it is not written; read and write the list of the audio devices | config files of `transport` |
@@ -488,7 +453,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | State field | Content |
 | --- | --- |
 | `connection` | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
-| `connectionMessage` | The reason of `Failed`, `Replaced` or `Reconnecting`, the time until the end of a block, or in `Connected` the functions that are off without a permission and the text of a phone with no usable speech engine (section 5.1.3); else null. While the app makes no timed try: "No connection. The app waits for the network or for Try now." |
+| `connectionMessage` | The reason of `Failed`, `Replaced` or `Reconnecting`, the time until the end of a block, or in `Connected` the functions that are off without a permission; else null. While the app makes no timed try: "No connection. The app waits for the network or for Try now." |
 | `canRetry` | The app waits for the next login, from the session: the view shows the button "Try now", which sends `Connect` (REQ-004) |
 | `micOn`, `voiceOn` | The settings of the user for the microphone and for the voice, from the session. The field `muted` of the item `state` does not change them. The icon of each button shows the setting (REQ-007) |
 | `callActive` | A call of the phone or of another app has the audio |
@@ -557,9 +522,8 @@ Each view has one state type and one action type in `core`. The state is immutab
 
 | State field | Content |
 | --- | --- |
-| `values` | Each key of section 8.1: its effective value, and `default` or `local`. The password only as set or not set. `note` of `speech_side` with the value `app`: the speech engine in use ("Speech engine: " and its name), that the phone has none that the app can use, or that the app checks the engine at the next connect (section 5.1.3) |
+| `values` | Each key of section 8.1: its effective value, and `default` or `local`. The password only as set or not set |
 | `errors` | The reason of each value that is not valid, of a local file that is not valid or that the app cannot read ("The local file cannot be read: " and the reason), of a value that the app did not write ("The local file cannot be written: " and the reason), and of each missing value that a connect needs |
-| `unknownKeys` | The local keys that the defaults do not have |
 | `pendingConnect` | A change waits for the next login. The view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of the background applies at once |
 | `background` | BACKGROUND (`flames`) |
 
@@ -626,15 +590,7 @@ sequenceDiagram
     participant TR as transport
     participant LK as LiveKit server
     participant VC as Voice Code, livekit_bot
-    participant SP as speech player
-    participant TTS as speech engine
-    opt SPEECH_SIDE is app
-        SES->>SP: check the speech engine
-        SP->>TTS: check and start, with en and pl, through SpeechEngine
-        TTS-->>SP: the name of the engine, or the reason why none is usable
-        SP-->>SES: the result
-    end
-    SES->>TR: RPC voice_code.hello (protocol 1, the speech side), through ServiceLink
+    SES->>TR: RPC voice_code.hello (protocol 1, the version of the app), through ServiceLink
     TR->>LK: RPC voice_code.hello
     LK->>VC: Hello
     VC-->>LK: Welcome
@@ -654,14 +610,12 @@ sequenceDiagram
     CCH->>VL: each item, receiver of the screen
 ```
 
-- The speech side of the Hello is SPEECH_SIDE. With `app` and no speech engine that the app can use, it is `service` (section 5.1.3).
-- With the speech side `app`, the item `sounds` of the topic `voice_code.speech` goes to the speech player.
 - A gap in `seq` gives a WARNING in the logcat. The app continues.
 - A missing value of the configuration opens the view Settings with the reason at its key. A refused permission to record audio gives the state `Failed`. A refusal of another permission shows in the message of the state `Connected` (REQ-003).
 - The Connect of the user switches the microphone on (REQ-007). A rejoin and a reconnect of the SDK keep the last choice of the user. The room has no track `microphone` from the join until `Welcome`: a login, a join or a Hello that fails switches no audio on and starts no recording (section 5.1.6). The track is muted in the state `Reconnecting`. A mute of the user applies at once in each state with a room; an unmute applies in the state `Connected`.
 - The new states of the view logics go to the activity. It gives them to `AppUi`.
 
-### 7.2 Spoken command with the speech on the app
+### 7.2 Spoken command
 
 ```mermaid
 sequenceDiagram
@@ -670,40 +624,19 @@ sequenceDiagram
     participant TR as transport
     participant VC as Voice Code, through the LiveKit server
     participant SES as session
-    participant SPP as speech player
-    participant TTS as speech engine
+    participant CCH as content channel
     U->>DEV: speaks
     DEV->>TR: microphone audio, call mode
-    TR->>VC: audio, UDP
-    VC->>TR: speech item sound 2
-    TR->>SES: item of the topic voice_code.speech
-    SES->>SPP: sound 2
-    SPP->>SES: sound 2 started, then ended
-    SES->>TR: playback reports, through ServiceLink
-    TR->>VC: RPC voice_code.playback (started), then (ended)
+    TR->>VC: audio of the track microphone, UDP
     VC->>TR: content items entry spoken, state Working
-    VC->>TR: content item entry reply
-    VC->>TR: speech items 0 and 1 of the output, 1 is last
-    TR->>SES: speech items
-    SES->>SPP: queue the items
-    SPP->>SES: item 0 started
-    SES->>TR: playback report, through ServiceLink
-    TR->>VC: RPC voice_code.playback (item 0, started)
-    SPP->>TTS: speak each part of item 0 in its language
-    TTS->>DEV: speech in call mode
-    TTS-->>SPP: done
-    SPP->>SES: item 0 ended
-    SES->>TR: playback report, through ServiceLink
-    TR->>VC: RPC voice_code.playback (item 0, ended)
-    SPP->>TTS: speak the parts of item 1
-    SPP->>SES: item 1 started, then ended
-    SES->>TR: playback reports, through ServiceLink
-    TR->>VC: RPC voice_code.playback (item 1, started), then (item 1, ended)
+    TR->>SES: items of the topic voice_code.content
+    SES->>CCH: each item, in order
+    VC->>TR: content items entry reply, state Speaking
+    VC->>TR: audio of the track speech, UDP
+    TR->>DEV: speech of the service, call mode
 ```
 
-- The items come over text streams: no item is lost with packet loss (QAS-002). The speech player puts them in order (section 5.1.3). The speech engine speaks them without a gap.
-- The app does not wait for an answer of the service between two items. A playback report tells the service only the progress.
-- The speech player has no link to the service. Only `transport` talks to the service: it implements `ServiceLink`.
+- The service makes the speech of the reply. The app plays the track `speech` of the service on the audio device (REQ-011).
 
 ### 7.3 Network change and rejoin
 
@@ -902,7 +835,7 @@ sequenceDiagram
 
 ### 7.9 A phone call
 
-The headphones are in use. The speech side is `service`.
+The headphones are in use.
 
 ```mermaid
 sequenceDiagram
@@ -937,7 +870,6 @@ sequenceDiagram
 - An ask that does not open the link gives the next asks of CALL_RESTORE_WAITS. After the last one, the app leaves the headphones alone.
 - A call of another app shows as a loss of the audio focus for a time or as a recording of another app, in place of the audio mode. The steps are the same.
 - With the voice off, the hold is active already: the call sends nothing. During the call the voice cannot go on.
-- The speech side `app`: the session sends the hold, then stops the speech player (section 5.1.3).
 - A `Welcome` during the call: the session sends the hold again (section 6.1).
 
 ### 7.10 A lost connection with a rejoin
@@ -991,8 +923,7 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 {
   "service_url": "https://<host name of the login endpoint>",
   "user": "<user ID>",
-  "password": "<password>",
-  "speech_side": "app"
+  "password": "<password>"
 }
 ```
 
@@ -1001,13 +932,13 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | `service_url` | string | empty: SERVICE_URL | An `https://` address with a host and no path |
 | `user` | string | empty | A user ID: 1 to 32 characters of `a-z`, `0-9`, `_` and `-` |
 | `password` | string | empty | Not empty for a connect |
-| `speech_side` | string | `service`: SPEECH_SIDE | `service` or `app` |
 | `login_timeout_s` | number | 10: LOGIN_TIMEOUT | 1 to 60 |
 | `rejoin_interval_s` | number | 5: REJOIN_INTERVAL | 1 to 300 |
 | `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
 | `background` | string | `flames`: BACKGROUND | `flames` or `plain` |
 
 - The local file can exist and not be readable: no permission (e.g. a file that another user of the system put there), an input error, a text that is not UTF-8, or a folder with the name of the file. The config files then give the reason, with the path and the error of the system and nothing of the content. The configuration uses the default values and gives the problem "The local file cannot be read: " with the reason. The app starts; a Connect shows the missing values (REQ-026).
+- A key of the local file that the defaults do not have has no effect. No view shows it, and a write keeps it.
 - A local file with no content, or with only white space, is as no file: no problem shows, the default values apply, and the view Settings can write it. It has no value that a write can lose.
 - While the app cannot read the local file, or the file is not a valid JSON object, it does not write it: a write would replace values that the app does not know, e.g. the password. The view Settings shows the reason at the value with "The value is not written". The user corrects or removes the file with adb. A write goes to a temporary file, which then replaces the local file in one step. If it fails, the temporary file is removed and the local file stays. The view Settings shows the reason at the value.
 - `run.sh config FILE` first reads `adb get-state` and stops if no device is ready; the message of adb with the cause stays visible (no adb program, no device, more than one device). It writes the file as the user of the app (`run-as`) into a temporary file `config.json.new` in the folder of the target, compares its size, and moves it onto `config.json`: a transfer that fails leaves the file from before and no empty file, and the message names the folder. Then it reads the file as the app, and stops with an error if the app cannot read it. If `run-as` is not possible (the app is not installed, or it is not the debug build), the command says so, pushes the file as the shell user in the same two steps, and tells the user to look at the view Settings. Not tested on a device.
@@ -1023,8 +954,8 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 
 ### 8.3 Content items as received
 
-- The content items and the speech items are JSON objects. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Each text stream holds one item.
-- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog`, `command_output`, `speech` and `sounds`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type, an item that does not agree with its schema and an item `app.connection` from the service are dropped with a WARNING in the logcat.
+- The content items are JSON objects. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Each text stream holds one item.
+- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog` and `command_output`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type, an item that does not agree with its schema and an item `app.connection` from the service are dropped with a WARNING in the logcat.
 - Each item of the service has the field `load` (section 5.1.2). An item without it is not valid.
 - The content channel also carries the item `app.connection` of the app. It has the envelope fields of the service (`type`, `load`, `seq`, `time`) and these fields:
 
@@ -1035,10 +966,9 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `seq` | integer | `0`: the item is not from the service |
 | `time` | string | UTC, ISO 8601 with milliseconds |
 | `connection` | string | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
-| `message` | string? | The reason of `Failed`, `Replaced` or `Reconnecting`; in `Connected` the functions that are off without a permission, and the text of a phone with no usable speech engine |
+| `message` | string? | The reason of `Failed`, `Replaced` or `Reconnecting`; in `Connected` the functions that are off without a permission |
 | `user` | string? | The user ID |
 | `administrator` | boolean? | From `Welcome`: the user gets the global commands |
-| `speech_side` | string? | From `Welcome` |
 
 ## 9. Deployment
 
@@ -1105,7 +1035,6 @@ Test phases of `run.sh test`:
 | --- | --- | --- |
 | `io.livekit:livekit-android` 2.32.0 | App | Room, tracks, text streams, RPC, audio devices. It brings WebRTC `io.github.webrtc-sdk:android-prefixed` 150.7871.10 and audioswitch from JitPack |
 | Jetpack Compose (BOM 2025.10.01), Material 3, Material icons core | App, `ui`, `theme`, `background` | The UI; the icons that the core set has not are vector paths in `ui` |
-| `com.github.gkonovalov.android-vad:webrtc` 2.0.10 (MIT, 153 KB) | App, `transport` | The speech detector of the picture |
 | AndroidX Activity Compose 1.11.0 | App, `ui` | The activity with Compose, the back button |
 | kotlinx.coroutines 1.10.2 | App, `core` | Flows and coroutines |
 | kotlinx.serialization 1.9.0 | App, `core` | JSON of the items and of the configuration |
@@ -1118,7 +1047,6 @@ Test phases of `run.sh test`:
 - The manifest removes the permissions `CAMERA` and `FOREGROUND_SERVICE_MEDIA_PROJECTION` and the screen capture service that the LiveKit SDK merges in.
 - The app allows only HTTPS and WSS. It has no cleartext traffic.
 - The manifest turns off the backup of Android for the app, and its data extraction rules exclude each domain from the cloud backup and from the device transfer: the local file holds the password.
-- The manifest declares the query for the speech engine of the system (`android.intent.action.TTS_SERVICE`). Without it the app does not see the engine.
 - The foreground service holds a partial wake lock while it runs: the connection continues with the screen off, on battery too (QAS-004). It holds it during the timed tries to join again too: without it the processor sleeps with the screen off, and the next try does not start. It releases it while the app makes no timed try (flow 7.3).
 - The measuring program of the audio round trip uses the LiveKit Python SDK `livekit` 1.3.0, `livekit-api` 2.0.1 and `numpy` 2.5.4; mypy 1.20.2 checks it.
 - The Gradle task `manifestCheck` of `moduleChecks` checks these items in the merged manifest. Of the permissions it checks `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE` and `WAKE_LOCK` by name, and that `CAMERA` is not there.
@@ -1140,7 +1068,6 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 - Wi-Fi, a mobile network and a cell change.
 - A car, echo by ear, long runs and the battery.
 - The events of the SDK on a network change (flow 7.3).
-- That the speech engine of Android sends its audio to the device of the call (section 5.1.3).
 - The release APK on the phone.
 
 Not verified with the service (debug build of 2026-12-15; the service was not deployed):
@@ -1149,7 +1076,6 @@ Not verified with the service (debug build of 2026-12-15; the service was not de
 - The wake lock, the data extraction rules and the refused start of the foreground service on a device.
 - `run.sh config FILE --internal` and `run.sh config-show` with a device.
 - The views, the permissions dialog and the foreground service on the target device: the device was locked. The tests draw each view on the JVM.
-- The sounds and the speech of the app with the speech side `app`: the only engine of the target device refuses the app (section 5.1.3).
 
 Not verified on a device (version 0.1.1):
 
@@ -1192,8 +1118,6 @@ Not verified on a device (version 0.1.6):
 - That the voice link of a headset stays while the app has no room (section 5.1.6). The mode stayed in the test of the version 0.1.6.
 - That a voice link that ended without a room opens again at the next room.
 - The start rule with headphones that are at another host: one new ask, and the next device after about 11 s.
-- The check of the speech engines with more than one engine, and the name that the view Settings shows. The public API of Android does not tell which engine a `TextToSpeech` object uses after a fallback of Android to another engine.
-- That the service speaks an output again after a new Hello with the speech side `service` (section 5.1.3).
 - `run.sh config FILE` with `run-as`, and the check that the app can read the file.
 
 Not verified on a device (version 0.3.0):
@@ -1214,7 +1138,7 @@ The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
-| ITEM_ORDER_WAIT | 2 | s | — | Maximum wait for a content item or a speech item that is missing in the order |
+| ITEM_ORDER_WAIT | 2 | s | — | Maximum wait for a content item that is missing in the order |
 | QUEUE_MAX | 5000 | items | — | Maximum number of items in one queue of the app |
 | HELLO_TRIES | 3 | tries | — | Tries of a Hello that gets `bad_request` or the RPC error 1400 |
 | HELLO_RETRY_WAIT | 1 | s | — | Wait between two tries of Hello |
@@ -1232,6 +1156,3 @@ The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md
 | CALL_RESTORE_WAITS | 1, 3, 6 | s | — | Wait before each new try to open the voice link, after a call and after a time without a room; no try follows the last one |
 | RECORDER_OFF_WAIT | 300 | ms | — | Wait before the app stops a recorder of the SDK that runs while the track is off |
 | OTHER_RECORDING_WAIT | 500 | ms | — | Time that the reports must show a recording of another app, or its end, before the call machine takes it |
-| SPEECH_LANGUAGES | `en`, `pl` | — | — | Languages for which a speech engine must have a voice, so that the app can use it |
-| SPEECH_FAILURES_MAX | 3 | items | — | Speech items in sequence that the speech engine does not speak, before the service speaks |
-| ENGINE_START_WAIT | 2 | s | — | Maximum wait for the start of one speech engine |

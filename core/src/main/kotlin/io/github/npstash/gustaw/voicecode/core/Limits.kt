@@ -34,12 +34,6 @@ val REJOIN_WAIT_MAX: Duration = 30.seconds
 /** The time that a connection must work so that the waits between two logins start again at the rejoin interval. */
 val REJOIN_STABLE_TIME: Duration = 30.seconds
 
-/** The languages for which the speech engine of the phone must have a voice. */
-val SPEECH_LANGUAGES: List<String> = listOf("en", "pl")
-
-/** The number of speech items in sequence that the speech engine does not speak, before the service speaks. */
-const val SPEECH_FAILURES_MAX: Int = 3
-
 /** The maximum time without a connection in which the app tries to join again with timed waits. */
 val REJOIN_TIME_MAX: Duration = 5.minutes
 

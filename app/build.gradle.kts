@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.npstash.gustaw.voicecode"
         minSdk = 34
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.3.0"
+        versionCode = 16
+        versionName = "0.3.2"
     }
     buildFeatures {
         buildConfig = true
@@ -54,7 +54,6 @@ abstract class ManifestCheck : DefaultTask() {
     fun check() {
         val text: String = manifest.get().asFile.readText()
         val needed: List<String> = listOf(
-            "android.intent.action.TTS_SERVICE",
             "android.permission.RECORD_AUDIO",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE",
             "android.permission.WAKE_LOCK",

@@ -4,13 +4,13 @@ import android.content.Context
 import io.github.npstash.gustaw.voicecode.core.model.LoginRequest
 import io.github.npstash.gustaw.voicecode.core.model.LoginResult
 import io.github.npstash.gustaw.voicecode.core.ports.AppLog
+import io.github.npstash.gustaw.voicecode.core.ports.CONTENT_TOPIC
 import io.github.npstash.gustaw.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.LinkEvent
 import io.github.npstash.gustaw.voicecode.core.ports.LoginOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustaw.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustaw.voicecode.core.ports.ServiceLink
-import io.github.npstash.gustaw.voicecode.core.ports.Topic
 import io.livekit.android.AudioOptions
 import io.livekit.android.AudioType
 import io.livekit.android.LiveKit
@@ -172,26 +172,24 @@ internal class RoomLink(
         // A text stream is read in its own coroutine. The queue keeps the order in which the SDK gave the
         // streams. The SDK itself does not keep the order of the streams: the session puts the items in order.
         val texts: Channel<CompletableDeferred<LinkEvent?>> = Channel(capacity = Channel.UNLIMITED)
-        for (topic in Topic.entries) {
-            room.registerTextStreamHandler(topic.wireName) { reader, sender ->
-                val slot: CompletableDeferred<LinkEvent?> = CompletableDeferred()
-                texts.trySend(slot)
-                scope.launch {
-                    val event: LinkEvent? = try {
-                        if (sender.value == SERVICE_IDENTITY) {
-                            LinkEvent.TextItem(topic = topic, text = reader.readAll().joinToString(separator = ""))
-                        } else {
-                            null
-                        }
-                    } catch (error: CancellationException) {
-                        slot.complete(null)
-                        throw error
-                    } catch (error: Exception) {
-                        log.warning(message = "A text stream of the topic ${topic.wireName} failed: $error")
+        room.registerTextStreamHandler(CONTENT_TOPIC) { reader, sender ->
+            val slot: CompletableDeferred<LinkEvent?> = CompletableDeferred()
+            texts.trySend(slot)
+            scope.launch {
+                val event: LinkEvent? = try {
+                    if (sender.value == SERVICE_IDENTITY) {
+                        LinkEvent.TextItem(text = reader.readAll().joinToString(separator = ""))
+                    } else {
                         null
                     }
-                    slot.complete(event)
+                } catch (error: CancellationException) {
+                    slot.complete(null)
+                    throw error
+                } catch (error: Exception) {
+                    log.warning(message = "A text stream of the topic $CONTENT_TOPIC failed: $error")
+                    null
                 }
+                slot.complete(event)
             }
         }
         val jobs: MutableList<Job> = mutableListOf(

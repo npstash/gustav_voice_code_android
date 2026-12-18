@@ -8,8 +8,6 @@ Terms:
 - **Connection:** only the network link: the app in the LiveKit room of its user.
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
 - **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
-- **Speech item:** one sentence that the app speaks, with the speech side `app`.
-- **Speech side:** the place where the speech of the replies is made: `service` or `app`.
 - **Agent session, agent chat, user:** as in the SRS of the project gustaw_voice_code.
 
 **Requirement format:** Structured
@@ -28,7 +26,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:**
   1. The app shall send a login with the user ID and the password of the configuration to SERVICE_URL (empty) (service REQ-169).
   2. The app shall join the LiveKit room of the answer with its token.
-  3. The app shall send Hello with the speech side of the configuration (REQ-012).
+  3. The app shall send Hello.
   4. After the answer of the service to Hello, the app shall switch the audio on: the audio mode for calls (REQ-008), the audio device (REQ-010) and the recording of the microphone. It shall publish the audio of the microphone.
   5. The app shall show the state "connected" and the content of the start (REQ-017, REQ-019, REQ-021).
   6. A try that fails before the answer to Hello shall switch no audio on: no audio mode for calls, no audio device, no voice link of a Bluetooth device, no recording and no microphone sign of Android.
@@ -115,46 +113,16 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; or the user selects the device, or Automatic if it is the first device of the order.
   - The user wants to move the Bluetooth device in use to another host → the user switches the voice off (REQ-007), or selects another device: the voice link closes at once.
   - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall ask one more time by itself (START_RESTORE_WAITS), then leave the device alone and mark it with "no voice link".
-  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The settings of the user do not change. The app shall tell the service the start and the end of the call (service REQ-191): the service drops the speech of this time. The texts show in the view, and the app does not speak them after the call. With the speech side `app`, the app shall stop its speech at the start of the call.
+  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The settings of the user do not change. The app shall tell the service the start and the end of the call (service REQ-191): the service drops the speech of this time. The texts show in the view, and the app does not speak them after the call.
   - Another app takes the audio focus with no end, e.g. a music player → this is no call: the microphone stays on. The app shall not take the focus back at a rejoin or at the end of a call: the music of the user goes on. The app asks for the audio focus only when it switches the audio on (REQ-001).
   - Another app records for voice communication → this is a call, also while the microphone of the app is off. The recording of the app itself shall not count: a start or a stop of the own recording, e.g. at a mute, shall not close or open the voice gate. The app takes a recording of another app, and its end, as a fact after OTHER_RECORDING_WAIT (500 ms). If another app already records when the app switches the audio on, the app shall take this as a call at once, with no wait: no audio of the microphone shall go out before this first check.
   - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a maximum of three tries (CALL_RESTORE_WAITS, section 12 of [DESIGN.md](DESIGN.md#12-default-values)). The device is gone → the app uses the automatic order.
 
 #### REQ-011 — Speech of the service
 
-- **Pre-condition:** The speech side is `service`.
 - **Basic Flow:** The app shall play the audio track of the service on the audio device.
 
-## 3. Speech on the app
-
-#### REQ-012 — Speech side
-
-- **Basic Flow:** The app shall select the speech side with SPEECH_SIDE (`service`) of the configuration at each login (service REQ-179). A change applies at the next login, also at a login of a reconnect (REQ-004).
-- **Alternative Flow:** SPEECH_SIDE is `app` → before Hello, the app shall check that the phone has a speech engine that the app can use: an engine that starts for the app and has a voice for English and for Polish. It shall take the default engine of the system, else the next engine that starts. The view Settings shows the engine in use at "Speech side" (UI-04). With SPEECH_SIDE `service`, the app makes no check.
-- **Exception Flow:**
-  - The phone has no speech engine that the app can use → the app shall send Hello with the speech side `service` for this connection, so that the user hears the replies. The setting does not change. The view Conversation and the view Settings shall say: "This phone has no speech engine that the app can use. The service speaks. Install an engine, e.g. Speech Services by Google, and connect again."
-  - The speech engine does not speak SPEECH_FAILURES_MAX (3) speech items in sequence → the app shall send Hello again with the speech side `service`, in the same room, and show the same text. The service speaks until the next Connect of the user.
-  - A reconnect (REQ-004) after one of these two cases → the app shall not check the engine again: it sends Hello with the speech side `service`. The next Connect of the user checks the engine again.
-
-#### REQ-013 — Speech items
-
-- **Pre-condition:** The speech side is `app`.
-- **Trigger:** A speech item comes.
-- **Basic Flow:** The app shall speak the speech items in their order, with the speech engine of the phone. Each part of a sentence has its own language. It shall start an item only after the end of the item before.
-- **Exception Flow:** The speech engine has no voice for the language of a part → the app speaks the part with the voice of the language of the sentence.
-
-#### REQ-014 — Playback reports
-
-- **Pre-condition:** The speech side is `app`.
-- **Basic Flow:** The app shall report to the service the start and the end of the playback of each speech item (service REQ-181).
-- **Exception Flow:** The speech engine fails on an item → the app reports `failed` and continues with the next item.
-
-#### REQ-015 — Sounds
-
-- **Pre-condition:** The speech side is `app`.
-- **Basic Flow:** The app shall keep the sounds 1, 2 and 3 that the service sends at the connect (service REQ-182). It shall play a sound when a speech item names it, and report it as REQ-014 says.
-
-## 4. Content
+## 3. Content
 
 #### REQ-016 — Live content only
 
@@ -186,7 +154,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-029 — Background of the view Conversation
 
-- **Basic Flow:** The background of the view Conversation shall have the colour of the state, and the entries let it through (60 % opaque):
+- **Basic Flow:** The background of the view Conversation shall have the colour of the state. The entries and the device lists let it through: their backgrounds are 30 % opaque:
 
   | State | Colour |
   | --- | --- |
@@ -197,7 +165,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   | The voice is off, or a call is active | gray |
   | No connection, connecting or reconnecting | dark |
 
-- The background "Flames" shall show the sound in 16 frequency bands as flames at the bottom, up to 20 % of the height, and a soft circle in the middle that grows and gets brighter with speech, all in the tone of the colour. It shall show the sound of the microphone only while speech is a command (green or light orange), and the speech of the service while it is spoken. Without sound, the circle breathes slowly while the voice is active.
+- The background "Flames" shall show the sound in 16 frequency bands as flames. The flames stand on a horizontal line at 20 % of the height above the bottom. The flames grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the colour. The flames do not use the colour: they are always amber in the core and red at the edges. They cover the colour and the circle. The flames shall show only the sound of the microphone. They show it only while speech is a command (green or light orange). The circle shall show only the speech of the service while it is spoken, and not the sound of the microphone. Without sound, the circle breathes slowly while the voice is active.
 - **Alternative Flow:** The background "Plain" (BACKGROUND) has only the colour. With the voice off, without a connection, and in the power saving mode of the phone, the picture stands still.
 
 #### REQ-019 — State
@@ -211,7 +179,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - The view starts empty at each connect.
 - Only an administrator at the service gets the global commands (service REQ-167).
 
-## 5. Content channel
+## 4. Content channel
 
 #### REQ-022 — Content channel
 
@@ -223,11 +191,11 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** A receiver registers at the content channel, e.g. the sender to a wireless display.
 - **Basic Flow:** The app shall give the receiver each content item that the views get, in the same order. It shall give it first the items of the current connection, up to CHANNEL_REPLAY_MAX (2000) items. A receiver that registers in the state "reconnecting" gets only the state of the connection. A slow or failed receiver shall not stop the other receivers.
 
-## 6. Configuration
+## 5. Configuration
 
 #### REQ-024 — Default and local values
 
-- **Basic Flow:** The app shall have two configuration files: the default values inside the app, and the local file `config.json` in the folder of the app on the phone. A local value replaces the default value of the same key. The local file holds the values that differ, e.g. the address of the service, the user, the password and the speech side.
+- **Basic Flow:** The app shall have two configuration files: the default values inside the app, and the local file `config.json` in the folder of the app on the phone. A local value replaces the default value of the same key. The local file holds the values that differ, e.g. the address of the service, the user and the password.
 - The owner puts the local file onto the phone with adb.
 - The password is plain text in the local file.
 
@@ -240,7 +208,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-026 — Configuration not valid
 
 - **Trigger:** The app starts, and the local file is not valid JSON or has a value that is not valid.
-- **Basic Flow:** The app shall use the default value for each value that is not valid. It shall show the reason in the view Settings. A local key that the defaults do not have is shown and not used.
+- **Basic Flow:** The app shall use the default value for each value that is not valid. It shall show the reason in the view Settings. It shall ignore a local key that the defaults do not have, and not show it.
 - **Exception Flow:**
   - The local file has no content, or only white space → the app shall treat it as no file: it shows no problem, uses the default values, and writes the file at a change in the view Settings.
   - The local file exists and the app cannot read it (no permission, an input error, a text that is not UTF-8, a folder with the name of the file) → the app shall start with the default values. The view Settings shall show "The local file cannot be read:" with the reason, and nothing of the content of the file. A Connect then shows the missing values (REQ-001).
@@ -268,8 +236,8 @@ The views follow the principles of the user interface of the SRS of the project 
   - Try now, while the app waits for the next login or makes no timed try → the login comes at once (REQ-004).
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
-- **Feedback:** The state of the connection, the sounds of the service (REQ-011, REQ-015), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app. At the top up to three small status lines: the agent, its state, the phase, the chat and the workspace; the latest action of the agent; an error with Try now. Below them one row with the buttons Connection (green when connected, else gray, with a ring while it connects), Mic and Voice, each with the icon beside the text. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use.
+- **Feedback:** The state of the connection, the sounds of the service (REQ-011), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
+- **Realization:** The first screen of the app. At the top a status area with the height of three small lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The second line shows the latest action of the agent. The last line shows an error. The error stays in one line: a long error scrolls in its line. While the app can try again, Try now is at the right of the status area, also without an error. Its touch area has the full height of the status area. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. Connection is green when connected, else gray, with a ring while it connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use.
 
 ### UI-02 — Commands
 
@@ -285,7 +253,7 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-04 — Settings
 
 - **Purpose:** Show and change the local configuration.
-- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). At "Speech side" with the value `app`: the speech engine in use, or that the phone has none that the app can use (REQ-012). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029).
+- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029).
 - **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies. Switch a device on or off; swipe a device that is not connected to remove it (REQ-010).
 - **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid.
 - **Realization:** A screen of the app.
@@ -297,7 +265,6 @@ The views follow the principles of the user interface of the SRS of the project 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
 | SERVICE_URL | empty | — | `service_url` | The HTTPS address of the login endpoint of the service, without the path |
-| SPEECH_SIDE | `service` | — | `speech_side` | The speech side at a connect: `service` or `app` |
 | LOGIN_TIMEOUT | 10 | s | `login_timeout_s` | Maximum wait for the answer to a login |
 | REJOIN_INTERVAL | 5 | s | `rejoin_interval_s` | First wait between two tries to log in and join again |
 | REJOIN_WAIT_MAX | 30 | s | — | Maximum wait between two tries to log in and join again; REJOIN_INTERVAL if it is longer |

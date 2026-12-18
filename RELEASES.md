@@ -1,0 +1,171 @@
+# Releases
+
+## 0.3.1 — 2026-12-18 — 6ec538aff9cd
+
+### UI changes
+- The entries and the device lists have a background at 30 % opacity (UI-01).
+- The status area has a fixed height of three lines. A new status line does not move the buttons, the lists or the chat (UI-01).
+- A long error scrolls in its status line (UI-01).
+- Try now uses the full height of the status area as its touch area (UI-01).
+- The six background colours are much deeper (REQ-029).
+- The flames are symmetrical, yellow to red, and a quiet flame is smaller (REQ-029).
+- The loudness circle is larger and brighter (REQ-029).
+
+## 0.3.0 — 2026-12-17 — ca21fb9c9604
+
+### Functional changes
+- The input device and the output device are two lists (REQ-010).
+- Hearing aids are an output device. While they are connected, the app opens the voice link of a headset or a car itself (REQ-010).
+- The settings list each output device that the app saw. A device that is not connected can be swiped away (REQ-025).
+
+### UI changes
+- The view Conversation has a new layout: status lines, one row with Connection, Mic and Voice, and the two device lists (UI-01).
+- The background shows the colour of the state (REQ-029).
+- The background Flames shows the bands of the microphone as flames and a circle for the speech. Plain shows only the colour (REQ-029).
+
+## 0.2.1 — 2026-12-17 — 0558ceddf3c6
+
+### Bug fixes
+- The chat stays above the keyboard (UI-01).
+- Voice on ends the hold one time only.
+
+## 0.2.0 — 2026-12-17 — 259c0a59fbc9
+
+### Functional changes
+- The button Voice switches the audio in both directions off and on. The connection and the chat continue (REQ-007).
+- Speech during a call or with the voice off is not spoken later.
+- Each reply and each notice has Copy and Replay, also in the history. No replay with the voice off or during a call (REQ-028).
+- The app waits 5 s for the voice link of a Bluetooth device, e.g. of a car (REQ-010).
+- A tap on a device with no voice link asks for the link again (REQ-010).
+- The app uses a released Bluetooth device again when Android reports its voice link open (REQ-010).
+
+### UI changes
+- The device list is in the row of the buttons. The view Devices is removed (UI-01).
+- The microphone button is red while it is open. The voice button is blue while it is on (UI-01).
+- The notification has only Disconnect, the microphone and the voice.
+
+## 0.1.10 — 2026-12-16 — ff4fb4b38cb0
+
+### Functional changes
+- Another app that records at the start of the audio is a call at once (REQ-008).
+- A released Bluetooth device stays released until Use, a selection or a new connection of the device (REQ-010).
+
+### Bug fixes
+- An empty local file is as no file. The view Settings can write it (REQ-026).
+
+## 0.1.9 — 2026-12-16 — f50c69b8f339
+
+### Bug fixes
+- The app stops the recorder only when the user switched the microphone off (REQ-007).
+
+## 0.1.8 — 2026-12-16 — a3bf88f8b163
+
+### Bug fixes
+- The app stops a recorder that runs while the microphone is off (REQ-007).
+- The app counts its own recorders for each room, so its own recording is not a call (REQ-008).
+- A write of the local file cannot leave a damaged file (REQ-024).
+
+## 0.1.7 — 2026-12-16 — db0182042b64
+
+### Bug fixes
+- Only a recording of another app is a call (REQ-008).
+- The headset stays in each case while the app has no room (REQ-010).
+- The app makes no request for the audio focus itself.
+- The app does not write over a local file that is not valid JSON (REQ-026).
+
+## 0.1.6 — 2026-12-16 — 2f95d335c218
+
+### Functional changes
+- The audio mode and the headset stay while the app has no room (REQ-008, REQ-010).
+- A call of another app is found by its recording (REQ-008).
+- With the speech side app, the app checks the speech engine before each login. Without a usable engine, the service speaks (REQ-012).
+- After 3 speech items that the engine does not speak, the service speaks until the next Connect (REQ-012).
+
+### UI changes
+- The view Settings shows the result of the last check of the speech engine (UI-04).
+
+### Bug fixes
+- An error of the local file is a problem of Settings. The app starts with the default values (REQ-026).
+
+## 0.1.5 — 2026-12-15 — c215dac93f9d
+
+### Functional changes
+- The action Release closes the voice link of a Bluetooth device and uses the next device (REQ-010).
+- Speech during a call is spoken after the call. The app holds the speech at the service.
+- The timed tries to join again stop after 5 minutes. A network change, Try now or Connect gives one more round (REQ-004).
+- A change of a setting applies at the next login (REQ-025).
+
+### UI changes
+- The view Settings says that a change applies at the next login (UI-04).
+- A typed command shows only the captions "waits" and "failed" with the reason (REQ-018).
+- The notification has Try now while the app makes no timed try.
+
+### Quality attributes
+- The audio of a call, the voice link and the calls are state machines with tests on the JVM (QAS-008).
+
+## 0.1.4 — 2026-12-15 — de98877d229b
+
+### Functional changes
+- The app switches the audio on only after the Welcome of the service (REQ-008).
+- The audio mode, the device and the voice link stay during a rejoin (REQ-004).
+- The waits between logins grow up to 30 s. A network change gives a try at once (REQ-004, QAS-003).
+
+### UI changes
+- While the app waits for the next login, the view Conversation shows Try now (UI-01).
+
+## 0.1.3 — 2026-12-15 — 2cb0761ebd83
+
+### Bug fixes
+- The app repeats a request that fails because the data channel of the room is not open yet.
+
+## 0.1.2 — 2026-12-15 — 2dbbc7512969
+
+### Functional changes
+- A Bluetooth device whose voice link closes without a call is left alone (REQ-010).
+- After a call, the app uses the Bluetooth device again (REQ-010).
+- The action Use, in the view Conversation and in the notification, uses the Bluetooth device again (REQ-010).
+- During a call the app sends no microphone audio and plays no speech (REQ-008).
+
+### UI changes
+- The line "No voice link to" names a Bluetooth device without a voice link (UI-01).
+
+## 0.1.1 — 2026-12-15 — 948466dd6341
+
+### Functional changes
+- The app selects the audio device from the real route of the system (REQ-010).
+- A Bluetooth device with a closed voice link gives the next device. The app tries to open the link again (REQ-010).
+
+### UI changes
+- With the microphone off, the state line shows "Microphone off" and the switch has the caution colour (UI-01).
+- An entry that was not sent shows "Not sent: too short to be sure" and the texts that the service heard (REQ-017).
+
+### Bug fixes
+- The app shows the content items in their order (REQ-017).
+- The app sends Hello again after a reconnect, after lost start items and when the service joins again (REQ-004).
+- The app waits for a service that left the room, then logs in again (REQ-004).
+- The app drops the items of an earlier load of the content.
+- The microphone stays after a full reconnect of the SDK (REQ-007).
+- A typed command stays in the view when a new load clears the content (REQ-018).
+
+## 0.1.0 — 2026-12-15 — 8e999e099526
+
+### Functional changes
+- The app logs in with a user ID and a password and joins the room of its user (REQ-001).
+- The app connects again after a loss of the connection (REQ-004).
+- A second device of the same user replaces the first (REQ-005).
+- A foreground service keeps the connection with the screen off (REQ-006).
+- The app sends a continuous microphone stream in call mode (REQ-007, REQ-008, REQ-009).
+- The user selects the audio device. Without a selection the order is Bluetooth, wired headset, speaker (REQ-010).
+- The speech comes from the service or from the speech engine of the phone (REQ-011, REQ-012, REQ-013, REQ-014, REQ-015).
+- The app loads the history of the service at each connect and stores no conversation (REQ-016, REQ-017).
+- The user can type a command (REQ-018).
+- The settings are a default file and a local file (REQ-024, REQ-025, REQ-026, REQ-027).
+
+### UI changes
+- The app has the views Conversation, Commands, Devices and Settings (UI-01, UI-02, UI-04).
+- The view Commands shows the command catalog of the service as buttons (REQ-021, UI-02).
+
+### Quality attributes
+- A second UI module can replace the UI with one Gradle dependency (QAS-006).
+- More receivers can read the content channel (REQ-023, QAS-007).
+- The logic has tests on the JVM (QAS-008).

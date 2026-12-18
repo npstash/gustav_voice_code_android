@@ -2,6 +2,7 @@ package io.github.npstash.gustaw.voicecode.ui
 
 import android.content.ClipData
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -132,9 +133,9 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
                     text = message,
                     style = style,
                     color = if (state.connection == ConnectionState.Connected) signalColors.caution else MaterialTheme.colorScheme.error,
-                    // The error takes the lines that the other parts leave free.
-                    maxLines = if (status != null) 1 else STATUS_LINES - 1,
-                    overflow = TextOverflow.Ellipsis,
+                    // One line: a long error scrolls from right to left, thus no part of it is cut away.
+                    maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                 )
             }
         }

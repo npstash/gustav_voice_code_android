@@ -275,17 +275,17 @@ A path names a layer from its page. `>` separates two layers. `[name=value]` sel
 | Components | `DevicePanel` with `title` | A device list: fill, outline, corners, gap, padding, the text style of the title |
 | Components | `DeviceItem[chosen=true\|false, inUse=true\|false]` with `label`; `chosen=false, inUse=false` also with `note` | A device in a list: the fill per choice, the colour and the weight of the name per use; height, corners, side padding and text size of `chosen=false, inUse=false`; the text style of the note "no voice link" |
 | Components | `ConversationPanel` | The frame of the conversation: fill, outline, corners, gap between entries, padding |
-| Components | `Bubble[kind=spoken\|typed\|notSent\|reply\|notice]` with `body > header` and `body > text`; `kind=reply` also with `actions > copy > glyph` | An entry of each kind: fill, corners, padding, hug or fill width, max width, the text styles of the header and of the text; the direction, the gap and the icon colour of `actions`, the touch size of `copy` and the size of `glyph` |
-| Components | `CommandField` with `placeholder` | The command field: fill, outline, corners, height, side padding, the text style of the hint |
+| Components | `Bubble[kind=spoken\|typed\|notSent\|reply\|notice]` with `body > header` and `body > text`; `kind=reply` also with `actions > copy > glyph` | An entry of each kind: fill, corners, padding, hug or fill width, max width (required for a hug width), the text styles of the header and of the text; the direction, the gap and the icon colour of `actions`, the touch size of `copy` and the size of `glyph` |
+| Components | `CommandField` with `placeholder` | The command field: fill, outline, corners, height, padding, the text style of the hint |
 | Components | `SendButton[state=enabled\|disabled]` with `icon` | The button Send: fill and icon colour per state; the width and the icon size of `state=enabled` |
-| Components | `StatusArea` with `lines > agent`, `lines > action`, `lines > error`, and `retry` | The text style, the line height and the italic font of each status line and of Try now |
+| Components | `StatusArea` with `lines > agent`, `lines > action`, `lines > error`, and `retry` | The text style, the line height in px and the italic font of each status line and of Try now; the largest line height is the height of one line of the status area |
 | Components | `NavBar`; `NavItem[selected=true\|false]` with `indicator > icon` and `label` | The bar of the views: its fill; the mark, the icon colour and the text style of a selected and of another view |
 | Components | `Background[tone=green\|red\|orange\|blue\|gray\|dark]` | The fill: the tone of each state (REQ-029) |
-| Components | `Flames` with `flame/edge`, `flame/middle`, `flame/core` and `flame/baseline` | The fill of the edge, the middle and the core of a flame; the line of the flames: the middle of `flame/baseline` as a part of the height of `Flames`, from the bottom |
+| Components | `Flames` with `flame/edge`, `flame/middle`, `flame/core` and `flame/baseline` | The fill of the edge, the middle and the core of a flame; the line of the flames: the middle of `flame/baseline` as a part of the height of `Flames`, from the bottom, above the bottom and not above the middle |
 | Screens | `screen/Conversation > Content` with `StatusArea`, `ButtonRow`, `DeviceRow`, `ConversationPanel` and `CommandBar` | The padding of the view and the gap between its parts; the gaps in `ButtonRow`, `DeviceRow` and `CommandBar` |
-| Screens | `screen/Conversation > slot/background`, `screen/Conversation > NavBar` | The area of the animated background: the distances of the slot from the left, top and right edges of the screen and from the top of `NavBar` |
+| Screens | `screen/Conversation > slot/background`, `screen/Conversation > NavBar` | The area of the animated background: the distances of the slot from the left, top and right edges of the screen and from the top of `NavBar`. The slot lies inside the screen and above `NavBar` |
 
-The layers above use auto layout where the app reads a gap, a padding or a direction. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
+The layers above use auto layout where the app reads a gap, a padding or a direction. A colour that the app reads is a solid paint. The colours of the page Tokens, the tones and the colours of the flames must have one; another part without a fill is transparent. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
 
 ---
 

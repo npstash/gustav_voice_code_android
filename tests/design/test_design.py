@@ -120,3 +120,68 @@ def test_a_file_that_is_not_a_figma_file_gives_an_error(tmp_path: Path) -> None:
     other: Path = tmp_path / "design.fig"
     shutil.copy(ROOT / "theme" / "tokens.json", other)
     assert run_import(design=other, tokens=tmp_path / "tokens.json", check=False) == 1
+
+
+def _changed(fig: FigFile, name: str, values: dict[str, Value], drop: tuple[str, ...] = ()) -> FigFile:
+    found: bool = False
+    for change in nodes(fig=fig):
+        if change.get("name") == name:
+            change.update(values)
+            for key in drop:
+                change.pop(key, None)
+            found = True
+    assert found, name
+    return fig
+
+
+def _errors_of(fig: FigFile, tmp_path: Path) -> list[str]:
+    copy: Path = tmp_path / "design.fig"
+    write_fig(path=copy, fig=fig, file_name="copy")
+    return import_design(document=build_tree(message=read_fig(path=copy).message)).errors
+
+
+def test_a_hugging_row_without_its_default_sizing_still_hugs(tmp_path: Path) -> None:
+    fig: FigFile = _changed(fig=load(), name="kind=spoken", values={}, drop=("stackPrimarySizing", "stackCounterSizing"))
+    copy: Path = tmp_path / "design.fig"
+    write_fig(path=copy, fig=fig, file_name="copy")
+    result: ImportResult = import_design(document=build_tree(message=read_fig(path=copy).message))
+    assert result.errors == []
+    bubble: Value | None = result.tokens.get("bubble")
+    assert isinstance(bubble, dict)
+    spoken: Value | None = bubble.get("spoken")
+    assert isinstance(spoken, dict)
+    assert spoken["hugWidth"] == {"$type": "boolean", "$value": True}
+
+
+def test_a_background_slot_outside_the_screen_gives_an_error(tmp_path: Path) -> None:
+    fig: FigFile = _changed(fig=load(), name="slot/background",
+                            values={"transform": {"m00": 1.0, "m01": 0.0, "m02": -4.0, "m10": 0.0, "m11": 1.0, "m12": 0.0}})
+    assert any("inside screen/Conversation" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
+
+
+def test_a_required_colour_without_a_solid_fill_gives_an_error(tmp_path: Path) -> None:
+    fig: FigFile = _changed(fig=load(), name="color/primary", values={"fillPaints": []})
+    assert any("color/primary" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
+    gradient: FigFile = _changed(fig=load(), name="kind=mic, state=active",
+                                 values={"fillPaints": [{"type": "GRADIENT_LINEAR", "visible": True, "opacity": 1.0}]})
+    assert any("GRADIENT_LINEAR" in error for error in _errors_of(fig=gradient, tmp_path=tmp_path))
+
+
+def test_a_screen_without_the_bar_gives_an_error(tmp_path: Path) -> None:
+    fig: FigFile = load()
+    fig.message["nodeChanges"] = [
+        change for change in nodes(fig=fig)
+        if not (change.get("name") == "NavBar" and change.get("type") == "INSTANCE")
+    ]
+    assert any("NavBar" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
+
+
+def test_a_status_line_without_a_line_height_in_px_gives_an_error(tmp_path: Path) -> None:
+    fig: FigFile = _changed(fig=load(), name="agent", values={"lineHeight": {"value": 100.0, "units": "PERCENT"}})
+    assert any("line height in px" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
+
+
+def test_a_flame_baseline_at_the_bottom_gives_an_error(tmp_path: Path) -> None:
+    fig: FigFile = _changed(fig=load(), name="flame/baseline",
+                            values={"transform": {"m00": 1.0, "m01": 0.0, "m02": 0.0, "m10": 0.0, "m11": 1.0, "m12": 719.0}})
+    assert any("flame/baseline" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))

@@ -979,9 +979,11 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | Command | Use |
 | --- | --- |
 | `run.sh setup` | Downloads the JDK and the Android command-line tools into `.local_assets/toolchain/`, with a SHA-256 check. Installs the platform, the build tools and the platform tools with `sdkmanager`. It does not accept a licence: it copies the accepted licence files from the folder ANDROID_LICENSES_DIR. Each other command that builds runs it first. |
-| `run.sh test` | The static analysis, the tests on the JVM, the checks of the module dependencies and the check of a second UI module. CI runs it. |
+| `run.sh test` | The static analysis, the tests on the JVM, the checks of the module dependencies, the check of a second UI module, and the type check, the tests and the check of the design tool. CI runs it. |
 | `run.sh lint` | The static analysis only. |
-| `run.sh build` | The debug build with the Gradle wrapper: `.local_assets/build/app/outputs/apk/debug/app-debug.apk`. |
+| `run.sh build` | Runs `run.sh design-import`, then the debug build with the Gradle wrapper: `.local_assets/build/app/outputs/apk/debug/app-debug.apk`. |
+| `run.sh design-import` | Reads `figma/design.fig`, stops with the list of the missing layers, prints a warning for each layer that the app does not read, and writes `theme/tokens.json`. It makes the Python runtime of the design tool in `.local_assets/design/`. |
+| `run.sh design-seed SOURCE` | Writes a new `figma/design.fig` with the pages, the components and the screen of the app. SOURCE is an earlier Figma file with the icons. |
 | `run.sh install` | `adb install -r` of the debug build. |
 | `run.sh grant` | Gives the app the permissions to record audio, to show notifications and to connect to Bluetooth devices, with adb. |
 | `run.sh start`, `run.sh stop` | Starts the launcher activity. Stops the app. |

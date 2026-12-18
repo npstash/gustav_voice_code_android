@@ -545,7 +545,7 @@ def components_page() -> Library:
         ])
 
     command_field: Box = Box(
-        name="CommandField", kind=Kind.COMPONENT, width=304, height=41, axis=Axis.ROW, padding=(15, 0, 15, 0),
+        name="CommandField", kind=Kind.COMPONENT, width=304, height=41, axis=Axis.ROW, padding=(15, 8, 15, 8),
         counter_align=Align.CENTER, fill=PANEL, stroke=OUTLINE_SOFT, stroke_width=1, radius=15,
         children=[text(name="placeholder", content="Type a command", size=16, color=TEXT_SOFT)])
 

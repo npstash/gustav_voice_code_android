@@ -64,6 +64,9 @@ object Design {
         val action: TextStyle = text(Tokens.statusActionSize, Tokens.statusActionWeight, Tokens.statusActionColor, Tokens.statusActionItalic, Tokens.statusActionLineHeight)
         val error: TextStyle = text(Tokens.statusErrorSize, Tokens.statusErrorWeight, Tokens.statusErrorColor, Tokens.statusErrorItalic, Tokens.statusErrorLineHeight)
         val retry: TextStyle = text(Tokens.statusRetrySize, Tokens.statusRetryWeight, Tokens.statusRetryColor, Tokens.statusRetryItalic, Tokens.statusRetryLineHeight)
+
+        /** The height of one line of the status area: the largest line height of its lines. */
+        val lineHeight: Float = maxOf(Tokens.statusAgentLineHeight, Tokens.statusActionLineHeight, Tokens.statusErrorLineHeight)
     }
 
     object ControlButton {
@@ -279,7 +282,12 @@ object Design {
             radius = Tokens.commandFieldRadius.dp,
         )
         val height: Dp = Tokens.commandFieldHeight.dp
-        val padding: PaddingValues = padding(start = Tokens.commandFieldPaddingStart, top = 0f, end = Tokens.commandFieldPaddingEnd, bottom = 0f)
+        val padding: PaddingValues = padding(
+            start = Tokens.commandFieldPaddingStart,
+            top = Tokens.commandFieldPaddingTop,
+            end = Tokens.commandFieldPaddingEnd,
+            bottom = Tokens.commandFieldPaddingBottom,
+        )
         val placeholder: TextStyle = text(Tokens.commandFieldPlaceholderSize, Tokens.commandFieldPlaceholderWeight, Tokens.commandFieldPlaceholderColor)
     }
 

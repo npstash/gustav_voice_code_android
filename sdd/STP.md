@@ -189,6 +189,12 @@ The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<fu
 | `test_design.test_an_unknown_component_gives_a_warning_and_no_error` | Renames a component in a copy of the design file. Expected: a warning that the app does not read it. | design tool (SRS "Design file") |
 | `test_design.test_a_changed_fill_in_the_design_changes_its_token` | Changes the fill of the variant `kind=mic, state=active` in a copy of the design file and imports it. Expected: the token of the fill has the new colour. | design tool |
 | `test_design.test_a_file_that_is_not_a_figma_file_gives_an_error` | Imports a JSON file as the design file. Expected: the import fails. | design tool |
+| `test_design.test_a_hugging_row_without_its_default_sizing_still_hugs` | Removes the sizing fields of `Bubble[kind=spoken]` that Figma leaves out at their default, in a copy of the design file. Expected: no error, and the entry still hugs its width. | design tool (SRS "Design file") |
+| `test_design.test_a_background_slot_outside_the_screen_gives_an_error` | Moves the slot of the background 4 dp to the left of the screen in a copy of the design file. Expected: an error that the slot must lie inside the screen. | design tool (SRS "Design file") |
+| `test_design.test_a_required_colour_without_a_solid_fill_gives_an_error` | Removes the fill of `color/primary`, and gives the variant `kind=mic, state=active` a gradient, each in a copy of the design file. Expected: an error that names the layer, and an error that names the gradient. | design tool (SRS "Design file") |
+| `test_design.test_a_screen_without_the_bar_gives_an_error` | Removes `NavBar` from the screen in a copy of the design file. Expected: an error that names `NavBar`. | design tool (SRS "Design file") |
+| `test_design.test_a_status_line_without_a_line_height_in_px_gives_an_error` | Gives a status line a line height in percent in a copy of the design file. Expected: an error that asks for a line height in px. | design tool (SRS "Design file") |
+| `test_design.test_a_flame_baseline_at_the_bottom_gives_an_error` | Moves the line of the flames to the bottom in a copy of the design file. Expected: an error that names `flame/baseline`. | design tool (SRS "Design file") |
 
 ## 2. Component tests
 

@@ -65,6 +65,8 @@ class Rule:
     address: str
     prop: Prop
     use: str
+    # A colour that must be a visible solid fill: without it the part would be invisible.
+    required: bool = False
 
 
 SEPARATOR: str = " > "
@@ -135,12 +137,27 @@ def _box(token: str, address: str, use: str, props: list[Prop]) -> list[Rule]:
 PADDING: list[Prop] = [Prop.PAD_START, Prop.PAD_TOP, Prop.PAD_END, Prop.PAD_BOTTOM]
 
 
+def required_layers() -> list[tuple[str, str]]:
+    """The layers that the app needs and from which it reads no token: each address with its use."""
+    screen: str = f"{PAGE_SCREENS} > {SCREEN}"
+    result: list[tuple[str, str]] = [
+        (f"{screen} > NavBar", "the bar of the views: the animated background ends at its top"),
+        (f"{screen} > Content > StatusArea", "the status area of the view"),
+        (f"{screen} > Content > ConversationPanel", "the frame of the conversation"),
+    ]
+    for kind in ("mic", "voice"):
+        for state in BUTTON_STATES[kind]:
+            result.append((variant(name="ControlButton", values={"kind": kind, "state": state}) + " > icon",
+                           f"the icon of the button {kind}"))
+    return result
+
+
 def rules() -> list[Rule]:
     """Each token of `tokens.json`, with the layer and the property that give its value."""
     result: list[Rule] = []
     for name in THEME_COLORS:
         result.append(Rule(token=f"color.{name}", address=f"{PAGE_TOKENS} > color/{name}", prop=Prop.FILL,
-                           use=f"the theme colour {name}"))
+                           use=f"the theme colour {name}", required=True))
     for name in SPACINGS:
         result.append(Rule(token=f"spacing.{name}", address=f"{PAGE_TOKENS} > spacing/{name}", prop=Prop.WIDTH,
                            use=f"the spacing {name}"))
@@ -209,7 +226,7 @@ def rules() -> list[Rule]:
 
     field: str = f"{PAGE_COMPONENTS} > CommandField"
     result += _box(token="commandField", address=field, use="the command field",
-                   props=[Prop.FILL, Prop.STROKE, Prop.STROKE_WIDTH, Prop.RADIUS, Prop.HEIGHT, Prop.PAD_START, Prop.PAD_END])
+                   props=[Prop.FILL, Prop.STROKE, Prop.STROKE_WIDTH, Prop.RADIUS, Prop.HEIGHT] + PADDING)
     result += _text(token="commandField.placeholder", address=f"{field} > placeholder", use="the hint of the command field")
     for state in ("enabled", "disabled"):
         address = variant(name="SendButton", values={"state": state})
@@ -241,11 +258,11 @@ def rules() -> list[Rule]:
 
     for tone in TONES:
         result.append(Rule(token=f"background.tone.{tone}", address=variant(name="Background", values={"tone": tone}),
-                           prop=Prop.FILL, use=f"the background colour of the state tone {tone}"))
+                           prop=Prop.FILL, use=f"the background colour of the state tone {tone}", required=True))
     flames: str = f"{PAGE_COMPONENTS} > Flames"
     for part in FLAME_COLORS:
         result.append(Rule(token=f"background.flame.{part}", address=f"{flames} > flame/{part}", prop=Prop.FILL,
-                           use=f"the {part} colour of a flame"))
+                           use=f"the {part} colour of a flame", required=True))
     result.append(Rule(token="background.flame.baseline", address=f"{flames} > flame/baseline", prop=Prop.Y_FRACTION,
                        use="the line on which the flames stand"))
 

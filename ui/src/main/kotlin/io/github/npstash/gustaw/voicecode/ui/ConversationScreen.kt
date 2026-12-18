@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import io.github.npstash.gustaw.voicecode.core.model.AgentState
 import io.github.npstash.gustaw.voicecode.core.model.ConnectionState
 import io.github.npstash.gustaw.voicecode.core.model.ConversationPhase
@@ -79,7 +80,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The height of one status line. */
-internal val STATUS_LINE_HEIGHT: TextUnit = Design.Status.agent.lineHeight
+internal val STATUS_LINE_HEIGHT: TextUnit = Design.Status.lineHeight.sp
 
 /** The number of lines of the status area. */
 internal const val STATUS_LINES: Int = 3
@@ -124,12 +125,12 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
     val status: String? = state.status
     Row(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
         Column(modifier = Modifier.weight(1f)) {
-            StatusLine(text = parts.joinToString(separator = " · "), style = Design.Status.agent)
-            status?.let { StatusLine(text = it, style = Design.Status.action) }
+            StatusLine(text = parts.joinToString(separator = " · "), style = Design.Status.agent.copy(lineHeight = STATUS_LINE_HEIGHT))
+            status?.let { StatusLine(text = it, style = Design.Status.action.copy(lineHeight = STATUS_LINE_HEIGHT)) }
             state.connectionMessage?.let { message: String ->
                 Text(
                     text = message,
-                    style = Design.Status.error,
+                    style = Design.Status.error.copy(lineHeight = STATUS_LINE_HEIGHT),
                     color = if (state.connection == ConnectionState.Connected) signalColors.caution else Design.Status.error.color,
                     // One line: a long error scrolls from right to left, thus no part of it is cut away.
                     maxLines = 1,

@@ -122,6 +122,18 @@ class Node:
             return Color(red=channels[0], green=channels[1], blue=channels[2], alpha=alpha)
         return None
 
+    def other_paint(self, key: str) -> str | None:
+        """The type of the first visible paint that is not solid, e.g. a gradient or an image."""
+        paints: Value | None = self.raw.get(key)
+        if not isinstance(paints, list):
+            return None
+        for paint in paints:
+            if isinstance(paint, dict) and paint.get("visible") is not False:
+                kind: Value | None = paint.get("type")
+                if isinstance(kind, str) and kind != "SOLID":
+                    return kind
+        return None
+
     @property
     def has_fill_list(self) -> bool:
         return isinstance(self.raw.get("fillPaints"), list)

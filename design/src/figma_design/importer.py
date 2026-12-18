@@ -16,6 +16,7 @@ from figma_design.contract import (
     Prop,
     Rule,
     TokenType,
+    required_layers,
     rules,
 )
 from figma_design.kiwi import Value
@@ -23,7 +24,11 @@ from figma_design.tree import Axis, Color, Node
 
 TOKEN_GROUPS: tuple[str, ...] = ("color/", "spacing/", "radius/", "text/", "opacity/")
 CONTAINER_TYPES: tuple[str, ...] = ("FRAME", "SECTION", "GROUP")
-VECTOR_TYPES: tuple[str, ...] = ("VECTOR", "BOOLEAN_OPERATION", "STAR", "LINE", "ELLIPSE", "REGULAR_POLYGON", "RECTANGLE")
+VECTOR_TYPES: tuple[str, ...] = (
+    "VECTOR", "BOOLEAN_OPERATION", "STAR", "LINE", "ELLIPSE", "REGULAR_POLYGON", "RECTANGLE", "ROUNDED_RECTANGLE",
+)
+# The flames stand on a line between the bottom and this part of the height: they reach up and down by its height.
+BASELINE_MAX: float = 0.5
 
 TokenValue = str | float | int | bool
 
@@ -88,6 +93,9 @@ def resolve(document: Node, address: str) -> list[Node]:
 
 
 def _color(node: Node, key: str, required: bool) -> Color:
+    other: str | None = node.other_paint(key=key)
+    if other is not None:
+        raise _Missing(f"a solid {'fill' if key == 'fillPaints' else 'stroke'} on {node.name} (it has the paint {other})")
     color: Color | None = node.paint(key=key)
     if color is None:
         if required:
@@ -124,10 +132,10 @@ def _round(value: float) -> float:
     return 0.0 if rounded == 0 else rounded
 
 
-def value_of(chain: list[Node], prop: Prop) -> TokenValue:
+def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValue:
     node: Node = chain[-1]
     if prop == Prop.FILL:
-        return _color(node=node, key="fillPaints", required=node.type == "TEXT").hex()
+        return _color(node=node, key="fillPaints", required=required or node.type == "TEXT").hex()
     if prop == Prop.STROKE:
         return _color(node=node, key="strokePaints", required=False).hex()
     if prop == Prop.STROKE_WIDTH:
@@ -153,19 +161,12 @@ def value_of(chain: list[Node], prop: Prop) -> TokenValue:
             raise _Missing(f"a font style with a known weight on {node.name}")
         return weight
     if prop == Prop.LINE_HEIGHT:
-        size: float = _text_node(node=node).number(key="fontSize", default=0.0)
-        line: Value | None = node.raw.get("lineHeight")
+        line: Value | None = _text_node(node=node).raw.get("lineHeight")
         if isinstance(line, dict):
             amount: Value | None = line.get("value")
-            units: Value | None = line.get("units")
-            if isinstance(amount, (int, float)):
-                if units == "PIXELS":
-                    return _round(float(amount))
-                if units == "PERCENT":
-                    return _round(size * float(amount) / 100.0)
-                if units == "RAW":
-                    return _round(size * float(amount))
-        return _round(size * 1.2)
+            if line.get("units") == "PIXELS" and isinstance(amount, (int, float)) and amount > 0:
+                return _round(float(amount))
+        raise _Missing(f"a line height in px on {node.name} (not Auto and not a percentage)")
     if prop == Prop.ITALIC:
         return _text_node(node=node).italic
     if prop == Prop.OPACITY:
@@ -174,14 +175,20 @@ def value_of(chain: list[Node], prop: Prop) -> TokenValue:
         return _auto_layout(node=node).value
     if prop == Prop.HUG_WIDTH:
         axis: Axis = _auto_layout(node=node)
-        sizing: str | None = node.text(key="stackPrimarySizing" if axis == Axis.ROW else "stackCounterSizing")
-        return sizing is not None and sizing.startswith("RESIZE_TO_FIT")
+        # Figma leaves out a value that is its default: hug on the main axis, fixed on the other axis.
+        if axis == Axis.ROW:
+            primary: str | None = node.text(key="stackPrimarySizing")
+            return primary is None or primary.startswith("RESIZE_TO_FIT")
+        counter: str | None = node.text(key="stackCounterSizing")
+        return counter is not None and counter.startswith("RESIZE_TO_FIT")
     if prop == Prop.MAX_WIDTH:
         limit: Value | None = node.raw.get("maxSize")
         inner: Value | None = limit.get("value") if isinstance(limit, dict) else None
         max_x: Value | None = inner.get("x") if isinstance(inner, dict) else None
         if isinstance(max_x, (int, float)) and not isinstance(max_x, bool) and max_x > 0:
             return _round(float(max_x))
+        if value_of(chain=chain, prop=Prop.HUG_WIDTH) is True:
+            raise _Missing(f"a max width on {node.name}, which hugs its width")
         return _round(node.size[0])
     if prop == Prop.ICON_COLOR:
         return _icon_color(node=node).hex()
@@ -191,18 +198,25 @@ def value_of(chain: list[Node], prop: Prop) -> TokenValue:
         width, height = node.size
         screen_width, screen_height = screen.size
         bar: Node | None = screen.child(name="NavBar")
-        bottom: float = bar.offset[1] if bar is not None else screen_height
-        return _round({
+        if bar is None:
+            raise _Missing(f"the layer NavBar in {screen.name}")
+        inset: float = _round({
             Prop.INSET_START: x,
             Prop.INSET_TOP: y,
             Prop.INSET_END: screen_width - x - width,
-        }.get(prop, bottom - y - height))
+        }.get(prop, bar.offset[1] - y - height))
+        if inset < 0:
+            raise _Missing(f"{node.name} inside {screen.name} and above NavBar (it is {-inset} outside)")
+        return inset
     if prop == Prop.Y_FRACTION:
         parent_height: float = chain[-2].size[1]
         if parent_height <= 0:
             raise _Missing(f"a height on {chain[-2].name}")
         _, top = node.offset
-        return round((parent_height - top - node.size[1] / 2.0) / parent_height, 3)
+        fraction: float = round((parent_height - top - node.size[1] / 2.0) / parent_height, 3)
+        if not 0 < fraction <= BASELINE_MAX:
+            raise _Missing(f"{node.name} between the bottom and the middle of {chain[-2].name} (it is at {fraction} of the height)")
+        return fraction
     raise ValueError(f"no reader for {prop}")
 
 
@@ -230,7 +244,7 @@ def _put(tokens: dict[str, Value], path: str, token_type: TokenType, value: Toke
             group[part] = child
         group = child
     if isinstance(value, float) and token_type == TokenType.DIMENSION:
-        number: str = f"{value:g}"
+        number: str = f"{value:.2f}".rstrip("0").rstrip(".") or "0"
         group[parts[-1]] = {"$type": token_type.value, "$value": f"{number}px"}
     else:
         group[parts[-1]] = {"$type": token_type.value, "$value": value}
@@ -299,12 +313,17 @@ def import_design(document: Node) -> ImportResult:
     for rule in rules():
         try:
             chain: list[Node] = resolve(document=document, address=rule.address)
-            value: TokenValue = value_of(chain=chain, prop=rule.prop)
+            value: TokenValue = value_of(chain=chain, prop=rule.prop, required=rule.required)
         except _Missing as missing:
             result.errors.append(
                 f"Missing {missing}. The app reads the {rule.prop.value} of {rule.address} for {rule.use}.",
             )
             continue
         _put(tokens=result.tokens, path=rule.token, token_type=_token_type(prop=rule.prop), value=value)
+    for address, use in required_layers():
+        try:
+            resolve(document=document, address=address)
+        except _Missing as missing:
+            result.errors.append(f"Missing {missing}. The app needs {address} for {use}.")
     result.warnings = _warnings(document=document)
     return result

@@ -7,8 +7,12 @@
 
 import argparse
 import json
+import struct
 import sys
+import zlib
 from pathlib import Path
+
+import zstandard
 
 from figma_design.fig_file import FigFileError, read_fig
 from figma_design.importer import ImportResult, import_design
@@ -31,7 +35,7 @@ def run_import(design: Path, tokens: Path, check: bool) -> int:
         return 1
     try:
         result: ImportResult = import_design(document=build_tree(message=read_fig(path=design).message))
-    except (FigFileError, KiwiError, ValueError) as error:
+    except (FigFileError, KiwiError, ValueError, IndexError, struct.error, zlib.error, zstandard.ZstdError) as error:
         print(f"design: {design} cannot be read: {error}", file=sys.stderr)
         return 1
     for warning in result.warnings:

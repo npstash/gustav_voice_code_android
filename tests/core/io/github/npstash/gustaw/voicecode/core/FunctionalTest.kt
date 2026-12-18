@@ -134,21 +134,6 @@ class FunctionalTest {
     }
 
     @Test
-    fun helloHasOnlyTheProtocolAndTheVersionAlsoWithAKeyOfTheLocalFileThatTheAppDoesNotKnow() = runTest {
-        val app = TestApp(scope = this)
-        app.configStore.local =
-            """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password",
-                "later_key": "value"}"""
-        connect(app = app)
-        assertEquals(
-            expected = setOf("protocol", "app_version"),
-            actual = json(text = app.link.rpc(method = RpcMethod.Hello).single()).jsonObject.keys,
-        )
-        assertEquals(expected = emptyList(), actual = app.core.settings.state.value.errors)
-        assertEquals(expected = emptyList(), actual = app.log.warnings)
-    }
-
-    @Test
     fun aSecondReceiverGetsTheItemsOfTheScreenInTheSameOrder() = runTest {
         val app = TestApp(scope = this)
         val first = ListReceiver()

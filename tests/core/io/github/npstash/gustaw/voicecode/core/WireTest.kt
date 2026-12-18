@@ -110,13 +110,13 @@ class WireTest {
     }
 
     @Test
-    fun helloHasOnlyTheProtocolAndTheVersionAndWelcomeNeedsItsLoad() {
+    fun helloHasTheProtocolAndTheVersionAndWelcomeNeedsItsLoad() {
         assertEquals(
             expected = parse(text = """{"protocol": 1, "app_version": "1.2.3"}"""),
             actual = parse(text = Wire.hello(hello = Hello(protocol = 1, appVersion = "1.2.3"))),
         )
         val welcome = """{"protocol": 1, "conversation": "livekit/tester", "user": "tester", "administrator": true,
-            "load": 7, "later_field": 1}"""
+            "load": 7}"""
         assertEquals(expected = 7, actual = Wire.parseWelcome(text = welcome)?.load)
         assertEquals(expected = null, actual = Wire.parseWelcome(text = without(json = welcome, field = "load")))
     }

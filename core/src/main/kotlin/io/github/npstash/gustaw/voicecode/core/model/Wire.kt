@@ -35,12 +35,30 @@ object Wire {
 
     /** Parses a content item of the service. The item keeps the text, so that a receiver can get it unchanged. */
     fun parseContent(text: String): Parsed<ContentItem> {
-        val parsed: Parsed<ContentItem> =
-            parseTyped(text = text, types = contentTypes, strategy = ContentItem.serializer())
-        if (parsed is Parsed.Item) {
-            keepSource(item = parsed.item, text = text)
+        val element: JsonElement = try {
+            json.parseToJsonElement(text)
+        } catch (_: SerializationException) {
+            return Parsed.Invalid(reason = "not JSON")
         }
-        return parsed
+        if (element !is JsonObject) {
+            return Parsed.Invalid(reason = "not a JSON object")
+        }
+        val type: JsonElement? = element["type"]
+        if (type !is JsonPrimitive || !type.isString) {
+            return Parsed.Invalid(reason = "no type")
+        }
+        if (type.content !in contentTypes) {
+            return Parsed.UnknownType(type = type.content)
+        }
+        val item: ContentItem = try {
+            json.decodeFromJsonElement(ContentItem.serializer(), element)
+        } catch (error: SerializationException) {
+            return Parsed.Invalid(reason = firstLine(error))
+        } catch (error: IllegalArgumentException) {
+            return Parsed.Invalid(reason = firstLine(error))
+        }
+        keepSource(item = item, text = text)
+        return Parsed.Item(item = item)
     }
 
     /** The place of a content item that the app cannot use, or null if the text does not have it. */
@@ -104,31 +122,6 @@ object Wire {
         } catch (_: IllegalArgumentException) {
             null
         }
-
-    private fun <T> parseTyped(text: String, types: Set<String>, strategy: DeserializationStrategy<T>): Parsed<T> {
-        val element: JsonElement = try {
-            json.parseToJsonElement(text)
-        } catch (_: SerializationException) {
-            return Parsed.Invalid(reason = "not JSON")
-        }
-        if (element !is JsonObject) {
-            return Parsed.Invalid(reason = "not a JSON object")
-        }
-        val type: JsonElement? = element["type"]
-        if (type !is JsonPrimitive || !type.isString) {
-            return Parsed.Invalid(reason = "no type")
-        }
-        if (type.content !in types) {
-            return Parsed.UnknownType(type = type.content)
-        }
-        return try {
-            Parsed.Item(item = json.decodeFromJsonElement(strategy, element))
-        } catch (error: SerializationException) {
-            Parsed.Invalid(reason = firstLine(error))
-        } catch (error: IllegalArgumentException) {
-            Parsed.Invalid(reason = firstLine(error))
-        }
-    }
 
     private fun firstLine(error: Exception): String = error.message.orEmpty().lineSequence().firstOrNull().orEmpty()
 }

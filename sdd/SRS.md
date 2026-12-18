@@ -154,7 +154,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-029 — Background of the view Conversation
 
-- **Basic Flow:** The background of the view Conversation shall have the colour of the state, and the entries and the device lists let it through: their backgrounds are 30 % opaque:
+- **Basic Flow:** The background of the view Conversation shall have the colour of the state. The entries and the device lists let it through: their backgrounds are 30 % opaque:
 
   | State | Colour |
   | --- | --- |
@@ -165,7 +165,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   | The voice is off, or a call is active | gray |
   | No connection, connecting or reconnecting | dark |
 
-- The background "Flames" shall show the sound in 16 frequency bands as flames on a horizontal line at 20 % of the height above the bottom. The flames grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the colour. The flames do not use the colour: they are always amber in the core and red at the edges, and cover the colour and the circle. The flames shall show only the sound of the microphone, and only while speech is a command (green or light orange). The circle shall show only the speech of the service while it is spoken, and not the sound of the microphone. Without sound, the circle breathes slowly while the voice is active.
+- The background "Flames" shall show the sound in 16 frequency bands as flames. The flames stand on a horizontal line at 20 % of the height above the bottom. The flames grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the colour. The flames do not use the colour: they are always amber in the core and red at the edges. They cover the colour and the circle. The flames shall show only the sound of the microphone. They show it only while speech is a command (green or light orange). The circle shall show only the speech of the service while it is spoken, and not the sound of the microphone. Without sound, the circle breathes slowly while the voice is active.
 - **Alternative Flow:** The background "Plain" (BACKGROUND) has only the colour. With the voice off, without a connection, and in the power saving mode of the phone, the picture stands still.
 
 #### REQ-019 — State
@@ -237,7 +237,7 @@ The views follow the principles of the user interface of the SRS of the project 
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app. At the top a status area with the height of three small lines, also when it shows fewer lines: the agent, its state, the phase, the chat and the workspace; the latest action of the agent; an error in one line with Try now: a long error scrolls in its line. A new line does not move the parts below the area. Below it one row with the buttons Connection (green when connected, else gray, with a ring while it connects), Mic and Voice, each with the icon beside the text. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use.
+- **Realization:** The first screen of the app. At the top a status area with the height of three small lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The second line shows the latest action of the agent. The last line shows an error. The error stays in one line: a long error scrolls in its line. While the app can try again, Try now is at the right of the status area, also without an error. Its touch area has the full height of the status area. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. Connection is green when connected, else gray, with a ring while it connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use.
 
 ### UI-02 — Commands
 

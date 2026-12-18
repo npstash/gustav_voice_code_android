@@ -3,7 +3,6 @@
 ## 0.3.2 — 2026-12-18 — 04082fd141db
 
 ### Functional changes
-- Hello has only the protocol and the version of the app (REQ-001).
 - The app ignores a key of the local file that it does not know, and does not show it (REQ-026).
 
 ### UI changes

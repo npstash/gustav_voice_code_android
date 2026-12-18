@@ -76,10 +76,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The height of one status line. */
-private val STATUS_LINE_HEIGHT: TextUnit = 16.sp
+internal val STATUS_LINE_HEIGHT: TextUnit = 16.sp
 
 /** The number of lines of the status area. */
-private const val STATUS_LINES: Int = 3
+internal const val STATUS_LINES: Int = 3
 
 /** The background of an entry and of a device list lets the picture behind it through. Its text does not. */
 internal const val PANEL_ALPHA: Float = 0.3f
@@ -122,7 +122,7 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
         state.agentChat?.workspace,
     )
     val style: TextStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = STATUS_LINE_HEIGHT)
-    val height: Dp = with(LocalDensity.current) { (STATUS_LINE_HEIGHT * STATUS_LINES).toDp() }
+    val height: Dp = with(LocalDensity.current) { STATUS_LINE_HEIGHT.toDp() * STATUS_LINES }
     val status: String? = state.status
     Row(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
         Column(modifier = Modifier.weight(1f)) {

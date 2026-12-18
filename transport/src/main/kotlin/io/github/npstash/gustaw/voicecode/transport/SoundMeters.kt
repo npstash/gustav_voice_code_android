@@ -34,8 +34,8 @@ private fun decibels(power: Double): Double = 20 * log10(x = sqrt(x = power) + 1
 private fun scale(db: Double, floor: Double, top: Double): Float = ((db - floor) / (top - floor)).coerceIn(0.0, 1.0).toFloat()
 
 /**
- * Cuts 16-bit samples with a rate that is a multiple of 16 kHz into steps of 20 ms at 16 kHz, and gives each step
- * to `onStep`. Each other rate gives no step. One audio thread feeds it.
+ * Cuts 16-bit samples into steps of 20 ms at 16 kHz and gives each step to `onStep`.
+ * The rate must be a multiple of 16 kHz. Each other rate gives no step. One audio thread feeds it.
  */
 private class Steps(private val onStep: (ShortArray) -> Unit) {
     private val step: ShortArray = ShortArray(size = STEP)
@@ -110,7 +110,7 @@ internal class BandMeter(clock: () -> Long = System::nanoTime) {
     /** The energy of each band from 0 to 1, the lowest band first. */
     fun bands(): List<Float> = latest.get()
 
-    fun feed(buffer: ByteBuffer, bytes: Int, channels: Int, rate: Int) =
+    fun feed(buffer: ByteBuffer, bytes: Int, channels: Int, rate: Int): Unit =
         steps.feed(buffer = buffer, bytes = bytes, channels = channels, rate = rate)
 
     private fun take(step: ShortArray) {
@@ -169,10 +169,9 @@ internal class BandMeter(clock: () -> Long = System::nanoTime) {
             size *= 2
         }
     }
-
 }
 
-/** Makes the strength of speech from the loudness of each step, for the circle. The sound is speech. */
+/** Makes the strength of speech from the loudness of each step, for the circle. */
 internal class SpeechMeter(clock: () -> Long = System::nanoTime) {
     private val latest: Latest<Float> = Latest(silence = 0f, clock = clock)
     private val steps: Steps = Steps(onStep = { step -> take(step = step) })
@@ -180,7 +179,7 @@ internal class SpeechMeter(clock: () -> Long = System::nanoTime) {
     /** The strength of speech from 0 to 1. */
     fun strength(): Float = latest.get()
 
-    fun feed(buffer: ByteBuffer, bytes: Int, channels: Int, rate: Int) =
+    fun feed(buffer: ByteBuffer, bytes: Int, channels: Int, rate: Int): Unit =
         steps.feed(buffer = buffer, bytes = bytes, channels = channels, rate = rate)
 
     private fun take(step: ShortArray) {

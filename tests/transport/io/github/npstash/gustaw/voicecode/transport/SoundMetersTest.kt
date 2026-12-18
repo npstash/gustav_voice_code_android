@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 
 class SoundMetersTest {
     private var now: Long = 0
-    private val bandMeter = BandMeter(clock = { now })
-    private val speechMeter = SpeechMeter(clock = { now })
+    private val bandMeter: BandMeter = BandMeter(clock = { now })
+    private val speechMeter: SpeechMeter = SpeechMeter(clock = { now })
 
     /** 200 ms of a tone in buffers of 10 ms, to the two meters. */
     private fun feed(hz: Double, loudness: Double, rate: Int = 48_000, channels: Int = 1) {
@@ -64,6 +64,13 @@ class SoundMetersTest {
         assertTrue(actual = bandMeter.bands().max() > 0f && speechMeter.strength() > 0f)
         now += 300_000_000
         assertEquals(expected = 0f, actual = bandMeter.bands().max())
+        assertEquals(expected = 0f, actual = speechMeter.strength())
+    }
+
+    @Test
+    fun anUnsupportedRateGivesSilence() {
+        feed(hz = 1_000.0, loudness = 0.5, rate = 44_100)
+        assertEquals(expected = SoundLevel.Silence.bands, actual = bandMeter.bands())
         assertEquals(expected = 0f, actual = speechMeter.strength())
     }
 }

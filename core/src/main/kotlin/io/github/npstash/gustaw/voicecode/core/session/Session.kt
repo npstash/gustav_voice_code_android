@@ -318,7 +318,7 @@ class Session(
         }
     }
 
-    /** True while the app can play the audio of the service and send audio: the voice is on, and no call has the audio. */
+    /** True while the app can play the audio of the service and send audio. Then the voice is on, and no call has the audio. */
     private val audible: Boolean
         get() = gate.open.value && mutableState.value.voiceOn
 

@@ -80,7 +80,6 @@ class SessionTest {
             actual = setup.app.link.calls,
         )
         assertEquals(expected = "tester", actual = setup.app.link.loginRequests.single().user)
-        // Hello has only the protocol and the version of the app.
         val hello: JsonObject = Json.parseToJsonElement(setup.app.link.rpc(method = RpcMethod.Hello).single()).jsonObject
         assertEquals(expected = Json.parseToJsonElement("""{"protocol": 1, "app_version": "0.0.0-test"}"""), actual = hello)
         assertEquals(expected = listOf("start", "update:Connected"), actual = setup.app.foreground.calls)

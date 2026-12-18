@@ -39,12 +39,12 @@ internal const val FRAME_WAIT_MILLIS: Long = 25L
 private const val NANOS_IN_SECOND: Float = 1_000_000_000f
 
 /**
- * Draws the circle in the tone of `color` and the flames in their own colours. It reads `color` and `sound` outside of the composition.
+ * Draws the circle in the tone of `color` and the flames in the colours of `flames`. It reads `color` and `sound` outside of the composition.
  * It draws only the plain colour if `moving` is false, in the power saving mode, or if the device refuses the program.
  */
 @Composable
-internal fun FlamesBackground(color: State<Color>, moving: Boolean, sound: () -> SoundFrame, modifier: Modifier) {
-    val shader: RuntimeShader? = remember { compileFlameShader(source = FLAME_SHADER_SOURCE) }
+internal fun FlamesBackground(color: State<Color>, flames: FlameStyle, moving: Boolean, sound: () -> SoundFrame, modifier: Modifier) {
+    val shader: RuntimeShader? = remember(flames) { compileFlameShader(source = flameShaderSource(style = flames)) }
     val paint: Paint = remember(shader) { Paint().apply { setShader(shader) } }
     val motion: FlameMotion = remember { FlameMotion() }
     val uniforms: FlameUniforms = remember { FlameUniforms() }

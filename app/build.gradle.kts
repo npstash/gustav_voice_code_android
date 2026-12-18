@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.npstash.gustaw.voicecode"
         minSdk = 34
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.3.2"
+        versionCode = 17
+        versionName = "0.3.3"
     }
     buildFeatures {
         buildConfig = true

@@ -1,5 +1,14 @@
 # Releases
 
+## 0.3.3 — 2026-12-18 — 545b50eff76a
+
+### Functional changes
+- The look of the views comes from the Figma file `figma/design.fig`. The build stops and names each part that the file lacks (UI section "Design file").
+
+### UI changes
+- The view Conversation has the layout of the design v02: three buttons of the same width, outlined device lists, the conversation in an outlined frame, the icons Copy and Replay beside a reply, and a rounded command field (UI-01).
+- The buttons Connection and Voice are dark blue when active, the button Mic is dark red (UI-01).
+
 ## 0.3.2 — 2026-12-18 — 04082fd141db
 
 ### Functional changes

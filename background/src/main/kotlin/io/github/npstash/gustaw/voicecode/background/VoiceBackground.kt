@@ -36,12 +36,14 @@ enum class BackgroundStyle(val id: String, val title: String) {
 
 /**
  * Draws the background of a view. `color` is the base colour: a change of it fades.
+ * `flames` gives the look of the flames.
  * `moving`: false stops the picture. `sound` gives the latest sound: the background reads it for each picture.
  */
 @Composable
 fun VoiceBackground(
     style: BackgroundStyle,
     color: Color,
+    flames: FlameStyle,
     moving: Boolean,
     sound: () -> SoundFrame,
     modifier: Modifier = Modifier,
@@ -53,7 +55,7 @@ fun VoiceBackground(
         label = "background colour",
     )
     when (style) {
-        BackgroundStyle.Flames -> FlamesBackground(color = shown, moving = moving, sound = sound, modifier = modifier)
+        BackgroundStyle.Flames -> FlamesBackground(color = shown, flames = flames, moving = moving, sound = sound, modifier = modifier)
         BackgroundStyle.Plain -> Box(modifier = modifier.fillMaxSize().drawBehind { drawRect(color = shown.value) })
     }
 }

@@ -29,11 +29,9 @@ object Spacing {
 data class SignalColors(
     val positive: Color,
     val caution: Color,
-    /** The microphone is open. */
-    val open: Color,
-    /** The voice is on, and the audio device in use. */
+    /** The audio device in use. */
     val active: Color,
-    /** The text and the icons on the colours `open` and `active`. */
+    /** The text and the icons on the colour `active`. */
     val onSignal: Color,
 )
 
@@ -61,30 +59,31 @@ private val colors: ColorScheme = darkColorScheme(
 private val signals: SignalColors = SignalColors(
     positive = Color(Tokens.colorPositive),
     caution = Color(Tokens.colorCaution),
-    open = Color(Tokens.colorOpen),
     active = Color(Tokens.colorActive),
     onSignal = Color(Tokens.colorOnSignal),
 )
 
 /** The colours of the background of the view Conversation. */
 object ToneColors {
-    val green: Color = Color(Tokens.colorToneGreen)
-    val red: Color = Color(Tokens.colorToneRed)
-    val orange: Color = Color(Tokens.colorToneOrange)
-    val blue: Color = Color(Tokens.colorToneBlue)
-    val gray: Color = Color(Tokens.colorToneGray)
-    val dark: Color = Color(Tokens.colorToneDark)
+    val green: Color = Color(Tokens.backgroundToneGreen)
+    val red: Color = Color(Tokens.backgroundToneRed)
+    val orange: Color = Color(Tokens.backgroundToneOrange)
+    val blue: Color = Color(Tokens.backgroundToneBlue)
+    val gray: Color = Color(Tokens.backgroundToneGray)
+    val dark: Color = Color(Tokens.backgroundToneDark)
 }
 
+private fun style(size: Float, weight: Int): TextStyle = TextStyle(fontSize = size.sp, fontWeight = FontWeight(weight = weight))
+
 private val typography: Typography = Typography(
-    titleLarge = TextStyle(fontSize = Tokens.fontSizeTitle.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = Tokens.fontSizeBody.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = Tokens.fontSizeBody.sp),
-    bodyMedium = TextStyle(fontSize = Tokens.fontSizeLabel.sp),
-    bodySmall = TextStyle(fontSize = Tokens.fontSizeSmall.sp),
-    labelLarge = TextStyle(fontSize = Tokens.fontSizeLabel.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = Tokens.fontSizeSmall.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = Tokens.fontSizeSmall.sp),
+    titleLarge = style(size = Tokens.textTitleLargeSize, weight = Tokens.textTitleLargeWeight),
+    titleMedium = style(size = Tokens.textTitleMediumSize, weight = Tokens.textTitleMediumWeight),
+    bodyLarge = style(size = Tokens.textBodyLargeSize, weight = Tokens.textBodyLargeWeight),
+    bodyMedium = style(size = Tokens.textBodyMediumSize, weight = Tokens.textBodyMediumWeight),
+    bodySmall = style(size = Tokens.textBodySmallSize, weight = Tokens.textBodySmallWeight),
+    labelLarge = style(size = Tokens.textLabelLargeSize, weight = Tokens.textLabelLargeWeight),
+    labelMedium = style(size = Tokens.textLabelMediumSize, weight = Tokens.textLabelMediumWeight),
+    labelSmall = style(size = Tokens.textLabelSmallSize, weight = Tokens.textLabelSmallWeight),
 )
 
 private val shapes: Shapes = Shapes(

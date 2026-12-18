@@ -1,0 +1,2 @@
+# The design tool: it reads and writes the Figma file of the app. The test tools are in requirements-dev.txt.
+zstandard==0.26.0

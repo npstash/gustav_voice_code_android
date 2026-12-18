@@ -3,7 +3,9 @@
 #   run.sh setup              make the toolchain: JDK, Android command-line tools, platform, build tools
 #   run.sh test [gradle args] the static analysis, the JVM tests and the module checks; CI runs it
 #   run.sh lint               the static analysis only
-#   run.sh build              the debug build; prints the path of the APK
+#   run.sh build              read the design (design-import), then the debug build; prints the path of the APK
+#   run.sh design-import      read figma/design.fig, check it, and write theme/tokens.json
+#   run.sh design-seed SOURCE write figma/design.fig from SOURCE, an earlier Figma file with the icons
 #   run.sh install            install the debug build on the attached device
 #   run.sh grant              grant the runtime permissions of the app on the device
 #   run.sh start | stop       start the launcher activity | force the stop of the app
@@ -126,6 +128,23 @@ setup_roundtrip() {
     roundtrip_python="$venv/bin/python"
 }
 
+# Makes the Python runtime of the design tool.
+setup_design() {
+    local venv="$assets/design/venv" requirements="$dir/design/requirements.txt" development="$dir/design/requirements-dev.txt"
+    if [[ ! -x "$venv/bin/python" ]]; then
+        python3 -m venv "$venv"
+    fi
+    if ! cat "$requirements" "$development" | cmp --silent - "$venv/requirements.txt"; then
+        PIP_CACHE_DIR="$assets/design/pip-cache" "$venv/bin/python" -m pip install --quiet --requirement "$requirements" --requirement "$development"
+        cat "$requirements" "$development" >"$venv/requirements.txt"
+    fi
+    design_python="$venv/bin/python"
+}
+
+design() {
+    (cd "$dir" && PYTHONPATH="$dir/design/src" PYTHONPYCACHEPREFIX="$assets/design/pycache" "$design_python" -m figma_design "$@")
+}
+
 adb() {
     local program="${ADB:-}"
     if [[ -z "$program" ]]; then
@@ -161,17 +180,30 @@ case "$command" in
         # The static analysis of the measuring program of the audio round trip.
         setup_roundtrip || status=$?
         (cd "$dir" && "$roundtrip_python" -m mypy --config-file tests/roundtrip/mypy.ini) || status=$?
+        # The design tool: its static analysis, its tests, and the check that theme/tokens.json agrees with the design.
+        setup_design || status=$?
+        (cd "$dir" && "$design_python" -m mypy --config-file design/mypy.ini) || status=$?
+        (cd "$dir" && PYTHONPYCACHEPREFIX="$assets/design/pycache" "$design_python" -m pytest -c design/pytest.ini --rootdir "$dir" tests/design) || status=$?
+        design import --check || status=$?
         exit "$status" ;;
     lint)
         setup
         gradle --continue staticAnalysis "$@" ;;
     build)
+        setup_design
+        design import
         setup
         gradle :app:assembleDebug "$@"
         echo "$apk" ;;
     gradle)
         setup
         gradle "$@" ;;
+    design-import)
+        setup_design
+        design import ;;
+    design-seed)
+        setup_design
+        design seed "${1:?Usage: run.sh design-seed SOURCE}" ;;
     phone)
         # shellcheck source=utils/phone.sh
         . "$dir/utils/phone.sh"
@@ -279,5 +311,5 @@ for key, value in values.items():
         adb exec-out screencap -p >"$assets/device/$name.png"
         echo "$assets/device/$name.png" ;;
     *)
-        sed -n '2,21p' "${BASH_SOURCE[0]}" ;;
+        sed -n '2,23p' "${BASH_SOURCE[0]}" ;;
 esac

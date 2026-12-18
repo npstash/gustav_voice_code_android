@@ -79,10 +79,11 @@ class SoundLevel(val bands: List<Float>, val speech: Float) {
 
 /** The level of the sound in each direction, for the picture only. Without sound it gives the silence. */
 interface SoundMeter {
-    /** The frequency bands of the microphone. */
+    /** The 16 frequency bands of the microphone, each from 0 to 1, the lowest one first. */
     fun microphone(): List<Float>
 
-    fun service(): SoundLevel
+    /** The strength of the speech of the service, from 0 to 1. */
+    fun service(): Float
 }
 
 /** The network of the phone. */

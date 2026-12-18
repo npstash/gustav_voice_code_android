@@ -233,7 +233,7 @@ class FakeNetwork : NetworkWatch {
 class FakeSoundMeter : SoundMeter {
     override fun microphone(): List<Float> = List(size = SoundLevel.BANDS) { 0.1f }
 
-    override fun service(): SoundLevel = SoundLevel(bands = List(size = SoundLevel.BANDS) { 0.9f }, speech = 0.9f)
+    override fun service(): Float = 0.9f
 }
 
 class FakeGate : VoiceGate {

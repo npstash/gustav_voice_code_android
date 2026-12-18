@@ -82,7 +82,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         SoundSource.None -> SoundLevel.Silence
         // The microphone moves only the flames, and the speech of the service moves only the circle.
         SoundSource.Microphone -> SoundLevel(bands = meter.microphone(), speech = 0f)
-        SoundSource.Service -> SoundLevel(bands = SoundLevel.Silence.bands, speech = meter.service().speech)
+        SoundSource.Service -> SoundLevel(bands = SoundLevel.Silence.bands, speech = meter.service())
     }
 
     init {

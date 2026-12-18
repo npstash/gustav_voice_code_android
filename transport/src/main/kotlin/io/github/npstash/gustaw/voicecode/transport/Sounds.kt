@@ -1,20 +1,19 @@
 package io.github.npstash.gustaw.voicecode.transport
 
-import io.github.npstash.gustaw.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustaw.voicecode.core.ports.SoundMeter
 import java.nio.ByteBuffer
 
 /**
- * The level of the sound of the microphone and of the service, for the picture. Only the sound of the service
- * has a speech strength: it is speech. The result goes to no other part of the app.
+ * The level of the sound of the microphone and of the service, for the picture: the bands of the microphone and the
+ * strength of the speech of the service. The result goes to no other part of the app.
  */
 internal class Sounds : SoundMeter {
-    private val input: SoundAnalyzer = SoundAnalyzer(speech = false)
-    private val output: SoundAnalyzer = SoundAnalyzer(speech = true)
+    private val input: BandMeter = BandMeter()
+    private val output: SpeechMeter = SpeechMeter()
 
-    override fun microphone(): List<Float> = input.level().bands
+    override fun microphone(): List<Float> = input.bands()
 
-    override fun service(): SoundLevel = output.level()
+    override fun service(): Float = output.strength()
 
     fun onMicrophone(buffer: ByteBuffer, bytes: Int, channels: Int, rate: Int) =
         input.feed(buffer = buffer, bytes = bytes, channels = channels, rate = rate)

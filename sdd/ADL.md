@@ -264,3 +264,4 @@
 - 20261218-07 Nestor e27f44f44538 The circle is 50 % brighter at each strength of the speech, and also brighter without speech
 - 20261218-08 Fable-5.2 e27f44f44538 The circle without speech is 2 times brighter
 - 20261218-09 Fable-5.2 e27f44f44538 The glow of the circle has a limit for each colour, so that white text keeps a contrast of 3:1; the limit makes the glow smaller only on green, light orange and gray, at full speech and near the top of the pulse
+- 20261218-10 Nestor 9c005383dfe2 The circle shows only the speech of the service, not the sound of the microphone

@@ -93,8 +93,8 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     /** The sound that moves the background now. */
     fun sound(): SoundLevel = when (conversation.state.value.soundSource) {
         SoundSource.None -> SoundLevel.Silence
-        SoundSource.Microphone -> meter.microphone()
-        // The speech of the service moves only the circle: the flames show only the sound of the microphone.
+        // The microphone moves only the flames, and the speech of the service moves only the circle.
+        SoundSource.Microphone -> SoundLevel(bands = meter.microphone().bands, speech = 0f)
         SoundSource.Service -> SoundLevel(bands = SoundLevel.Silence.bands, speech = meter.service().speech)
     }
 

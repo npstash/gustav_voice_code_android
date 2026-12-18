@@ -12,10 +12,10 @@ import kotlin.test.assertTrue
 class SoundAnalyzerTest {
     private var now: Long = 0
     private var speech: Boolean = true
-    private val analyzer = SoundAnalyzer(isSpeech = { speech }, range = SERVICE_SPEECH_RANGE, clock = { now })
+    private val analyzer = SoundAnalyzer(isSpeech = { speech }, clock = { now })
 
-    /** 200 ms of a tone in buffers of 10 ms. Each buffer moves the clock by 10 ms. */
-    private fun feed(hz: Double, loudness: Double, rate: Int = 48_000, channels: Int = 1, into: SoundAnalyzer = analyzer) {
+    /** 200 ms of a tone in buffers of 10 ms. */
+    private fun feed(hz: Double, loudness: Double, rate: Int = 48_000, channels: Int = 1) {
         val size: Int = rate / 100
         for (part in 0 until 20) {
             val buffer: ByteBuffer = ByteBuffer.allocateDirect(size * 2 * channels).order(ByteOrder.LITTLE_ENDIAN)
@@ -23,8 +23,7 @@ class SoundAnalyzerTest {
                 val value: Double = loudness * 32_000 * sin(x = 2 * PI * hz * (part * size + index) / rate)
                 repeat(times = channels) { buffer.putShort(value.toInt().toShort()) }
             }
-            into.feed(buffer = buffer, bytes = buffer.capacity(), channels = channels, rate = rate)
-            now += 10_000_000
+            analyzer.feed(buffer = buffer, bytes = buffer.capacity(), channels = channels, rate = rate)
         }
     }
 
@@ -66,29 +65,5 @@ class SoundAnalyzerTest {
         feed(hz = 300.0, loudness = 0.5)
         now += 300_000_000
         assertEquals(expected = 0f, actual = analyzer.level().bands.max())
-    }
-
-    @Test
-    fun aQuietMicrophoneGivesAClearStrengthOfSpeech() {
-        val microphone = SoundAnalyzer(isSpeech = { speech }, range = MICROPHONE_SPEECH_RANGE, clock = { now })
-        // A sine with this amplitude has a loudness of about -45 dB, as speech on the raw audio of a phone.
-        feed(hz = 300.0, loudness = 0.008, into = microphone)
-        assertTrue(actual = microphone.level().speech > 0.4f, message = "microphone: ${microphone.level().speech}")
-        feed(hz = 300.0, loudness = 0.008)
-        assertTrue(actual = analyzer.level().speech < 0.2f, message = "service: ${analyzer.level().speech}")
-    }
-
-    @Test
-    fun theStrengthOfSpeechStaysForAShortTimeAfterTheDetectorFoundSpeech() {
-        feed(hz = 300.0, loudness = 0.5)
-        val found: Float = analyzer.level().speech
-        assertTrue(actual = found > 0f)
-        speech = false
-        // The 200 ms of the next sound are in the hold time.
-        feed(hz = 300.0, loudness = 0.5)
-        assertEquals(expected = found, actual = analyzer.level().speech, absoluteTolerance = 0.01f)
-        // After 400 ms without speech the hold time is over.
-        feed(hz = 300.0, loudness = 0.5)
-        assertEquals(expected = 0f, actual = analyzer.level().speech)
     }
 }

@@ -16,8 +16,8 @@ import java.nio.ByteBuffer
 internal class Sounds(private val log: AppLog) : SoundMeter {
     private var detector: VadWebRTC? = null
     private var detectorFailed: Boolean = false
-    private val input: SoundAnalyzer = SoundAnalyzer(isSpeech = { samples -> detect(samples = samples) }, range = MICROPHONE_SPEECH_RANGE)
-    private val output: SoundAnalyzer = SoundAnalyzer(isSpeech = { true }, range = SERVICE_SPEECH_RANGE)
+    private val input: SoundAnalyzer = SoundAnalyzer(isSpeech = { samples -> detect(samples = samples) })
+    private val output: SoundAnalyzer = SoundAnalyzer(isSpeech = { true })
 
     override fun microphone(): SoundLevel = input.level()
 

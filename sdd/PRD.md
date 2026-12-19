@@ -51,7 +51,7 @@ Write the required behaviour of the system as requirements in [SRS.md](SRS.md).
 Write measurable quality attributes as scenarios in [QAS.md](QAS.md). Each line links to its QAS.
 
 - **Performance:** QAS-001, QAS-005
-- **Security:** Not applicable for the app. The login and the room are in the design of the project gustaw_voice_code.
+- **Security:** Not applicable for the app. The login and the room are in the design of the project gustav_voice_code.
 - **Scalability:** Not applicable. Each app has one user.
 - **Availability:** QAS-003, QAS-004
 - **Modifiability:** QAS-006, QAS-007

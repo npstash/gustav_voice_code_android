@@ -7,15 +7,15 @@ plugins {
 }
 
 android {
-    namespace = "io.github.npstash.gustaw.voicecode"
+    namespace = "io.github.npstash.gustav.voicecode"
     compileSdk = 36
     buildToolsVersion = "36.1.0"
     defaultConfig {
-        applicationId = "io.github.npstash.gustaw.voicecode"
+        applicationId = "io.github.npstash.gustav.voicecode"
         minSdk = 34
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.3.3"
+        versionCode = 18
+        versionName = "0.3.4"
     }
     buildFeatures {
         buildConfig = true

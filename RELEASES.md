@@ -1,5 +1,10 @@
 # Releases
 
+## 0.3.4 — 2026-12-19 — 36e660572583
+
+### Functional changes
+- The app has the new name gustav. Its application ID is `io.github.npstash.gustav.voicecode`: Android installs it as a new app beside the earlier one.
+
 ## 0.3.3 — 2026-12-18 — 545b50eff76a
 
 ### Functional changes

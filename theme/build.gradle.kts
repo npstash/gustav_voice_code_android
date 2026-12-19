@@ -31,10 +31,10 @@ abstract class GenerateTokens : DefaultTask() {
         val root: JsonElement = Json.parseToJsonElement(tokens.get().asFile.readText())
         val lines: MutableList<String> = mutableListOf()
         collect(element = root, path = emptyList(), lines = lines)
-        val file: File = output.get().file("io/github/npstash/gustaw/voicecode/theme/Tokens.kt").asFile
+        val file: File = output.get().file("io/github/npstash/gustav/voicecode/theme/Tokens.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(
-            "package io.github.npstash.gustaw.voicecode.theme\n\n" +
+            "package io.github.npstash.gustav.voicecode.theme\n\n" +
                 "/** The design tokens. The build makes this file from tokens.json; run.sh design-import makes tokens.json from the Figma file. */\n" +
                 "internal object Tokens {\n" + lines.joinToString(separator = "") { "    $it\n" } + "}\n",
         )
@@ -82,7 +82,7 @@ val generateTokens = tasks.register<GenerateTokens>("generateTokens") {
 }
 
 android {
-    namespace = "io.github.npstash.gustaw.voicecode.theme"
+    namespace = "io.github.npstash.gustav.voicecode.theme"
     compileSdk = 36
     buildToolsVersion = "36.1.0"
     defaultConfig {

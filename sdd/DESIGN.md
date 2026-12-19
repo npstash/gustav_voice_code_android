@@ -4,7 +4,7 @@ The full view of the architecture. This is the source of truth for the intended 
 
 Diagrams are Mermaid `flowchart` with C4 conventions. Values are uppercase names. Their defaults are in [Default values](#12-default-values), in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md#default-values), or in the design of the project that defines them.
 
-The app uses one service of another project, only through its API: Voice Code (the design of the project gustaw_voice_code). The app uses its login endpoint and its room protocol. Caddy and a LiveKit server of the target host of Voice Code carry them.
+The app uses one service of another project, only through its API: Voice Code (the design of the project gustav_voice_code). The app uses its login endpoint and its room protocol. Caddy and a LiveKit server of the target host of Voice Code carry them.
 
 ## 1. Overview
 
@@ -89,11 +89,11 @@ flowchart TD
 
 | Container | Technology | Responsibility |
 | --- | --- | --- |
-| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustaw.voicecode`. The three views, the connection, the audio and the content channel. |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the connection, the audio and the content channel. |
 | `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
 | Default values | JSON file in the APK | The default value of each key (section 8.1). |
 
-- Voice Code and the LiveKit server are the direct dependencies. The design of the project gustaw_voice_code, section 6.1, gives their interfaces.
+- Voice Code and the LiveKit server are the direct dependencies. The design of the project gustav_voice_code, section 6.1, gives their interfaces.
 - The app stores no content of the conversation (REQ-016).
 
 ## 5. Components (C4 level 3)
@@ -191,7 +191,7 @@ Module `core` (a Kotlin JVM module):
 | --- | --- |
 | ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
 | session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (flow 7.1, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, flow 7.3). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
-| model | The content items as Kotlin types. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
+| model | The content items as Kotlin types. The design of the project gustav_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
 | content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
 | view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
@@ -367,14 +367,14 @@ Section 11 gives the limits of these rules.
 
 ### 6.1 Container interfaces
 
-**App: Voice Code.** The app uses two interfaces of Voice Code. The design of the project gustaw_voice_code, section 6.1, defines them:
+**App: Voice Code.** The app uses two interfaces of Voice Code. The design of the project gustav_voice_code, section 6.1, defines them:
 
 | Interface | Use by the app |
 | --- | --- |
 | Login endpoint (`POST /v1/login`) | The module `transport` sends `LoginRequest` with the user ID and the password. It gets `LoginResult`: the address of the LiveKit server, the room, the identity and the token. `401` gives "login failed", `429` gives "blocked" with the time of `retry_after_s` or of the header `Retry-After`, `400` gives the message of the service and no new try. `503`, each other status, an answer that is not valid and a network error give "not available" and a rejoin (REQ-001, REQ-004). The login goes only to an `https://` address. |
 | Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.hold` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service. |
 
-- The schemas of the messages are in the design of the project gustaw_voice_code, section 8.9. The module `core` has their Kotlin types.
+- The schemas of the messages are in the design of the project gustav_voice_code, section 8.9. The module `core` has their Kotlin types.
 - The app sends Hello after each join (flow 7.1). It sends no other call before the answer `Welcome`.
 - The app sends Hello again after each event reconnected of the SDK: a reconnect of the SDK can be a new join at the server, and the service then waits for a Hello. A Hello that fails there gives a rejoin.
 - A full reconnect of the SDK that gives no event reconnected and no event disconnected for SDK_RECONNECT_MAX (90 s) ends the connection: the app leaves the room and logs in again (REQ-004).
@@ -405,7 +405,7 @@ Section 11 gives the limits of these rules.
 | File | Place | Access |
 | --- | --- | --- |
 | Default values | `defaults.json` in the assets of the APK | Read |
-| Local values | `config.json` in the folder of the app for external files: `/sdcard/Android/data/io.github.npstash.gustaw.voicecode/files/` | Read at the start of the app, when the app comes onto the screen and before each login, also a login of a rejoin. The view Settings writes it. The owner puts it there with adb. |
+| Local values | `config.json` in the folder of the app for external files: `/sdcard/Android/data/io.github.npstash.gustav.voicecode/files/` | Read at the start of the app, when the app comes onto the screen and before each login, also a login of a rejoin. The view Settings writes it. The owner puts it there with adb. |
 
 - The app writes the local file as a temporary file, then replaces it. It removes each key whose value is the default. It keeps a key that the defaults do not have, and a value that is not valid.
 - adb can write into that folder on the target device with Android 16 (verified with the debug build, 2026-12-15).
@@ -943,7 +943,7 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 - While the app cannot read the local file, or the file is not a valid JSON object, it does not write it: a write would replace values that the app does not know, e.g. the password. The view Settings shows the reason at the value with "The value is not written". The user corrects or removes the file with adb. A write goes to a temporary file, which then replaces the local file in one step. If it fails, the temporary file is removed and the local file stays. The view Settings shows the reason at the value.
 - `run.sh config FILE` first reads `adb get-state` and stops if no device is ready; the message of adb with the cause stays visible (no adb program, no device, more than one device). It writes the file as the user of the app (`run-as`) into a temporary file `config.json.new` in the folder of the target, compares its size, and moves it onto `config.json`: a transfer that fails leaves the file from before and no empty file, and the message names the folder. Then it reads the file as the app, and stops with an error if the app cannot read it. If `run-as` is not possible (the app is not installed, or it is not the debug build), the command says so, pushes the file as the shell user in the same two steps, and tells the user to look at the view Settings. Not tested on a device.
 - The view Settings shows only if a password is set. No log gets the password or the token (REQ-027). The text form of each object with a password or a token leaves it out, also the action of the view Settings that sets a value.
-- The password is plain text in `config.json`. The follow-up is [#1](https://github.com/npstash/gustaw_voice_code_android/issues/1).
+- The password is plain text in `config.json`. The follow-up is [#1](https://github.com/npstash/gustav_voice_code_android/issues/1).
 - The defaults file names no host and no user.
 
 - The file `devices.json` in the same folder holds the output devices that the app saw: ID, name, kind, and if the app can use it. A file that is not valid gives a WARNING, and the list starts empty.
@@ -954,7 +954,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 
 ### 8.3 Content items as received
 
-- The content items are JSON objects. The design of the project gustaw_voice_code, section 8.9, gives their schemas. Each text stream holds one item.
+- The content items are JSON objects. The design of the project gustav_voice_code, section 8.9, gives their schemas. Each text stream holds one item.
 - The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog` and `command_output`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type, an item that does not agree with its schema and an item `app.connection` from the service are dropped with a WARNING in the logcat.
 - Each item of the service has the field `load` (section 5.1.2). An item without it is not valid.
 - The content channel also carries the item `app.connection` of the app. It has the envelope fields of the service (`type`, `load`, `seq`, `time`) and these fields:
@@ -1062,9 +1062,9 @@ The decisions are in the [ADL](ADL.md). The project has no ADR yet.
 
 ## 11. Open issues
 
-The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voice_code_android/issues) of the repository.
+The open issues are in the [GitHub issues](https://github.com/npstash/gustav_voice_code_android/issues) of the repository.
 
-- The password is plain text in `config.json` ([#1](https://github.com/npstash/gustaw_voice_code_android/issues/1)).
+- The password is plain text in `config.json` ([#1](https://github.com/npstash/gustav_voice_code_android/issues/1)).
 
 Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
 
@@ -1137,7 +1137,7 @@ Not verified on a device (version 0.2.0):
 
 ## 12. Default values
 
-The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md#default-values) and in this table. The values of the service, e.g. LIVEKIT_IDENTITY (`voice_code.bot`) and TOKEN_TTL (60 s), are in the documents of the project gustaw_voice_code.
+The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md#default-values) and in this table. The values of the service, e.g. LIVEKIT_IDENTITY (`voice_code.bot`) and TOKEN_TTL (60 s), are in the documents of the project gustav_voice_code.
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |

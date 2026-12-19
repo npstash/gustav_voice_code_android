@@ -2,7 +2,7 @@
 
 ## Log
 
-- 20261214-01 Nestor f234473eef92 The Android app is the project gustaw_voice_code_android in its own public repository, with the full SDD
+- 20261214-01 Nestor f234473eef92 The Android app is the project gustav_voice_code_android in its own public repository, with the full SDD
 - 20261214-02 Nestor f234473eef92 The audio transport is WebRTC with LiveKit: the LiveKit Android SDK in the app and a self-hosted LiveKit server on the target host of Voice Code
 - 20261214-03 Nestor f234473eef92 The network path is public: signalling over WSS on a host name of Caddy, media on one UDP port that the router forwards; no Tailscale and no WireGuard
 - 20261214-04 Nestor f234473eef92 The media path is UDP only, because ICE over TCP fails with the LiveKit Android SDK 2.32.0
@@ -20,7 +20,7 @@
 - 20261214-16 Nestor f234473eef92 The audio uses call mode with the echo cancellation and the device selection of the device; a car over Bluetooth uses the hands-free profile
 - 20261214-17 Nestor f234473eef92 A foreground service of the type microphone holds the connection and the audio while the app is connected
 - 20261214-18 Nestor f234473eef92 The default values are in a file inside the app; the local file config.json in the folder of the app holds the values that differ and comes onto the phone with adb; the view Settings shows and changes it
-- 20261214-19 Nestor f234473eef92 The application ID is io.github.npstash.gustaw.voicecode; the app is a debug build installed with adb; a signing key for releases is a later security choice
+- 20261214-19 Nestor f234473eef92 The application ID is io.github.npstash.gustav.voicecode; the app is a debug build installed with adb; a signing key for releases is a later security choice
 - 20261214-20 Nestor 9388557910da The app has no view of the log of the service; it has four views: conversation, commands, device selection and settings
 - 20261214-21 Nestor 9388557910da The view Commands shows the structured command catalog of the service as buttons, with the choices and a field for a value
 - 20261214-22 Nestor 9388557910da With the speech side app, the app keeps the sounds that the service sends at the connect and plays a sound when a speech item names it

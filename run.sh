@@ -27,7 +27,7 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 assets="$dir/.local_assets"
 tools="$assets/toolchain"
 home="$assets/home"
-app_id="io.github.npstash.gustaw.voicecode"
+app_id="io.github.npstash.gustav.voicecode"
 apk="$assets/build/app/outputs/apk/debug/app-debug.apk"
 
 jdk_version="17.0.21.1+2"

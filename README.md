@@ -1,6 +1,6 @@
-# gustaw_voice_code_android
+# gustav_voice_code_android
 
-The Android app of Voice Code, a project of the group gustaw. Speak to a coding agent through a LiveKit room, and hear the result.
+The Android app of Voice Code, a project of the group gustav. Speak to a coding agent through a LiveKit room, and hear the result.
 
 - Product: [sdd/PRD.md](sdd/PRD.md)
 - Requirements and user interface: [sdd/SRS.md](sdd/SRS.md)

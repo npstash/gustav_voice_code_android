@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.npstash.gustaw.voicecode.ui"
+    namespace = "io.github.npstash.gustav.voicecode.ui"
     compileSdk = 36
     buildToolsVersion = "36.1.0"
     defaultConfig {

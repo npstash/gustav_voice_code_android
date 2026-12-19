@@ -1,6 +1,6 @@
 # Software Requirements Specification (SRS) — Voice Code Android app
 
-The required behaviour of the Android app of Voice Code. The system is the app. The service is Voice Code: its front end livekit_bot and its voice client. The SRS of the project gustaw_voice_code gives the behaviour of the service. Its requirements have the prefix "service", e.g. service REQ-169.
+The required behaviour of the Android app of Voice Code. The system is the app. The service is Voice Code: its front end livekit_bot and its voice client. The SRS of the project gustav_voice_code gives the behaviour of the service. Its requirements have the prefix "service", e.g. service REQ-169.
 
 Terms:
 
@@ -8,7 +8,7 @@ Terms:
 - **Connection:** only the network link: the app in the LiveKit room of its user.
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
 - **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
-- **Agent session, agent chat, user:** as in the SRS of the project gustaw_voice_code.
+- **Agent session, agent chat, user:** as in the SRS of the project gustav_voice_code.
 
 **Requirement format:** Structured
 
@@ -222,7 +222,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 ## User interface
 
-The views follow the principles of the user interface of the SRS of the project gustaw_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has three views. A bar at the bottom gives the views Conversation, Commands and Settings. The app has no view of the log of the service.
+The views follow the principles of the user interface of the SRS of the project gustav_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has three views. A bar at the bottom gives the views Conversation, Commands and Settings. The app has no view of the log of the service.
 
 ### UI-01 — Conversation
 

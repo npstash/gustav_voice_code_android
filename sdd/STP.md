@@ -1,10 +1,10 @@
-# Software Test Plan (STP) — gustaw_voice_code_android
+# Software Test Plan (STP) — gustav_voice_code_android
 
 The tests of the Android app. `run.sh test` runs each test that needs no device: the static analysis, the tests of the modules `core`, `transport` and `ui` on the JVM, the checks of the module dependencies and the check of a second UI module. CI runs it. The tests of `core` use fakes of the ports of section 6.2.1 of [DESIGN.md](DESIGN.md). The tests write only into `.local_assets/`.
 
 ## 1. Unit tests
 
-The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<function>`. The examples of the messages in the tests (`Examples.kt`) are written by hand from section 8.9 of the design of the project gustaw_voice_code: no test reads the schemas of the service.
+The tests are in `tests/core/` and `tests/transport/`. Each name is `<class>.<function>`. The examples of the messages in the tests (`Examples.kt`) are written by hand from section 8.9 of the design of the project gustav_voice_code: no test reads the schemas of the service.
 
 | Test | Description | API |
 | --- | --- | --- |

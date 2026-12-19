@@ -397,9 +397,8 @@ class Session(
     private suspend fun run() {
         teardown?.join()
         // Each Connect starts with the voice off. The microphone keeps its setting.
-        mutableState.value = mutableState.value.copy(voiceOn = false)
         link.setVoice(on = false)
-        publish(state = SessionState(connection = ConnectionState.Connecting))
+        publish(state = SessionState(connection = ConnectionState.Connecting), voiceOn = false)
         val answer: PermissionAnswer = permissions.request()
         if (!answer.recordAudio) {
             publish(state = SessionState(connection = ConnectionState.Failed, message = "No permission to record audio"))
@@ -1015,7 +1014,8 @@ class Session(
         releaseContent()
     }
 
-    private fun publish(state: SessionState) {
+    /** Publish a connection state. [voiceOn] sets the voice in the same state; null keeps the rule below. */
+    private fun publish(state: SessionState, voiceOn: Boolean? = null) {
         val before: SessionState = mutableState.value
         val idle: Boolean = state.connection == ConnectionState.Disconnected ||
             state.connection == ConnectionState.Failed || state.connection == ConnectionState.Replaced
@@ -1023,7 +1023,7 @@ class Session(
         // Connect sets it off. A rejoin keeps both.
         mutableState.value = state.copy(
             micOn = before.micOn,
-            voiceOn = before.voiceOn || idle,
+            voiceOn = voiceOn ?: (before.voiceOn || idle),
             callActive = !gate.open.value,
         )
         if (state.connection == ConnectionState.Connected || state.connection == ConnectionState.Reconnecting) {

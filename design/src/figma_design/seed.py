@@ -478,13 +478,12 @@ def components_page() -> Library:
     samples: dict[str, tuple[str, str]] = {
         "spoken": ("spoken · 10:19", "Count from 1 to 20."),
         "typed": ("typed · 10:20", "git status"),
-        "notSent": ("not sent · 10:21", "Open the log"),
         "reply": ("reply · 10:19", "One, two, three, four, five, six,\nseven, eight, nine, ten."),
         "notice": ("notice · 10:22", "The agent stopped."),
     }
     for kind, (header, body_text) in samples.items():
-        user: bool = kind in ("spoken", "typed", "notSent")
-        header_color: str = THEME["caution"] if kind == "notSent" else TEXT_SOFT
+        user: bool = kind in ("spoken", "typed")
+        header_color: str = TEXT_SOFT
         body: Box = Box(name="body", axis=Axis.COLUMN, grow=not user, children=[
             text(name="header", content=header, size=12, style="Medium", color=header_color),
             text(name="text", content=body_text, size=14 if kind == "notice" else 16, color=TEXT_MAIN),
@@ -499,7 +498,7 @@ def components_page() -> Library:
         bubbles[kind] = Box(
             name=f"kind={kind}", kind=Kind.COMPONENT, axis=Axis.ROW, padding=(12, 8, 12, 8), radius=14,
             width=None if user else 340, max_width=320 if user else None,
-            fill={"spoken": "#16466A4D", "typed": "#16466A4D", "notSent": "#16466A4D", "reply": PANEL}.get(kind),
+            fill={"spoken": "#16466A4D", "typed": "#16466A4D", "reply": PANEL}.get(kind),
             children=children,
         )
 

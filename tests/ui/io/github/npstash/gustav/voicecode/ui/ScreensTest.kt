@@ -102,12 +102,6 @@ class ScreensTest {
             ConversationEntry(id = 2, kind = EntryKind.Reply, text = "It is Monday, the fourteenth of December.", history = true),
             ConversationEntry(id = 3, kind = EntryKind.Notice, text = "The agent claude started"),
             ConversationEntry(
-                id = null,
-                kind = EntryKind.NotSent,
-                text = "Heard: \"I'll get this.\" or \"Audio test.\"",
-                title = "Not sent: too short to be sure",
-            ),
-            ConversationEntry(
                 id = 4,
                 kind = EntryKind.Typed,
                 text = "run the tests",
@@ -195,10 +189,6 @@ class ScreensTest {
         for (text in listOf("Connected", "claude · working · Fix the tests · voice_code", "Reads the test files", "run the tests", "failed: busy")) {
             rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
         }
-        // An entry that was not sent shows its title and the texts, and no label of the kind.
-        rule.onNodeWithText(text = "Not sent: too short to be sure").assertIsDisplayed()
-        rule.onNodeWithText(text = "Heard: \"I'll get this.\" or \"Audio test.\"").assertIsDisplayed()
-        rule.onNodeWithText(text = "not sent").assertDoesNotExist()
         rule.onNodeWithContentDescription(label = "Microphone").assert(matcher = hasStateDescription(value = "on"))
         rule.onNodeWithContentDescription(label = "Voice").assert(matcher = hasStateDescription(value = "on"))
         // The device in use and each other device of the list.

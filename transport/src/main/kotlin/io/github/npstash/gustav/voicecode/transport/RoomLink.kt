@@ -22,9 +22,11 @@ import io.livekit.android.events.collect
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.AudioTrackPublishOptions
 import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.participant.RemoteParticipant
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.LocalTrackPublication
+import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.rpc.RpcError
 import io.livekit.android.util.flow
@@ -275,10 +277,28 @@ internal class RoomLink(
 
     override fun setVoice(on: Boolean) {
         voiceOn = on
+        joined?.room?.let { subscribeSpeech(room = it) }
+        // Without a room and without audio, the next start of the audio uses the setting.
+        if (joined == null && !audio.on.value) {
+            return
+        }
         when {
             !on -> audio.pause()
             // Without the microphone of a room, the next start of the audio uses the setting.
             joined?.microphone != null -> audio.start()
+        }
+    }
+
+    /**
+     * The track `speech` of the service is subscribed only while the voice is on. Without a subscription the SDK
+     * plays nothing, and the system gives the volume keys to the media volume.
+     */
+    private fun subscribeSpeech(room: Room) {
+        val service: RemoteParticipant = room.remoteParticipants[Participant.Identity(SERVICE_IDENTITY)] ?: return
+        val publication: RemoteTrackPublication =
+            service.getTrackPublicationByName(SPEECH_TRACK) as? RemoteTrackPublication ?: return
+        if (publication.subscribed != voiceOn) {
+            publication.setSubscribed(voiceOn)
         }
     }
 
@@ -336,11 +356,19 @@ internal class RoomLink(
             is RoomEvent.Disconnected -> RoomChange.Disconnected(reason = event.reason.name)
             is RoomEvent.ParticipantDisconnected -> RoomChange.ParticipantLeft(identity = event.participant.identity?.value)
             is RoomEvent.ParticipantConnected -> RoomChange.ParticipantJoined(identity = event.participant.identity?.value)
-            is RoomEvent.TrackSubscribed -> RoomChange.Track(
-                identity = event.participant.identity?.value,
-                name = event.track.name,
-                subscribed = true,
-            )
+            is RoomEvent.TrackPublished -> {
+                subscribeSpeech(room = room)
+                return
+            }
+            is RoomEvent.TrackSubscribed -> {
+                // A subscription of the SDK while the voice is off ends at once.
+                subscribeSpeech(room = room)
+                RoomChange.Track(
+                    identity = event.participant.identity?.value,
+                    name = event.track.name,
+                    subscribed = true,
+                )
+            }
             is RoomEvent.TrackUnsubscribed -> RoomChange.Track(
                 identity = event.participant.identity?.value,
                 name = event.track.name,

@@ -198,7 +198,7 @@ object Design {
     }
 
     /** The kinds of the entries of the conversation. */
-    enum class BubbleKind { Spoken, Typed, NotSent, Reply, Notice }
+    enum class BubbleKind { Spoken, Typed, Reply, Notice }
 
     /** The look of an entry. `hugWidth`: the entry is as wide as its text, up to `maxWidth`; else it fills the row. */
     data class BubbleLook(
@@ -230,15 +230,6 @@ object Design {
             header = text(Tokens.bubbleTypedHeaderSize, Tokens.bubbleTypedHeaderWeight, Tokens.bubbleTypedHeaderColor),
             text = text(Tokens.bubbleTypedTextSize, Tokens.bubbleTypedTextWeight, Tokens.bubbleTypedTextColor),
         )
-        val notSent: BubbleLook = BubbleLook(
-            fill = Color(Tokens.bubbleNotSentFill),
-            radius = Tokens.bubbleNotSentRadius.dp,
-            padding = padding(Tokens.bubbleNotSentPaddingStart, Tokens.bubbleNotSentPaddingTop, Tokens.bubbleNotSentPaddingEnd, Tokens.bubbleNotSentPaddingBottom),
-            hugWidth = Tokens.bubbleNotSentHugWidth,
-            maxWidth = Tokens.bubbleNotSentMaxWidth.dp,
-            header = text(Tokens.bubbleNotSentHeaderSize, Tokens.bubbleNotSentHeaderWeight, Tokens.bubbleNotSentHeaderColor),
-            text = text(Tokens.bubbleNotSentTextSize, Tokens.bubbleNotSentTextWeight, Tokens.bubbleNotSentTextColor),
-        )
         val reply: BubbleLook = BubbleLook(
             fill = Color(Tokens.bubbleReplyFill),
             radius = Tokens.bubbleReplyRadius.dp,
@@ -261,7 +252,6 @@ object Design {
         fun look(kind: BubbleKind): BubbleLook = when (kind) {
             BubbleKind.Spoken -> spoken
             BubbleKind.Typed -> typed
-            BubbleKind.NotSent -> notSent
             BubbleKind.Reply -> reply
             BubbleKind.Notice -> notice
         }

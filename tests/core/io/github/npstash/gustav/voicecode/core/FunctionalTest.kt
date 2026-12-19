@@ -28,6 +28,9 @@ class FunctionalTest {
         app.core.conversation.onAction(ConversationAction.Connect)
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
+        // Each Connect starts with the voice off: the tests of the audio switch it on.
+        app.core.session.setVoice(on = true)
+        runCurrent()
     }
 
     private fun startItems(app: TestApp) {
@@ -68,7 +71,8 @@ class FunctionalTest {
     fun theMicrophoneSwitchMutesTheTrackAndKeepsTheConnection() = runTest {
         val app = TestApp(scope = this)
         connect(app = app)
-        assertEquals(expected = listOf(false), actual = app.link.muted)
+        // The first value is from the connect with the voice off.
+        assertEquals(expected = listOf(true, false), actual = app.link.muted)
 
         app.core.conversation.onAction(ConversationAction.SetMic(on = false))
         runCurrent()
@@ -78,7 +82,7 @@ class FunctionalTest {
         assertFalse(actual = app.core.conversation.state.value.micOn)
         app.core.conversation.onAction(ConversationAction.SetMic(on = true))
         runCurrent()
-        assertEquals(expected = listOf(false, true, false), actual = app.link.muted)
+        assertEquals(expected = listOf(true, false, true, false), actual = app.link.muted)
         assertTrue(actual = app.core.conversation.state.value.micOn)
         assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
         assertEquals(expected = 1, actual = app.link.count(call = "join"))
@@ -89,14 +93,14 @@ class FunctionalTest {
         runCurrent()
         assertEquals(expected = true, actual = app.link.muted.last())
 
-        // After a new connect the microphone is on.
+        // A new connect keeps the setting of the microphone.
         app.gate.open.value = true
         app.core.conversation.onAction(ConversationAction.SetMic(on = false))
         app.core.conversation.onAction(ConversationAction.Disconnect)
         runCurrent()
         connect(app = app)
-        assertTrue(actual = app.core.conversation.state.value.micOn)
-        assertEquals(expected = false, actual = app.link.muted.last())
+        assertFalse(actual = app.core.conversation.state.value.micOn)
+        assertEquals(expected = true, actual = app.link.muted.last())
     }
 
     @Test
@@ -175,7 +179,7 @@ class FunctionalTest {
             expected = "No permission to record audio",
             actual = refused.core.conversation.state.value.connectionMessage,
         )
-        assertEquals(expected = emptyList(), actual = refused.link.calls)
+        assertEquals(expected = listOf("voice:false"), actual = refused.link.calls)
         assertFalse(actual = refused.foreground.running)
 
         val partly = TestApp(scope = this)

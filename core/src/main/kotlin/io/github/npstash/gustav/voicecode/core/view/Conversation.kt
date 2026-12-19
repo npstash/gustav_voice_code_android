@@ -37,33 +37,13 @@ data class EntryDelivery(
     val reason: String? = null,
 )
 
-/** The title of a spoken command that the service did not send to the agent. */
-const val NOT_SENT_TITLE: String = "Not sent: too short to be sure"
-
 /** The label of the action that starts the next login at once, while the app waits for it. */
 const val RETRY_TEXT: String = "Try now"
-
-/** The separator that the service puts between the texts of its models in an entry that it did not send. */
-private const val MODEL_TEXT_SEPARATOR: String = " / "
-
-/**
- * The text of an entry that the service did not send: each different text of the models one time, in quotes.
- * The split is safe if each part has a text and, with an original text, one part is the original text.
- * A text that cannot be split safely shows whole.
- */
-fun heardText(text: String, original: String?): String {
-    val parts: List<String> = text.split(MODEL_TEXT_SEPARATOR).map { it.trim() }
-    val safe: Boolean = parts.none { it.isEmpty() } && (original == null || original.trim() in parts)
-    val texts: List<String> = if (safe) parts.distinct() else listOf(text.trim())
-    return "Heard: " + texts.joinToString(separator = " or ") { "\"$it\"" }
-}
 
 data class ConversationEntry(
     val id: Long?,
     val kind: EntryKind,
     val text: String,
-    /** The title of the entry in place of the label of its kind, or null. */
-    val title: String? = null,
     val original: String? = null,
     val language: String? = null,
     val noticeKind: String? = null,
@@ -333,13 +313,11 @@ class ConversationLogic(
     )
 
     private fun onEntry(state: ConversationState, item: EntryItem): ConversationState {
-        val notSent: Boolean = item.kind == EntryKind.NotSent
         val entry = ConversationEntry(
             id = item.id,
             kind = item.kind,
-            text = if (notSent) heardText(text = item.text, original = item.original) else item.text,
-            title = if (notSent) NOT_SENT_TITLE else null,
-            original = if (notSent) null else item.original,
+            text = item.text,
+            original = item.original,
             language = item.language,
             noticeKind = item.noticeKind,
             agent = item.agent,

@@ -81,13 +81,14 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The user switches the microphone or the voice on or off (UI-01, REQ-006).
 - **Basic Flow:**
   1. Microphone off or on → the app shall mute or unmute its audio track. The connection and the speech of the replies continue.
-  2. Voice off → the app shall stop the audio in both directions: no audio of the microphone, no speech, no audio mode for calls, no audio focus and no voice link of a Bluetooth device. The connection, the content of the views and typed commands shall continue. The app shall tell the service to drop the speech of this time (service REQ-191).
+  2. Voice off → the app shall stop the audio in both directions: no audio of the microphone, no speech, no audio of the service, no audio mode for calls, no audio focus and no voice link of a Bluetooth device. The volume keys of the device then change the media volume. The connection, the content of the views and typed commands shall continue. The app shall tell the service to drop the speech of this time (service REQ-191).
   3. Voice on → the app shall start the audio again with the earlier audio device (REQ-010). The microphone shall follow its setting. The app shall speak nothing of the time with the voice off.
 - **Alternative Flow:**
   - The voice is off, or a call is active → the user can change the setting of the microphone. It applies when the voice is on again and the call ended.
   - A call is active (REQ-010) → the voice cannot go on. It can go off.
   - A reconnect (REQ-004) or a call → the settings of the microphone and of the voice stay.
-  - The user selects Disconnect, or the connection ends for good → both settings go back to on. Each Connect of the user starts with both on.
+  - Each Connect of the user starts with the voice off. The microphone keeps its setting over Disconnect and Connect. At the start of the app it is on.
+  - Without a connection the voice shows on.
 - Each setting shall show as an icon, normal or crossed. The fact shall show as the state of its button: active while the audio of the microphone goes to the service, or while the app can play speech; else inactive.
 - While the microphone or the voice is off, the app shall run no recording of the microphone, also after a reconnect (REQ-004) and after a call (REQ-010). A recording that the SDK starts in this state shall end in 1 s, and no audio of the microphone shall go out in this time.
 
@@ -131,7 +132,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-017 — Conversation entries
 
-- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall show a spoken command that the service did not send (service REQ-161) with the title "Not sent: too short to be sure" and the text "Heard:" with each different text of the models one time, in quotes, with "or" between two texts. It shall show no original text for it. It shall keep the last CHAT_ENTRIES_MAX (500) entries. An entry of the history looks as a new entry.
+- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall keep the last CHAT_ENTRIES_MAX (500) entries. An entry of the history looks as a new entry.
 - **Alternative Flow:** The entries of the history come after a connect → the app replaces the entries of the view with them, then adds each new entry.
 
 #### REQ-018 — Typed command
@@ -275,7 +276,7 @@ A path names a layer from its page. `>` separates two layers. `[name=value]` sel
 | Components | `DevicePanel` with `title` | A device list: fill, outline, corners, gap, padding, the text style of the title |
 | Components | `DeviceItem[chosen=true\|false, inUse=true\|false]` with `label`; `chosen=false, inUse=false` also with `note` | A device in a list: the fill per choice, the colour and the weight of the name per use; height, corners, side padding and text size of `chosen=false, inUse=false`; the text style of the note "no voice link" |
 | Components | `ConversationPanel` | The frame of the conversation: fill, outline, corners, gap between entries, padding |
-| Components | `Bubble[kind=spoken\|typed\|notSent\|reply\|notice]` with `body > header` and `body > text`; `kind=reply` also with `actions > copy > glyph` | An entry of each kind: fill, corners, padding, hug or fill width, max width (required for a hug width), the text styles of the header and of the text; the direction, the gap and the icon colour of `actions`, the touch size of `copy` and the size of `glyph` |
+| Components | `Bubble[kind=spoken\|typed\|reply\|notice]` with `body > header` and `body > text`; `kind=reply` also with `actions > copy > glyph` | An entry of each kind: fill, corners, padding, hug or fill width, max width (required for a hug width), the text styles of the header and of the text; the direction, the gap and the icon colour of `actions`, the touch size of `copy` and the size of `glyph` |
 | Components | `CommandField` with `placeholder` | The command field: fill, outline, corners, height, padding, the text style of the hint |
 | Components | `SendButton[state=enabled\|disabled]` with `icon` | The button Send: fill and icon colour per state; the width and the icon size of `state=enabled` |
 | Components | `StatusArea` with `lines > agent`, `lines > action`, `lines > error`, and `retry` | The text style, the line height in px and the italic font of each status line and of Try now; the largest line height is the height of one line of the status area |

@@ -23,7 +23,6 @@ import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import io.github.npstash.gustav.voicecode.core.view.ReplayFailure
 import io.github.npstash.gustav.voicecode.core.view.NavigationAction
-import io.github.npstash.gustav.voicecode.core.view.heardText
 import io.github.npstash.gustav.voicecode.core.view.SettingError
 import io.github.npstash.gustav.voicecode.core.view.SettingValue
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
@@ -50,6 +49,9 @@ class ViewLogicTest {
         app.core.conversation.onAction(ConversationAction.Connect)
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
+        // Each Connect starts with the voice off: the tests of the audio switch it on.
+        app.core.session.setVoice(on = true)
+        runCurrent()
         return app
     }
 
@@ -69,17 +71,17 @@ class ViewLogicTest {
         runCurrent()
         assertTrue(actual = conversation.state.value.historyLoading)
         app.link.content(json = Examples.historyEnd(seq = 5, count = 2))
-        app.link.content(json = Examples.entry(seq = 6, kind = "not_sent", text = "Mumble"))
+        app.link.content(json = Examples.entry(seq = 6, kind = "typed", text = "Run it"))
         app.link.content(json = Examples.entry(seq = 7, kind = "notice", text = "The agent started"))
         runCurrent()
 
         val state: ConversationState = conversation.state.value
         assertEquals(
-            expected = listOf("Old command", "Old reply", "Heard: \"Mumble\"", "The agent started"),
+            expected = listOf("Old command", "Old reply", "Run it", "The agent started"),
             actual = texts(state = state),
         )
         assertEquals(expected = listOf(true, true, false, false), actual = state.entries.map { it.history })
-        assertEquals(expected = EntryKind.NotSent, actual = state.entries[2].kind)
+        assertEquals(expected = EntryKind.Typed, actual = state.entries[2].kind)
         assertFalse(actual = state.historyLoading)
         assertEquals(expected = ConversationPhase.Working, actual = state.conversationState)
         assertEquals(expected = "claude", actual = state.agent)
@@ -681,7 +683,7 @@ class ViewLogicTest {
         assertTrue(actual = state().canSetVoice)
         assertFalse(actual = state().voiceActive)
 
-        // Without a connection, both buttons are off limits, and the settings start again.
+        // Without a connection, both buttons are off limits. The voice shows its default; the microphone keeps its setting.
         conversation.onAction(ConversationAction.Disconnect)
         runCurrent()
         assertEquals(expected = listOf(true, true), actual = listOf(state().micOn, state().voiceOn))
@@ -746,39 +748,6 @@ class ViewLogicTest {
         conversation.onAction(ConversationAction.Replay(entryId = 12))
         runCurrent()
         assertEquals(expected = sent, actual = replays().size)
-    }
-
-    @Test
-    fun anEntryThatWasNotSentShowsEachTextOfTheModelsOneTime() = runTest {
-        assertEquals(
-            expected = "Heard: \"I'll get this.\" or \"Audio test.\"",
-            actual = heardText(text = "I'll get this. / Audio test.", original = "Audio test."),
-        )
-        assertEquals(expected = "Heard: \"Yes.\"", actual = heardText(text = "Yes. / Yes.", original = "Yes."))
-        assertEquals(expected = "Heard: \"Mumble\"", actual = heardText(text = "Mumble", original = null))
-        assertEquals(expected = "Heard: \"Yes.\" or \"Tak.\"", actual = heardText(text = "Yes. / Tak.", original = null))
-        // No part is the original text, or a part is empty: the split is not safe.
-        assertEquals(
-            expected = "Heard: \"Take 1 / 2 of it. / Take half.\"",
-            actual = heardText(text = "Take 1 / 2 of it. / Take half.", original = "Take 1 / 2 of it."),
-        )
-        assertEquals(expected = "Heard: \"Yes. /\"", actual = heardText(text = "Yes. / ", original = "Yes."))
-
-        val app: TestApp = connected()
-        app.link.content(
-            json = Examples.entry(seq = 1, kind = "not_sent", text = "I'll get this. / Audio test.", original = "Audio test."),
-        )
-        app.link.content(json = Examples.entry(seq = 2, kind = "spoken", text = "Yes", original = "Yes."))
-        runCurrent()
-        val entries = app.core.conversation.state.value.entries
-        assertEquals(expected = EntryKind.NotSent, actual = entries[0].kind)
-        assertEquals(expected = "Not sent: too short to be sure", actual = entries[0].title)
-        assertEquals(expected = "Heard: \"I'll get this.\" or \"Audio test.\"", actual = entries[0].text)
-        assertNull(actual = entries[0].original)
-        // Another kind keeps its text, its original text and the label of its kind.
-        assertNull(actual = entries[1].title)
-        assertEquals(expected = "Yes", actual = entries[1].text)
-        assertEquals(expected = "Yes.", actual = entries[1].original)
     }
 
     @Test

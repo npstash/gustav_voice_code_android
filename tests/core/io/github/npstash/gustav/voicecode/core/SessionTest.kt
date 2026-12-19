@@ -65,6 +65,9 @@ class SessionTest {
         assertEquals(expected = ConnectStart.Started, actual = setup.app.core.session.connect())
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        // Each Connect starts with the voice off: the tests of the audio switch it on.
+        setup.app.core.session.setVoice(on = true)
+        runCurrent()
         return setup
     }
 
@@ -75,10 +78,14 @@ class SessionTest {
         assertEquals(expected = ConnectStart.Active, actual = setup.app.core.session.connect())
         runCurrent()
 
+        // Each Connect starts with the voice off: the track stays muted and the service holds its speech.
         assertEquals(
-            expected = listOf("login", "join", "call:voice_code.hello", "startAudio", "mute:false"),
+            expected = listOf("voice:false", "login", "join", "call:voice_code.hello", "startAudio", "mute:true",
+                "call:voice_code.hold"),
             actual = setup.app.link.calls,
         )
+        assertFalse(actual = setup.state.voiceOn)
+        assertTrue(actual = setup.state.micOn)
         assertEquals(expected = "tester", actual = setup.app.link.loginRequests.single().user)
         val hello: JsonObject = Json.parseToJsonElement(setup.app.link.rpc(method = RpcMethod.Hello).single()).jsonObject
         assertEquals(expected = Json.parseToJsonElement("""{"protocol": 1, "app_version": "0.0.0-test"}"""), actual = hello)
@@ -304,7 +311,10 @@ class SessionTest {
         val first: CallResult = setup.app.core.session.sendTyped(request = "r-1", text = "a command")
         assertEquals(expected = CallResult.Done, actual = first)
         assertEquals(
-            expected = listOf("voice_code.hello", "voice_code.typed", "voice_code.hello", "voice_code.typed"),
+            expected = listOf(
+                "voice_code.hello", "voice_code.hold", "voice_code.hold", "voice_code.typed", "voice_code.hello",
+                "voice_code.typed",
+            ),
             actual = setup.app.link.rpcCalls.map { it.method.wireName },
         )
         // The call comes again one time only.
@@ -496,7 +506,7 @@ class SessionTest {
         runCurrent()
         assertEquals(expected = ConnectionState.Failed, actual = refused.state.connection)
         assertEquals(expected = "The foreground service did not start", actual = refused.state.message)
-        assertEquals(expected = emptyList(), actual = refused.app.link.calls)
+        assertEquals(expected = listOf("voice:false"), actual = refused.app.link.calls)
 
         // The system ends the service later: the app tells the session.
         val later: Setup = connected()
@@ -516,7 +526,8 @@ class SessionTest {
         setup.app.link.content(json = Examples.catalog(seq = 1))
         setup.app.core.session.setMic(on = false)
         runCurrent()
-        assertEquals(expected = listOf(false, true), actual = setup.app.link.muted)
+        // The first value is from the connect with the voice off.
+        assertEquals(expected = listOf(true, false, true), actual = setup.app.link.muted)
         advanceTimeBy(delayTime = 10.seconds)
         setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         runCurrent()
@@ -524,7 +535,7 @@ class SessionTest {
         assertEquals(expected = 2, actual = setup.app.link.count(call = "join"))
         // The automatic rejoin does not switch the microphone on.
         assertFalse(actual = setup.state.micOn)
-        assertEquals(expected = listOf(false, true, true), actual = setup.app.link.muted)
+        assertEquals(expected = listOf(true, false, true, true), actual = setup.app.link.muted)
 
         // A reconnect of the SDK keeps the switch too.
         setup.app.link.emit(event = LinkEvent.Reconnecting)
@@ -533,13 +544,14 @@ class SessionTest {
         assertFalse(actual = setup.state.micOn)
         assertEquals(expected = true, actual = setup.app.link.muted.last())
 
-        // A Connect of the user switches the microphone on.
+        // A Connect of the user keeps the microphone switch, and sets the voice off.
         setup.app.core.session.disconnect()
         runCurrent()
         setup.app.core.session.connect()
         runCurrent()
-        assertTrue(actual = setup.state.micOn)
-        assertEquals(expected = false, actual = setup.app.link.muted.last())
+        assertFalse(actual = setup.state.micOn)
+        assertFalse(actual = setup.state.voiceOn)
+        assertEquals(expected = true, actual = setup.app.link.muted.last())
     }
 
     @Test
@@ -588,7 +600,7 @@ class SessionTest {
         runCurrent()
         assertEquals(expected = ConnectionState.Failed, actual = refused.state.connection)
         assertEquals(expected = "No permission to record audio", actual = refused.state.message)
-        assertEquals(expected = emptyList(), actual = refused.app.link.calls)
+        assertEquals(expected = listOf("voice:false"), actual = refused.app.link.calls)
         assertEquals(expected = emptyList(), actual = refused.app.foreground.calls)
 
         val partly = Setup(scope = this)
@@ -687,12 +699,12 @@ class SessionTest {
         setup.app.link.helloTime = 500.milliseconds
         setup.app.link.emit(event = LinkEvent.Reconnecting)
         runCurrent()
-        // No audio goes out while the connection is not sure.
-        assertEquals(expected = listOf(false, true), actual = setup.app.link.muted)
+        // No audio goes out while the connection is not sure. The first value is from the connect with the voice off.
+        assertEquals(expected = listOf(true, false, true), actual = setup.app.link.muted)
         setup.app.core.session.setMic(on = true)
         setup.app.core.session.setMic(on = false)
         runCurrent()
-        assertEquals(expected = listOf(false, true, true, true), actual = setup.app.link.muted)
+        assertEquals(expected = listOf(true, false, true, true, true), actual = setup.app.link.muted)
 
         // The SDK connected again: the track stays muted until the Welcome, and after it for a switch that is off.
         setup.app.link.emit(event = LinkEvent.Reconnected)
@@ -705,7 +717,7 @@ class SessionTest {
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
         assertEquals(expected = false, actual = setup.app.link.muted.last())
-        assertFalse(actual = false in setup.app.link.muted.drop(1).dropLast(1))
+        assertFalse(actual = false in setup.app.link.muted.drop(2).dropLast(1))
     }
 
     @Test
@@ -1110,12 +1122,12 @@ class SessionTest {
         assertEquals(expected = 0, actual = hello.app.link.muted.size)
         assertEquals(expected = ConnectionState.Reconnecting, actual = hello.state.connection)
 
-        // The fourth Hello gets the Welcome: the audio starts after it, and the microphone goes on after the audio.
+        // The fourth Hello gets the Welcome: the audio starts after it. The voice is off: the track stays muted.
         advanceTimeBy(delayTime = 20.seconds)
         assertEquals(expected = ConnectionState.Connected, actual = hello.state.connection)
         assertEquals(
-            expected = listOf("login", "join", "call:voice_code.hello", "startAudio", "mute:false"),
-            actual = hello.app.link.calls.takeLast(n = 5),
+            expected = listOf("login", "join", "call:voice_code.hello", "startAudio", "mute:true", "call:voice_code.hold"),
+            actual = hello.app.link.calls.takeLast(n = 6),
         )
         assertTrue(actual = hello.app.link.audioOn)
 
@@ -1354,8 +1366,9 @@ class SessionTest {
         fun holds(): List<String> = setup.app.link.rpc(method = RpcMethod.Hold)
         setup.app.link.content(json = Examples.catalog(seq = 1))
         runCurrent()
-        // No hold goes out at a connect with an open gate.
-        assertEquals(expected = emptyList(), actual = holds())
+        // The holds of the connect with the voice off and of the voice on do not count here.
+        assertEquals(expected = listOf("""{"active":true}""", """{"active":false}"""), actual = holds())
+        setup.app.link.rpcCalls.clear()
 
         // A call of the system starts and ends.
         setup.app.gate.open.value = false
@@ -1409,6 +1422,7 @@ class SessionTest {
         link.content(json = Examples.catalog(seq = 1))
         runCurrent()
         link.calls.clear()
+        link.rpcCalls.clear()
         setup.app.core.session.setVoice(on = false)
         setup.app.core.session.setVoice(on = false)
         runCurrent()
@@ -1458,14 +1472,12 @@ class SessionTest {
         assertEquals(expected = true, actual = link.voiceOn)
         assertEquals(expected = false, actual = link.muted.last())
 
-        // A Connect of the user starts with the voice on.
-        setup.app.core.session.setVoice(on = false)
+        // A Connect of the user starts with the voice off, also after a connection with the voice on.
         setup.app.core.session.disconnect()
         runCurrent()
-        setup.app.core.session.setVoice(on = false)
         setup.app.core.session.connect()
         runCurrent()
-        assertTrue(actual = setup.state.voiceOn)
-        assertEquals(expected = true, actual = link.voiceOn)
+        assertFalse(actual = setup.state.voiceOn)
+        assertEquals(expected = false, actual = link.voiceOn)
     }
 }

@@ -32,7 +32,7 @@ class WireTest {
 
     private val contentCases: List<ContentCase> = listOf(
         ContentCase(json = Examples.state(seq = 1, status = "Reads files"), type = StateItem::class, required = "muted"),
-        ContentCase(json = Examples.entry(seq = 2, kind = "not_sent"), type = EntryItem::class, required = "kind"),
+        ContentCase(json = Examples.entry(seq = 2, kind = "spoken"), type = EntryItem::class, required = "kind"),
         ContentCase(json = Examples.historyEnd(seq = 3, count = 2), type = HistoryEndItem::class, required = "count"),
         ContentCase(
             json = Examples.delivery(seq = 4, request = "r-1", result = "failed", reason = "busy"),

@@ -91,7 +91,7 @@ BUTTON_STATES: dict[str, list[str]] = {
     "mic": ["active", "inactive"],
     "voice": ["active", "inactive"],
 }
-BUBBLE_KINDS: list[str] = ["spoken", "typed", "notSent", "reply", "notice"]
+BUBBLE_KINDS: list[str] = ["spoken", "typed", "reply", "notice"]
 STATUS_LINES: list[str] = ["agent", "action", "error", "retry"]
 
 # The component sets and their variant properties: each combination must exist.

@@ -278,3 +278,6 @@
 - 20261218-21 Nestor c81ac9a133d1 tokens.json is generated from the design file and kept in the repository; run.sh build generates it before each build, and run.sh test checks that it agrees
 - 20261218-22 Nestor c81ac9a133d1 A layer of the design file that the app needs and that is missing stops the build with its name and its use; a layer that the app does not read gives a warning
 - 20261218-23 Opus-5.5 c81ac9a133d1 The design file marks the area of the animated background with the layer slot/background, and the states of the parts as variants of component sets
+- 20261219-01 Nestor 4556174aabe6 Each Connect of the user starts with the voice off; the microphone keeps its setting over Disconnect and Connect, it is not stored, and it is on at the start of the app
+- 20261219-02 Nestor 4556174aabe6 The app subscribes the track speech of the service only while the voice is on, so that the volume keys change the media volume while the voice is off
+- 20261219-03 Nestor 4556174aabe6 The entry kind not_sent and its bubble are removed completely, from the code, the design import and the generated tokens; the owner removes the variant from the Figma file

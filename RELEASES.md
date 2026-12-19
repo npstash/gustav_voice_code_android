@@ -1,5 +1,14 @@
 # Releases
 
+## 0.3.5 — 2026-12-19 — 4556174aabe6
+
+### Functional changes
+- Each Connect starts with the voice off. The microphone keeps its setting over Disconnect and Connect until the app ends (REQ-007).
+- The entry "Not sent" is removed; the service does not send it any more.
+
+### Bug fixes
+- While the voice is off, the app receives no audio of the service, so the volume keys change the media volume and not the call volume (REQ-007).
+
 ## 0.3.4 — 2026-12-19 — 36e660572583
 
 ### Functional changes

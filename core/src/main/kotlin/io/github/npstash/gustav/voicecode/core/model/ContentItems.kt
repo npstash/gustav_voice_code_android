@@ -55,7 +55,6 @@ internal object AgentStateSerializer : FallbackEnumSerializer<AgentState>(
 @Serializable(with = EntryKindSerializer::class)
 enum class EntryKind {
     Spoken,
-    NotSent,
     Typed,
     Reply,
     Notice,
@@ -68,7 +67,6 @@ internal object EntryKindSerializer : FallbackEnumSerializer<EntryKind>(
     name = "EntryKind",
     values = mapOf(
         "spoken" to EntryKind.Spoken,
-        "not_sent" to EntryKind.NotSent,
         "typed" to EntryKind.Typed,
         "reply" to EntryKind.Reply,
         "notice" to EntryKind.Notice,

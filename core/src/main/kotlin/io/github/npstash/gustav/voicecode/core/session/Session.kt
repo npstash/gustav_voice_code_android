@@ -396,6 +396,9 @@ class Session(
 
     private suspend fun run() {
         teardown?.join()
+        // Each Connect starts with the voice off. The microphone keeps its setting.
+        mutableState.value = mutableState.value.copy(voiceOn = false)
+        link.setVoice(on = false)
         publish(state = SessionState(connection = ConnectionState.Connecting))
         val answer: PermissionAnswer = permissions.request()
         if (!answer.recordAudio) {
@@ -1016,12 +1019,10 @@ class Session(
         val before: SessionState = mutableState.value
         val idle: Boolean = state.connection == ConnectionState.Disconnected ||
             state.connection == ConnectionState.Failed || state.connection == ConnectionState.Replaced
-        // The settings of the user end with the connection: each Connect starts with both on. A rejoin keeps them.
-        if (idle && !before.voiceOn) {
-            link.setVoice(on = true)
-        }
+        // The microphone keeps the setting of the user. The voice shows its default without a connection, and each
+        // Connect sets it off. A rejoin keeps both.
         mutableState.value = state.copy(
-            micOn = before.micOn || idle,
+            micOn = before.micOn,
             voiceOn = before.voiceOn || idle,
             callActive = !gate.open.value,
         )

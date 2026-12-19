@@ -196,15 +196,13 @@ private fun Entries(state: ConversationState, onAction: (ConversationAction) -> 
 private fun bubbleKind(kind: EntryKind): Design.BubbleKind = when (kind) {
     EntryKind.Spoken -> Design.BubbleKind.Spoken
     EntryKind.Typed -> Design.BubbleKind.Typed
-    EntryKind.NotSent -> Design.BubbleKind.NotSent
     EntryKind.Reply -> Design.BubbleKind.Reply
     EntryKind.Notice, EntryKind.Unknown -> Design.BubbleKind.Notice
 }
 
 @Composable
 private fun EntryRow(entry: ConversationEntry, state: ConversationState, onAction: (ConversationAction) -> Unit) {
-    val fromUser: Boolean =
-        entry.kind == EntryKind.Spoken || entry.kind == EntryKind.Typed || entry.kind == EntryKind.NotSent
+    val fromUser: Boolean = entry.kind == EntryKind.Spoken || entry.kind == EntryKind.Typed
     val look: Design.BubbleLook = Design.Bubble.look(kind = bubbleKind(kind = entry.kind))
     val alignment: Alignment = when {
         entry.kind == EntryKind.Notice || entry.kind == EntryKind.Unknown -> Alignment.Center
@@ -220,7 +218,7 @@ private fun EntryRow(entry: ConversationEntry, state: ConversationState, onActio
         ) {
             Column(modifier = if (look.hugWidth) Modifier.weight(weight = 1f, fill = false) else Modifier.weight(weight = 1f)) {
                 Text(
-                    text = listOfNotNull(entry.title ?: entryLabel(entry.kind), clockTime(entry.time))
+                    text = listOfNotNull(entryLabel(entry.kind), clockTime(entry.time))
                         .joinToString(separator = " · "),
                     style = look.header,
                 )
@@ -376,7 +374,6 @@ private fun agentStateLabel(state: AgentState): String = when (state) {
 
 private fun entryLabel(kind: EntryKind): String = when (kind) {
     EntryKind.Spoken -> "spoken"
-    EntryKind.NotSent -> "not sent"
     EntryKind.Typed -> "typed"
     EntryKind.Reply -> "reply"
     EntryKind.Notice -> "notice"

@@ -161,6 +161,9 @@ internal class RoomLink(
                 audioOptions = AudioOptions(
                     audioOutputType = AudioType.CallAudioType(),
                     audioHandler = audio.sdkHandler,
+                    // The SDK would play silence as a call while no speech plays: the volume keys would stay at the
+                    // call volume with the voice off. The audio devices keep the audio mode for calls themselves.
+                    disableCommunicationModeWorkaround = true,
                     // The SDK itself only writes a log line at the start and at the stop of its recorder.
                     javaAudioDeviceModuleCustomizer = { builder ->
                         builder.setAudioRecordStateCallback(recorderState(key = recorder))

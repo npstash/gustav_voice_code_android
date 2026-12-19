@@ -281,3 +281,4 @@
 - 20261219-01 Nestor 4556174aabe6 Each Connect of the user starts with the voice off; the microphone keeps its setting over Disconnect and Connect, it is not stored, and it is on at the start of the app
 - 20261219-02 Nestor 4556174aabe6 The app subscribes the track speech of the service only while the voice is on, so that the volume keys change the media volume while the voice is off
 - 20261219-03 Nestor 4556174aabe6 The entry kind not_sent and its bubble are removed completely, from the code, the design import and the generated tokens; the owner removes the variant from the Figma file
+- 20261219-04 Opus-5.5 a9808333ab4c The app switches off the communication mode workaround of the SDK; its own silence keeps the audio mode for calls

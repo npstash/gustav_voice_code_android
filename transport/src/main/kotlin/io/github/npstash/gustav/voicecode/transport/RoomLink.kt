@@ -302,6 +302,10 @@ internal class RoomLink(
             service.getTrackPublicationByName(SPEECH_TRACK) as? RemoteTrackPublication ?: return
         if (publication.subscribed != voiceOn) {
             publication.setSubscribed(voiceOn)
+            // The SDK gives no event for an own end of the subscription: the session must know it.
+            if (!voiceOn) {
+                eventQueue.trySend(LinkEvent.ServiceTrack(playing = false))
+            }
         }
     }
 

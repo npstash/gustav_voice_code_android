@@ -59,6 +59,9 @@ class FakeServiceLink : ServiceLink {
     val loginRequests: MutableList<LoginRequest> = mutableListOf()
     val muted: MutableList<Boolean> = mutableListOf()
 
+    /** False: a change of the voice gives no event of the track `speech`. */
+    var reportsSpeechTrack: Boolean = true
+
     /** The answers of the next logins. An empty list gives a successful login. */
     val loginAnswers: ArrayDeque<LoginOutcome?> = ArrayDeque()
     var joinOutcome: JoinOutcome = JoinOutcome.Joined
@@ -128,6 +131,10 @@ class FakeServiceLink : ServiceLink {
         calls += "voice:$on"
         voiceOn = on
         onVoice(on)
+        // As the room link: the track `speech` follows the voice, unless a test gives the event itself.
+        if (reportsSpeechTrack) {
+            emit(event = LinkEvent.ServiceTrack(playing = on))
+        }
     }
 
     override suspend fun leave() {

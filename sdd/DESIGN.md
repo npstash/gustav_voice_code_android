@@ -327,6 +327,7 @@ Rules of a call (REQ-010), with privacy first. The voice gate is closed while on
 - Another app records for voice communication. Android gives the number of these recordings and not their owner. Thus the app takes its own recorders out of the number, as the recorders report their start and stop. The reports come in each order: the source starts and ends only after the number stayed the same for OTHER_RECORDING_WAIT (500 ms). The first reading after a start of the audio has no wait, and the voice gate is closed until it.
 - During a call the app selects no device and asks for no link. After the call it uses the Bluetooth device again if the device was in use or asked for at the start of the call, if its link ended at most CALL_WINDOW (3 s) before the start, if it connected during the call, or if the user tapped it during the call.
 - While the voice gate is closed, the session mutes the track and sends the hold (section 6.1), and the room link mutes the playback of the SDK. The settings of the user do not change.
+- When the voice goes on, the session ends the hold only after the room link reports the track `speech` again, or after SPEECH_TRACK_WAIT (2 s). Thus the service speaks nothing that the app cannot play yet.
 
 Other rules:
 
@@ -1148,6 +1149,7 @@ The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md
 | LOAD_START_WAIT | 5 | s | — | Maximum wait for the first content item of a load |
 | LOAD_TRIES | 3 | loads | — | Loads in sequence without a first content item, before the app joins again |
 | SERVICE_RETURN_WAIT | 5 | s | — | Maximum wait in the room for a service that left it |
+| SPEECH_TRACK_WAIT | 2 | s | — | Maximum wait for the track `speech` after the voice goes on, before the hold ends |
 | MICROPHONE_RETURN_WAIT | 5 | s | — | Maximum wait in a connected room for the publication of the microphone |
 | SEND_RETRY_WAIT | 200 | ms | — | Wait between two tries to send a request while the data channel is not open |
 | SEND_WAIT_MAX | 10 | s | — | Maximum time in which the app tries to send a request |

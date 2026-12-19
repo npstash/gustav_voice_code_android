@@ -12,6 +12,7 @@ import io.github.npstash.gustav.voicecode.core.REJOIN_TIME_MAX
 import io.github.npstash.gustav.voicecode.core.REJOIN_WAIT_MAX
 import io.github.npstash.gustav.voicecode.core.SDK_RECONNECT_MAX
 import io.github.npstash.gustav.voicecode.core.SERVICE_RETURN_WAIT
+import io.github.npstash.gustav.voicecode.core.SPEECH_TRACK_WAIT
 import io.github.npstash.gustav.voicecode.core.channel.ContentChannel
 import io.github.npstash.gustav.voicecode.core.channel.FIRST_SEQ
 import io.github.npstash.gustav.voicecode.core.config.AppConfig
@@ -63,6 +64,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -171,6 +173,9 @@ class Session(
 
     private val linkEvents: Channel<LinkEvent> = Channel(capacity = QUEUE_MAX)
     private val mutableState: MutableStateFlow<SessionState> = MutableStateFlow(SessionState())
+
+    /** True while the app gets the track `speech` of the service, as the link reports it. */
+    private val speechTrack: MutableStateFlow<Boolean> = MutableStateFlow(false)
     private val helloLock: Mutex = Mutex()
     private var job: Job? = null
     private var teardown: Job? = null
@@ -769,6 +774,10 @@ class Session(
         val holds: Channel<Boolean> = Channel(capacity = QUEUE_MAX)
         val holder: Job = launch {
             for (active in holds) {
+                if (!active) {
+                    // The speech of the service plays only when the app gets the track `speech` again.
+                    withTimeoutOrNull(timeout = SPEECH_TRACK_WAIT) { speechTrack.first { it } }
+                }
                 sendHold(active = active)
             }
         }
@@ -867,7 +876,10 @@ class Session(
                 is DisconnectReason.Other -> End.Lost(reason = reason.text)
             }
             is LinkEvent.TextItem -> onContent(event = event, hold = true)
-            is LinkEvent.ServiceTrack -> log.info(message = "The audio track of the service: playing=${event.playing}")
+            is LinkEvent.ServiceTrack -> {
+                speechTrack.value = event.playing
+                log.info(message = "The audio track of the service: playing=${event.playing}")
+            }
         }
         return null
     }

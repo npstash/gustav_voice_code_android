@@ -8,6 +8,7 @@
 
 ### Bug fixes
 - While the voice is off, the app receives no audio of the service, so the volume keys change the media volume and not the call volume (REQ-007).
+- When the voice goes on, the service starts to speak only after the app gets its speech again, so the start of an output is not lost (REQ-007).
 
 ## 0.3.4 — 2026-12-19 — 36e660572583
 

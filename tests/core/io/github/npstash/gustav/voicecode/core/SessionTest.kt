@@ -1480,4 +1480,35 @@ class SessionTest {
         assertFalse(actual = setup.state.voiceOn)
         assertEquals(expected = false, actual = link.voiceOn)
     }
+
+    @Test
+    fun theHoldEndsOnlyWhenTheTrackSpeechIsBackOrAfterTheWait() = runTest {
+        val setup: Setup = connected()
+        val link = setup.app.link
+        fun holds(): List<String> = link.rpc(method = RpcMethod.Hold)
+        link.content(json = Examples.catalog(seq = 1))
+        setup.app.core.session.setVoice(on = false)
+        runCurrent()
+        link.reportsSpeechTrack = false
+        link.rpcCalls.clear()
+
+        // The voice goes on: the hold waits for the track `speech`.
+        setup.app.core.session.setVoice(on = true)
+        runCurrent()
+        assertEquals(expected = emptyList(), actual = holds())
+        link.emit(event = LinkEvent.ServiceTrack(playing = true))
+        runCurrent()
+        assertEquals(expected = listOf("""{"active":false}"""), actual = holds())
+
+        // Without the track, the hold ends after SPEECH_TRACK_WAIT.
+        setup.app.core.session.setVoice(on = false)
+        link.emit(event = LinkEvent.ServiceTrack(playing = false))
+        runCurrent()
+        setup.app.core.session.setVoice(on = true)
+        advanceTimeBy(delayTime = SPEECH_TRACK_WAIT - 100.milliseconds)
+        assertEquals(expected = 2, actual = holds().size)
+        advanceTimeBy(delayTime = 200.milliseconds)
+        assertEquals(expected = """{"active":false}""", actual = holds().last())
+        assertEquals(expected = 3, actual = holds().size)
+    }
 }

@@ -19,6 +19,9 @@ const val LOAD_TRIES: Int = 3
 /** The maximum wait in the room for a service that left it, before the app logs in again. */
 val SERVICE_RETURN_WAIT: Duration = 5.seconds
 
+/** The maximum wait for the track `speech` after the voice goes on, before the hold of the service ends anyway. */
+val SPEECH_TRACK_WAIT: Duration = 2.seconds
+
 /** The number of tries of a Hello that the service does not accept yet. */
 const val HELLO_TRIES: Int = 3
 

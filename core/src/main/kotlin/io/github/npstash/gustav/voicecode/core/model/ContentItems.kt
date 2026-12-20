@@ -19,6 +19,9 @@ enum class ConnectionState {
 @Serializable(with = ConversationPhaseSerializer::class)
 enum class ConversationPhase {
     Listening,
+
+    /** The service transcribes an utterance and still records speech. */
+    Transcribing,
     Working,
     Speaking,
 
@@ -30,6 +33,7 @@ internal object ConversationPhaseSerializer : FallbackEnumSerializer<Conversatio
     name = "ConversationPhase",
     values = mapOf(
         "Listening" to ConversationPhase.Listening,
+        "Transcribing" to ConversationPhase.Transcribing,
         "Working" to ConversationPhase.Working,
         "Speaking" to ConversationPhase.Speaking,
     ),

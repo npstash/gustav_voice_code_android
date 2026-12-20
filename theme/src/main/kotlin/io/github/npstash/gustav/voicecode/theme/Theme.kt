@@ -66,6 +66,7 @@ private val signals: SignalColors = SignalColors(
 /** The colours of the background of the view Conversation. */
 object ToneColors {
     val green: Color = Color(Tokens.backgroundToneGreen)
+    val lime: Color = Color(Tokens.backgroundToneLime)
     val red: Color = Color(Tokens.backgroundToneRed)
     val orange: Color = Color(Tokens.backgroundToneOrange)
     val blue: Color = Color(Tokens.backgroundToneBlue)

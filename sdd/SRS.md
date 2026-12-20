@@ -160,18 +160,19 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   | State | Tone |
   | --- | --- |
   | Connected, Listening, the agent is ready, the microphone and the voice are on: speech is a command | green |
+  | Transcribing: the service transcribes an utterance, the microphone and the voice are on: speech is a command | lime |
   | Speech is no command now: the transcription runs, the command is on its way, the agent works, a reply or a replay is spoken or waits, or the agent is not reachable | red |
   | The agent works and speech is a command (later, service issue #64) | orange |
   | The microphone is off; while the agent works or a reply is spoken, red applies | blue |
   | The voice is off, or a call is active | gray |
   | No connection, connecting or reconnecting | dark |
 
-- The background "Flames" shall show the sound in 16 frequency bands as flames. The flames stand on a horizontal line. They grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the state. The flames have their own colours, not the tone. They cover the tone and the circle. The flames shall show only the sound of the microphone. They show it only while speech is a command (green or orange). The circle shall show only the speech of the service while it is spoken, and not the sound of the microphone. Without sound, the circle breathes slowly while the voice is active.
+- The background "Flames" shall show the sound in 16 frequency bands as flames. The flames stand on a horizontal line. They grow up and down from the line by the same amount, and do not go below the bottom. It shall also show a soft circle in the middle that grows and gets brighter with speech. The circle is in the tone of the state. The flames have their own colours, not the tone. They cover the tone and the circle. The flames shall show only the sound of the microphone. They show it only while speech is a command (green, lime or orange). The circle shall show only the speech of the service while it is spoken, and not the sound of the microphone. Without sound, the circle breathes slowly while the voice is active.
 - **Alternative Flow:** The background "Plain" (BACKGROUND) has only the tone. With the voice off, without a connection, and in the power saving mode of the phone, the picture stands still.
 
 #### REQ-019 — State
 
-- **Basic Flow:** The app shall show the state of the connection and the state of the conversation: Listening, Working or Speaking. It shall show the current agent, its state, the current agent chat, the latest status and the mute.
+- **Basic Flow:** The app shall show the state of the connection and the state of the conversation: Listening, Transcribing, Working or Speaking. It shall show the current agent, its state, the current agent chat, the latest status and the mute.
 
 #### REQ-021 — Commands
 
@@ -287,7 +288,7 @@ A path names a layer from its page. `>` separates two layers. `[name=value]` sel
 | Components | `SendButton[state=enabled\|disabled]` with `icon` | The button Send: fill and icon colour per state; the width and the icon size of `state=enabled` |
 | Components | `StatusArea` with `lines > agent`, `lines > action` and `lines > error` | The text style, the line height in px and the italic font of each status line; the largest line height is the height of one line of the status area |
 | Components | `NavBar`; `NavItem[selected=true\|false]` with `indicator > icon` and `label` | The bar of the views: its fill; the mark, the icon colour and the text style of a selected and of another view |
-| Components | `Background[tone=green\|red\|orange\|blue\|gray\|dark]` | The fill: the tone of each state (REQ-029) |
+| Components | `Background[tone=green\|lime\|red\|orange\|blue\|gray\|dark]` | The fill: the tone of each state (REQ-029) |
 | Components | `Flames` with `flame/edge`, `flame/middle`, `flame/core` and `flame/baseline` | The fill of the edge, the middle and the core of a flame; the line of the flames: the middle of `flame/baseline` as a part of the height of `Flames`, from the bottom, above the bottom and not above the middle |
 | Screens | `screen/Conversation > Content` with `StatusArea`, `ButtonRow`, `DeviceRow`, `ConversationPanel` and `CommandBar` | The padding of the view and the gap between its parts; the gaps in `ButtonRow`, `DeviceRow` and `CommandBar` |
 | Screens | `screen/Conversation > slot/background`, `screen/Conversation > NavBar` | The area of the animated background: the distances of the slot from the left, top and right edges of the screen and from the top of `NavBar`. The slot lies inside the screen and above `NavBar` |

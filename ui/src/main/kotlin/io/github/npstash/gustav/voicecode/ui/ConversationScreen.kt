@@ -343,6 +343,7 @@ private fun TypedCommandRow(canSend: Boolean, onSend: (String) -> Unit) {
 
 private fun phaseLabel(phase: ConversationPhase): String = when (phase) {
     ConversationPhase.Listening -> "Listening"
+    ConversationPhase.Transcribing -> "Transcribing"
     ConversationPhase.Working -> "Working"
     ConversationPhase.Speaking -> "Speaking"
     ConversationPhase.Unknown -> "Other state"

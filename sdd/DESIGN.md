@@ -214,7 +214,7 @@ Module `theme`:
 
 | Part | Responsibility |
 | --- | --- |
-| design tokens | The look of the views as named tokens in one file `tokens.json`: the colours, the text styles, the spacing and the corners of the theme, and the look of each part and state of the view Conversation, the six tones and the flames of the background (REQ-029). The format is that of the Design Tokens Community Group, with the added types `boolean` and `axis`. The design tool `design/` writes the file from the design file `figma/design.fig` (SRS "Design file"). It stops with the name and the use of each layer that the design file does not have. `run.sh build` runs it before the build; `run.sh test` checks that the file agrees with the design file. The app has one dark theme. |
+| design tokens | The look of the views as named tokens in one file `tokens.json`: the colours, the text styles, the spacing and the corners of the theme, and the look of each part and state of the view Conversation, the seven tones and the flames of the background (REQ-029). The format is that of the Design Tokens Community Group, with the added types `boolean` and `axis`. The design tool `design/` writes the file from the design file `figma/design.fig` (SRS "Design file"). It stops with the name and the use of each layer that the design file does not have. `run.sh build` runs it before the build; `run.sh test` checks that the file agrees with the design file. The app has one dark theme. |
 | Compose theme | A Gradle task makes Kotlin constants from `tokens.json`. The theme maps them to the Material theme of Compose and gives the look of each part of the view Conversation as typed values. |
 
 Module `background`:
@@ -461,7 +461,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `micActive`, `voiceActive` | The facts, made from the other fields. `voiceActive`: the state is `Connected`, the voice is on and no call is active. `micActive`: also the microphone is on. The colour of each button shows the fact |
 | `canSetMic`, `canSetVoice` | The button can be used: in `Connecting`, `Connected` and `Reconnecting`. `canSetVoice` is false during a call with the voice off |
 | `shownPhase` | The phase of the state line. While `micActive` is false, it is null in place of `Listening` (REQ-019) |
-| `conversationState` | `Listening`, `Working`, `Speaking`, `Unknown` for a phase that the app does not know (shown as "Other state"), or null without content; it stays in the state `Reconnecting` |
+| `conversationState` | `Listening`, `Transcribing`, `Working`, `Speaking`, `Unknown` for a phase that the app does not know (shown as "Other state"), or null without content; it stays in the state `Reconnecting` |
 | `agent`, `agentState` | The current agent and its state |
 | `agentChat` | The title and the workspace of the current agent chat, or null |
 | `status` | The latest status of the agent, or null |

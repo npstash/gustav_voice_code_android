@@ -9,6 +9,9 @@ enum class Tone {
     /** The service takes speech as a command. */
     Green,
 
+    /** The service transcribes an utterance, and speech is still a command. */
+    Lime,
+
     /** Speech is no command now: the service or the agent works, or a reply is spoken. */
     Red,
 
@@ -42,6 +45,7 @@ internal fun tone(state: ConversationState): Tone {
         agentWorks || phase == ConversationPhase.Speaking -> Tone.Red
         !state.micOn -> Tone.Blue
         phase == ConversationPhase.Listening && agentReady -> Tone.Green
+        phase == ConversationPhase.Transcribing && agentReady -> Tone.Lime
         else -> Tone.Red
     }
 }
@@ -49,6 +53,6 @@ internal fun tone(state: ConversationState): Tone {
 internal fun soundSource(state: ConversationState): SoundSource = when {
     !state.voiceActive -> SoundSource.None
     state.conversationState == ConversationPhase.Speaking -> SoundSource.Service
-    state.micActive && (state.tone == Tone.Green || state.tone == Tone.Orange) -> SoundSource.Microphone
+    state.micActive && (state.tone == Tone.Green || state.tone == Tone.Lime || state.tone == Tone.Orange) -> SoundSource.Microphone
     else -> SoundSource.None
 }

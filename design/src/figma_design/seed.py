@@ -367,7 +367,8 @@ TEXT_STYLES: dict[str, tuple[float, str]] = {
     "labelMedium": (12, "Medium"), "labelSmall": (12, "Regular"),
 }
 TONES: dict[str, str] = {
-    "green": "#11301F", "red": "#421D1D", "orange": "#422C11", "blue": "#112842", "gray": "#1F2225", "dark": "#080B0D",
+    "green": "#11301F", "lime": "#34420F", "red": "#421D1D", "orange": "#422C11", "blue": "#112842", "gray": "#1F2225",
+    "dark": "#080B0D",
 }
 BUTTONS: dict[tuple[str, str], tuple[str, str]] = {
     ("connection", "active"): ("#163659", WHITE),

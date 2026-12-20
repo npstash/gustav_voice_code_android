@@ -287,3 +287,4 @@
 - 20261220-02 Nestor b557e8424e89 The app gives its hold and its guard values to the service as participant attributes, before each Hello and at each change; the RPC call of the hold is removed completely
 - 20261220-03 Nestor b557e8424e89 The guard phrase uses the syntax of Python; the app checks it with the named groups of Python read in the syntax of Java
 - 20261220-04 Nestor 9e8818f62c56 The app has no action Try now; a Connect of the user during the tries starts no login; only a change of the network ends a wait; Try now is removed completely
+- 20261220-05 Nestor 15180f175a1f The view Conversation shows the state Transcribing of the service with the tone lime, and the flames of the microphone as in Listening; orange keeps its planned meaning

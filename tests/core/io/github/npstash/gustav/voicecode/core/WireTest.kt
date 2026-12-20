@@ -122,6 +122,21 @@ class WireTest {
     }
 
     @Test
+    fun eachStateOfTheConversationGivesItsPhase() {
+        for ((text: String, phase: ConversationPhase) in listOf(
+            "Listening" to ConversationPhase.Listening,
+            "Transcribing" to ConversationPhase.Transcribing,
+            "Working" to ConversationPhase.Working,
+            "Speaking" to ConversationPhase.Speaking,
+        )) {
+            val parsed: Parsed<ContentItem> =
+                Wire.parseContent(text = with(json = Examples.state(seq = 1), extra = """{"state": "$text"}"""))
+            assertIs<Parsed.Item<ContentItem>>(parsed)
+            assertEquals(expected = phase, actual = (parsed.item as StateItem).state)
+        }
+    }
+
+    @Test
     fun aValueThatTheAppDoesNotKnowGivesTheUnknownValueAndAValidItem() {
         val state: Parsed<ContentItem> = Wire.parseContent(
             text = with(json = Examples.state(seq = 1), extra = """{"state": "Sleeping", "agent_state": "starting"}"""),

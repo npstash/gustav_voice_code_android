@@ -84,7 +84,7 @@ RADII: list[str] = ["s", "m", "l"]
 TEXT_STYLES: list[str] = [
     "titleLarge", "titleMedium", "bodyLarge", "bodyMedium", "bodySmall", "labelLarge", "labelMedium", "labelSmall",
 ]
-TONES: list[str] = ["green", "red", "orange", "blue", "gray", "dark"]
+TONES: list[str] = ["green", "lime", "red", "orange", "blue", "gray", "dark"]
 FLAME_COLORS: list[str] = ["edge", "middle", "core"]
 BUTTON_STATES: dict[str, list[str]] = {
     "connection": ["active", "inactive", "connecting"],

@@ -22,6 +22,9 @@ class ToneTest {
         Line(ConversationPhase.Listening, AgentState.Stopped, listOf(Tone.Red, Tone.Blue, Tone.Gray, Tone.Gray)),
         Line(ConversationPhase.Listening, null, listOf(Tone.Red, Tone.Blue, Tone.Gray, Tone.Gray)),
         Line(null, null, listOf(Tone.Dark, Tone.Dark, Tone.Dark, Tone.Dark)),
+        // The service transcribes an utterance and still records speech.
+        Line(ConversationPhase.Transcribing, AgentState.Idle, listOf(Tone.Lime, Tone.Blue, Tone.Gray, Tone.Gray)),
+        Line(ConversationPhase.Transcribing, AgentState.Stopped, listOf(Tone.Red, Tone.Blue, Tone.Gray, Tone.Gray)),
     )
 
     private fun states(line: Line): List<ConversationState> {
@@ -47,7 +50,7 @@ class ToneTest {
         assertEquals(
             expected = listOf(
                 SoundSource.Microphone, SoundSource.None, SoundSource.None, SoundSource.Service,
-                SoundSource.None, SoundSource.None, SoundSource.None,
+                SoundSource.None, SoundSource.None, SoundSource.None, SoundSource.Microphone, SoundSource.None,
             ),
             actual = sources,
         )

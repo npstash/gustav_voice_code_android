@@ -137,6 +137,7 @@ private val designFlames: FlameStyle = FlameStyle(
 
 private fun toneColor(tone: Tone): Color = when (tone) {
     Tone.Green -> ToneColors.green
+    Tone.Lime -> ToneColors.lime
     Tone.Red -> ToneColors.red
     Tone.Orange -> ToneColors.orange
     Tone.Blue -> ToneColors.blue

@@ -5,6 +5,10 @@ import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.LoginResult
 import io.github.npstash.gustav.voicecode.core.channel.ContentReceiver
+import io.github.npstash.gustav.voicecode.core.ports.AppExit
+import io.github.npstash.gustav.voicecode.core.ports.DeviceLock
+import io.github.npstash.gustav.voicecode.core.ports.DisconnectAlert
+import io.github.npstash.gustav.voicecode.core.ports.UnlockResult
 import io.github.npstash.gustav.voicecode.core.ports.AppAttribute
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.AudioDevice
@@ -44,7 +48,8 @@ import kotlinx.coroutines.test.TestScope
 
 const val DEFAULTS_JSON: String = """{"service_url": "", "user": "", "password": "",
     "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500, "background": "flames",
-    "guard_enabled": "service", "guard_phrase": ""}"""
+    "guard_enabled": "service", "guard_phrase": "", "voice_idle_timeout_min": 15, "voice_off_timeout_min": 15,
+    "background_time_max_min": 60}"""
 
 const val LOCAL_JSON: String =
     """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password"}"""
@@ -374,6 +379,41 @@ class ListReceiver : ContentReceiver {
     }
 }
 
+/** A lock of the phone. Without a lock it asks for nothing. Each request takes the next result, else success. */
+class FakeDeviceLock : DeviceLock {
+    var set: Boolean = false
+    val results: ArrayDeque<UnlockResult> = ArrayDeque()
+    var requests: Int = 0
+
+    override fun isSet(): Boolean = set
+
+    override suspend fun unlock(): UnlockResult {
+        requests += 1
+        return results.removeFirstOrNull() ?: UnlockResult.Unlocked
+    }
+}
+
+class FakeDisconnectAlert : DisconnectAlert {
+    /** "sound", or "notification:" with the reason, in their order. */
+    val calls: MutableList<String> = mutableListOf()
+
+    override fun playSound() {
+        calls += "sound"
+    }
+
+    override fun showNotification(reason: String) {
+        calls += "notification:$reason"
+    }
+}
+
+class FakeAppExit : AppExit {
+    var closes: Int = 0
+
+    override fun close() {
+        closes += 1
+    }
+}
+
 /** The logic of the app with a fake of each port. It runs in the background scope of the test. */
 class TestApp(scope: TestScope) {
     val link: FakeServiceLink = FakeServiceLink()
@@ -385,6 +425,9 @@ class TestApp(scope: TestScope) {
     val permissions: FakePermissions = FakePermissions()
     val log: ListLog = ListLog()
     val clock: TestClock = TestClock(scheduler = scope.testScheduler)
+    val lock: FakeDeviceLock = FakeDeviceLock()
+    val alert: FakeDisconnectAlert = FakeDisconnectAlert()
+    val exit: FakeAppExit = FakeAppExit()
     val core: AppCore by lazy {
         AppCore(
             ports = CorePorts(
@@ -398,9 +441,12 @@ class TestApp(scope: TestScope) {
                 clock = clock,
                 log = log,
                 soundMeter = FakeSoundMeter(),
+                deviceLock = lock,
+                disconnectAlert = alert,
+                appExit = exit,
             ),
             scope = scope.backgroundScope,
             appVersion = "0.0.0-test",
-        )
+        ).also { it.access.setVisible(visible = true) }
     }
 }

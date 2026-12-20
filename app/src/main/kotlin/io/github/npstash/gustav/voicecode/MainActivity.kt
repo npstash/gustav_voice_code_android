@@ -24,6 +24,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val core: AppCore = graph.core
+        // The start of the app asks for the lock of the phone (REQ-031).
+        core.access.appStarted()
         setContent {
             val navigation by core.navigation.state.collectAsState()
             val conversation by core.conversation.state.collectAsState()
@@ -48,6 +50,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        graph.activities.activity.value = this
+        graph.core.access.setVisible(visible = true)
         graph.permissions.show = { permissions -> launcher.launch(permissions.toTypedArray()) }
         // The owner can change the local file while the app is not on the screen.
         graph.core.settings.reload()
@@ -55,6 +59,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         graph.permissions.show = null
+        if (graph.activities.activity.value === this) {
+            graph.activities.activity.value = null
+        }
+        if (inBackgroundAfterStop(context = this)) {
+            graph.core.access.setVisible(visible = false)
+        }
         super.onStop()
     }
 }

@@ -83,6 +83,9 @@ class ConfigurationTest {
             ConfigKey.ChatEntriesMax to listOf("50", "5000"),
             ConfigKey.GuardEnabled to listOf("service", "on", "off"),
             ConfigKey.GuardPhrase to listOf("", "^gusta(v|w)(?P<command>.*)", "^go (?P<command>.*) (?P=command)$"),
+            ConfigKey.VoiceIdleTimeoutMin to listOf("1", "60"),
+            ConfigKey.VoiceOffTimeoutMin to listOf("1", "60"),
+            ConfigKey.BackgroundTimeMaxMin to listOf("1", "240"),
         )
         val notValid: Map<ConfigKey, List<String>> = mapOf(
             ConfigKey.ServiceUrl to listOf(
@@ -98,6 +101,9 @@ class ConfigurationTest {
             ConfigKey.ChatEntriesMax to listOf("49", "5001", "100.5"),
             ConfigKey.GuardEnabled to listOf("true", "yes", ""),
             ConfigKey.GuardPhrase to listOf("(go", "[a-", "go)"),
+            ConfigKey.VoiceIdleTimeoutMin to listOf("0", "61", "2.5"),
+            ConfigKey.VoiceOffTimeoutMin to listOf("0", "61", "2.5"),
+            ConfigKey.BackgroundTimeMaxMin to listOf("0", "241", "2.5"),
         )
         for ((key, texts) in valid) {
             for (text in texts) {

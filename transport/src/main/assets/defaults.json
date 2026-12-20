@@ -7,5 +7,8 @@
   "chat_entries_max": 500,
   "background": "flames",
   "guard_enabled": "service",
-  "guard_phrase": ""
+  "guard_phrase": "",
+  "voice_idle_timeout_min": 15,
+  "voice_off_timeout_min": 15,
+  "background_time_max_min": 60
 }

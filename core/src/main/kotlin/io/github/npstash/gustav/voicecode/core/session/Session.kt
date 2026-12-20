@@ -59,8 +59,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -84,6 +87,13 @@ data class SessionState(
     val voiceOn: Boolean = true,
     /** A call of the phone or of another app has the audio. */
     val callActive: Boolean = false,
+)
+
+/** The end of a connection without a Disconnect of the user, with the settings of the audio before the end. */
+data class SessionEnd(
+    val message: String?,
+    val voiceOn: Boolean,
+    val callActive: Boolean,
 )
 
 /** The message of the state while the app makes no timed try to connect. */
@@ -238,6 +248,13 @@ class Session(
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
+    /** The user selected Disconnect: the next end of the connection is no end for [ends]. */
+    private var endByUser: Boolean = false
+    private val mutableEnds: MutableSharedFlow<SessionEnd> = MutableSharedFlow(extraBufferCapacity = ENDS_BUFFER)
+
+    /** Each end of a connection without a Disconnect of the user. */
+    val ends: SharedFlow<SessionEnd> = mutableEnds.asSharedFlow()
+
     /** The load of the last Welcome of this connection, or null without one. */
     val load: Int?
         get() = currentLoad
@@ -281,7 +298,19 @@ class Session(
 
     /** Leaves the room, ends the foreground service and each try to connect. */
     fun disconnect() {
+        if (job?.isActive == true) {
+            endByUser = true
+        }
         end(state = SessionState(connection = ConnectionState.Disconnected))
+    }
+
+    /** Ends the connection with a reason of the app, e.g. a time limit or a failed unlock. */
+    fun stop(message: String) {
+        if (job?.isActive != true) {
+            return
+        }
+        log.info(message = "The app ends the connection: $message")
+        end(state = SessionState(connection = ConnectionState.Disconnected, message = message))
     }
 
     /** Ends the connection with a reason, e.g. when the system ended the foreground service. */
@@ -395,6 +424,7 @@ class Session(
 
     private suspend fun run() {
         teardown?.join()
+        endByUser = false
         // Each Connect starts with the voice off. The microphone keeps its setting.
         link.setVoice(on = false)
         publish(state = SessionState(connection = ConnectionState.Connecting), voiceOn = false)
@@ -1027,6 +1057,14 @@ class Session(
         val before: SessionState = mutableState.value
         val idle: Boolean = state.connection == ConnectionState.Disconnected ||
             state.connection == ConnectionState.Failed || state.connection == ConnectionState.Replaced
+        val wasActive: Boolean = before.connection == ConnectionState.Connecting ||
+            before.connection == ConnectionState.Connected || before.connection == ConnectionState.Reconnecting
+        if (idle && wasActive) {
+            if (!endByUser) {
+                mutableEnds.tryEmit(SessionEnd(message = state.message, voiceOn = before.voiceOn, callActive = before.callActive))
+            }
+            endByUser = false
+        }
         // The microphone keeps the setting of the user. The voice shows its default without a connection, and each
         // Connect sets it off. A rejoin keeps both.
         mutableState.value = state.copy(
@@ -1067,6 +1105,7 @@ class Session(
         const val REQUEST_PREFIX_LENGTH: Int = 8
         const val REQUEST_CHARACTERS: String = "abcdefghijklmnopqrstuvwxyz0123456789"
         const val SECONDS_IN_MINUTE: Long = 60
+        const val ENDS_BUFFER: Int = 8
         val TIME_FORMAT: DateTimeFormatter = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
     }
 }

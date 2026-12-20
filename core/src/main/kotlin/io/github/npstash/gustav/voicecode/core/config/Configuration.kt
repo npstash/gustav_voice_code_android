@@ -5,6 +5,7 @@ import io.github.npstash.gustav.voicecode.core.ports.LocalText
 import java.net.URI
 import java.net.URISyntaxException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -24,6 +25,9 @@ enum class ConfigKey(val wireName: String, val secret: Boolean = false) {
     Background(wireName = "background"),
     GuardEnabled(wireName = "guard_enabled"),
     GuardPhrase(wireName = "guard_phrase"),
+    VoiceIdleTimeoutMin(wireName = "voice_idle_timeout_min"),
+    VoiceOffTimeoutMin(wireName = "voice_off_timeout_min"),
+    BackgroundTimeMaxMin(wireName = "background_time_max_min"),
 }
 
 /** The backgrounds of the view Conversation. */
@@ -34,7 +38,14 @@ const val GUARD_SERVICE: String = "service"
 val GUARD_CHOICES: List<String> = listOf(GUARD_SERVICE, "on", "off")
 
 /** The keys whose change applies at once, without a new connect. */
-val LIVE_KEYS: Set<ConfigKey> = setOf(ConfigKey.Background, ConfigKey.GuardEnabled, ConfigKey.GuardPhrase)
+val LIVE_KEYS: Set<ConfigKey> = setOf(
+    ConfigKey.Background,
+    ConfigKey.GuardEnabled,
+    ConfigKey.GuardPhrase,
+    ConfigKey.VoiceIdleTimeoutMin,
+    ConfigKey.VoiceOffTimeoutMin,
+    ConfigKey.BackgroundTimeMaxMin,
+)
 
 /**
  * Tells why the text is not a valid guard phrase, or null if it is valid. The phrase uses the syntax of Python: the
@@ -68,6 +79,12 @@ data class AppConfig(
     val guardEnabled: Boolean?,
     /** The guard phrase for the conversation of the app. Empty: the configuration of the service. */
     val guardPhrase: String,
+    /** The time without a new conversation entry until the voice goes off. */
+    val voiceIdleTimeout: Duration,
+    /** The time with the voice off until the app disconnects. */
+    val voiceOffTimeout: Duration,
+    /** The time in the background until the app disconnects. */
+    val backgroundTimeMax: Duration,
 ) {
     /** The keys that a connect needs and that have no value. */
     val missingForConnect: List<ConfigKey>
@@ -80,7 +97,8 @@ data class AppConfig(
     override fun toString(): String =
         "AppConfig(serviceUrl=$serviceUrl, user=$user, loginTimeout=$loginTimeout, " +
             "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax, background=$background, " +
-            "guardEnabled=$guardEnabled, guardPhrase=$guardPhrase)"
+            "guardEnabled=$guardEnabled, guardPhrase=$guardPhrase, voiceIdleTimeout=$voiceIdleTimeout, " +
+            "voiceOffTimeout=$voiceOffTimeout, backgroundTimeMax=$backgroundTimeMax)"
 }
 
 /** The effective value of one key as text, and the file that gives it. */
@@ -234,6 +252,9 @@ class Configuration(private val store: ConfigStore) {
             else -> null
         },
         guardPhrase = values.getValue(ConfigKey.GuardPhrase).content,
+        voiceIdleTimeout = number(values = values, key = ConfigKey.VoiceIdleTimeoutMin).minutes,
+        voiceOffTimeout = number(values = values, key = ConfigKey.VoiceOffTimeoutMin).minutes,
+        backgroundTimeMax = number(values = values, key = ConfigKey.BackgroundTimeMaxMin).minutes,
     )
 
     private fun number(values: Map<ConfigKey, JsonPrimitive>, key: ConfigKey): Double =
@@ -251,7 +272,8 @@ class Configuration(private val store: ConfigStore) {
     private fun fromText(key: ConfigKey, text: String): JsonElement = when (key) {
         ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Background, ConfigKey.GuardEnabled -> JsonPrimitive(text.trim())
         ConfigKey.Password, ConfigKey.GuardPhrase -> JsonPrimitive(text)
-        ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS, ConfigKey.ChatEntriesMax ->
+        ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS, ConfigKey.ChatEntriesMax, ConfigKey.VoiceIdleTimeoutMin,
+        ConfigKey.VoiceOffTimeoutMin, ConfigKey.BackgroundTimeMaxMin ->
             text.trim().toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(text)
     }
 
@@ -273,6 +295,9 @@ class Configuration(private val store: ConfigStore) {
         ConfigKey.LoginTimeoutS -> checkNumber(element = element, min = 1.0, max = 60.0, integer = false)
         ConfigKey.RejoinIntervalS -> checkNumber(element = element, min = 1.0, max = 300.0, integer = false)
         ConfigKey.ChatEntriesMax -> checkNumber(element = element, min = 50.0, max = 5000.0, integer = true)
+        ConfigKey.VoiceIdleTimeoutMin -> checkNumber(element = element, min = 1.0, max = 60.0, integer = true)
+        ConfigKey.VoiceOffTimeoutMin -> checkNumber(element = element, min = 1.0, max = 60.0, integer = true)
+        ConfigKey.BackgroundTimeMaxMin -> checkNumber(element = element, min = 1.0, max = 240.0, integer = true)
     }
 
     private fun checkText(element: JsonElement, reason: (String) -> String?): Checked {

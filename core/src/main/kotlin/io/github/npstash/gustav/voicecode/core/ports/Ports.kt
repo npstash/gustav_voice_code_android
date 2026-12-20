@@ -127,7 +127,7 @@ interface ForegroundControl {
 
     /**
      * Idle: the app makes no timed try to connect. The processor can sleep, and the notification says that the
-     * app waits for the network or for the user.
+     * app waits for the network.
      */
     fun setIdle(idle: Boolean)
 
@@ -161,4 +161,35 @@ interface AppLog {
     fun info(message: String)
 
     fun warning(message: String)
+}
+
+/** The result of a request for the lock of the phone. */
+sealed interface UnlockResult {
+    data object Unlocked : UnlockResult
+
+    /** The prompt ended without success: a cancel, too many tries, a lockout or an error. */
+    data class Failed(val reason: String) : UnlockResult
+}
+
+/** The lock of the phone: a biometric, the PIN, the pattern or the password. */
+interface DeviceLock {
+    /** The phone has a lock. */
+    fun isSet(): Boolean
+
+    /** Asks the user for the lock. It waits until the screen of the app can show the prompt. */
+    suspend fun unlock(): UnlockResult
+}
+
+/** Tells the user that the connection ended without a Disconnect of the user. */
+interface DisconnectAlert {
+    /** Plays the disconnect sound with the media volume. */
+    fun playSound()
+
+    /** Shows a notification with the reason and the notification sound of the phone. */
+    fun showNotification(reason: String)
+}
+
+/** Closes the screen of the app. The app stays in the recent apps. */
+interface AppExit {
+    fun close()
 }

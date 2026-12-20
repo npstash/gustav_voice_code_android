@@ -110,6 +110,7 @@ flowchart TD
         ACT["activity<br/><i>MainActivity</i>"]
         NOT["notification"]
         PER["permissions<br/><i>AppPermissions</i>"]
+        PAC["access of the phone<br/><i>lock, disconnect alert, exit</i>"]
     end
     subgraph UIM["module ui"]
         ENT["entry<br/><i>AppUi</i>"]
@@ -128,6 +129,7 @@ flowchart TD
         VL["view logic<br/><i>one for each view and the navigation: state and actions</i>"]
         CFG["configuration"]
         GATE["voice gate interface"]
+        ACC["access<br/><i>unlock, time limits, disconnect alert</i>"]
     end
     subgraph TRM["module transport"]
         LOGIN["login client"]
@@ -169,6 +171,11 @@ flowchart TD
     FGS -.->|implements ForegroundControl| PORTS
     PER -.->|implements Permissions| PORTS
     ACT -->|asks the user| PER
+    ACT -->|start and visibility| ACC
+    VL -->|Connect waits for the unlock| ACC
+    ACC -->|stop, voice off| SES
+    ACC --> PORTS
+    PAC -.->|implements DeviceLock, DisconnectAlert, AppExit| PORTS
 ```
 
 Module dependencies:
@@ -189,12 +196,13 @@ Module `core` (a Kotlin JVM module):
 
 | Part | Responsibility |
 | --- | --- |
-| ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
+| ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog`, `DeviceLock`, `DisconnectAlert`, `AppExit` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
 | session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (flow 7.1, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, flow 7.3). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
 | model | The content items as Kotlin types. The design of the project gustav_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
 | content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
 | view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
+| access | The unlock with the lock of the phone: at the first start of the screen in the process and at Connect, valid for UNLOCK_VALID_TIME (30 min), again after UNLOCK_RENEW_TIME (12 h) while the app is connected and visible. A failed unlock stops the session and closes the screen (REQ-031). The visibility of the app, from the activity. The time limits of a connection: the voice off without a new conversation entry, the disconnect after the voice off and after the time in the background (REQ-032 to REQ-034). Each running time starts again from zero at a change of its value. The disconnect alert for each end of the connection without a Disconnect of the user: the sound with the voice on and no call, else the notification (REQ-035). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The implementation is the call gate: closed during a call of the system (REQ-009, REQ-010). |
 
 Module `transport` (an Android library module):
@@ -238,7 +246,8 @@ Module `app` (the Android application module):
 | wiring | `AppGraph`: makes one object of each part for the process and gives the implementations of the ports to `AppCore`. The Gradle property `uiModule` selects the UI module: one dependency of the module. |
 | foreground service | `VoiceService`: a foreground service of the type `microphone`. It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (flow 7.3). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
 | notification | The notification of the foreground service: the state of the connection, and the actions Disconnect, "Mute" or "Unmute", and "Voice off" or "Voice on" (REQ-006). The action "Voice on" is not there during a call. While the app makes no timed try: the text "No connection. Waits for the network" (REQ-004). |
-| activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. |
+| activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. Its first start in the process starts the unlock. Its start makes the app visible. Its stop makes the app invisible only while the screen is on and not locked (REQ-034). |
+| access of the phone | Implements `DeviceLock` with `KeyguardManager` and `BiometricPrompt` of Android: a biometric (weak or strong) or the credential of the device. Each error of the prompt is a failed unlock; a wrong try is not. Implements `DisconnectAlert`: two falling tones of 250 ms each with the usage media, and a notification of the channel "Disconnect" with high importance. Implements `AppExit`: it finishes the activity, and the app stays in the recent apps. |
 | permissions | `AppPermissions`: implements `Permissions`. The activity on the screen asks the user for the permissions that the app does not have. Without an activity, it gives only the present permissions. |
 
 #### 5.1.1 The separate UI
@@ -440,6 +449,9 @@ Section 11 gives the limits of these rules.
 | `Permissions` | Ask for the permissions that a connect needs, and give the answers | permissions of `app` |
 | `Clock` | The time now, the elapsed time that a change of the date does not change, and a wait | `app`; tests give a fake |
 | `AppLog` | Write a DEBUG line, an INFO line and a WARNING line | `app`, into the logcat with the tag `VoiceCode` |
+| `DeviceLock` | If the phone has a lock; ask the user for the lock and give unlocked, or failed with the reason. The request waits until the screen of the app can show the prompt | access of the phone of `app` |
+| `DisconnectAlert` | Play the disconnect sound with the media volume; show the notification of an end with its reason | access of the phone of `app` |
+| `AppExit` | Close the screen of the app | access of the phone of `app` |
 
 - The login and the join give their result as the answer of the call. A join that fails leaves the room.
 - The system can refuse the foreground service, at its start or later: the session then goes to `Failed` with the reason. The activity is not needed for it.
@@ -458,6 +470,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `connectionMessage` | The reason of `Failed`, `Replaced` or `Reconnecting`, the time until the end of a block, or in `Connected` the functions that are off without a permission; else null. While the app makes no timed try: "No connection. The app waits for the network." |
 | `micOn`, `voiceOn` | The settings of the user for the microphone and for the voice, from the session. The field `muted` of the item `state` does not change them. The icon of each button shows the setting (REQ-007) |
 | `callActive` | A call of the phone or of another app has the audio |
+| `notice` | The note of the app for the status area: "Voice off: no reply for N min" after REQ-032, until the voice goes on or the connection ends; else null. The status area shows it after `connectionMessage` |
 | `micActive`, `voiceActive` | The facts, made from the other fields. `voiceActive`: the state is `Connected`, the voice is on and no call is active. `micActive`: also the microphone is on. The colour of each button shows the fact |
 | `canSetMic`, `canSetVoice` | The button can be used: in `Connecting`, `Connected` and `Reconnecting`. `canSetVoice` is false during a call with the voice off |
 | `shownPhase` | The phase of the state line. While `micActive` is false, it is null in place of `Listening` (REQ-019) |
@@ -914,6 +927,45 @@ sequenceDiagram
 - A microphone that is not published leaves the audio as it was: off, or kept with its running time limit.
 - With the voice off, the rejoin publishes the muted track and starts no audio.
 
+### 7.11 Unlock and the end of a connection by the app
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant VL as View logic Conversation
+    participant ACC as Access of core
+    participant PAC as Access of the phone
+    participant SES as Session
+    U->>VL: Connect
+    VL->>ACC: unlock
+    alt the phone has no lock, or the last unlock is younger than UNLOCK_VALID_TIME
+        ACC-->>VL: unlocked
+    else
+        ACC->>PAC: ask for the lock, through DeviceLock
+        PAC-->>ACC: unlocked or failed
+    end
+    alt unlocked
+        ACC-->>VL: unlocked
+        VL->>SES: connect (flow 7.1)
+    else failed
+        ACC->>SES: stop with the reason
+        ACC->>PAC: close the screen, through AppExit
+    end
+    Note over ACC,SES: later: a time limit ends (REQ-033, REQ-034)
+    ACC->>SES: stop with the reason
+    SES-->>ACC: the end without a Disconnect of the user, with the voice and the call before it
+    alt the voice was on and no call was active
+        ACC->>PAC: the disconnect sound, through DisconnectAlert
+    else
+        ACC->>PAC: the notification with the reason, through DisconnectAlert
+    end
+```
+
+- A login that fails, a block, a second device and an end of the foreground service by the system also give the alert (REQ-035). Disconnect of the user gives none.
+- Only one prompt shows at a time: a second request waits for the first one, and a valid unlock then approves it.
+- The renewal after UNLOCK_RENEW_TIME (12 h) waits while the app is invisible or not connected. A prompt that shows when the app goes to the background ends, and the app asks again when it comes to the front.
+- Each time limit stops while its condition does not hold, and starts again from zero.
+
 ## 8. Data model
 
 ### 8.1 Configuration files
@@ -939,6 +991,9 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | `background` | string | `flames`: BACKGROUND | `flames` or `plain` |
 | `guard_enabled` | string | `service`: APP_GUARD | `service`, `on` or `off` |
 | `guard_phrase` | string | empty: APP_GUARD_PHRASE | Empty, or a valid regular expression: the check reads `(?P<name>` and `(?P=name)` of Python in the syntax of Java |
+| `voice_idle_timeout_min` | integer | 15: VOICE_IDLE_TIMEOUT | 1 to 60 |
+| `voice_off_timeout_min` | integer | 15: VOICE_OFF_TIMEOUT | 1 to 60 |
+| `background_time_max_min` | integer | 60: BACKGROUND_TIME_MAX | 1 to 240 |
 
 - The local file can exist and not be readable: no permission (e.g. a file that another user of the system put there), an input error, a text that is not UTF-8, or a folder with the name of the file. The config files then give the reason, with the path and the error of the system and nothing of the content. The configuration uses the default values and gives the problem "The local file cannot be read: " with the reason. The app starts; a Connect shows the missing values (REQ-026).
 - A key of the local file that the defaults do not have has no effect. No view shows it, and a write keeps it.
@@ -1048,7 +1103,7 @@ Test phases of `run.sh test`:
 | Robolectric 4.16 with its Android runtime `android-all-instrumented`, Roborazzi 1.82.0, Compose UI test | `ui` | Tests that draw the views on the JVM. The build resolves the Android runtime as a dependency: a test opens no connection |
 
 - The file `gradle/libs.versions.toml` pins each version.
-- The manifest has the permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS` and `WAKE_LOCK`.
+- The manifest has the permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`, `WAKE_LOCK` and `USE_BIOMETRIC`.
 - The manifest removes the permissions `CAMERA` and `FOREGROUND_SERVICE_MEDIA_PROJECTION` and the screen capture service that the LiveKit SDK merges in.
 - The app allows only HTTPS and WSS. It has no cleartext traffic.
 - The manifest turns off the backup of Android for the app, and its data extraction rules exclude each domain from the cloud backup and from the device transfer: the local file holds the password.

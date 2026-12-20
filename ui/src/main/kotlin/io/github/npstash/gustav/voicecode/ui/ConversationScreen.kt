@@ -122,7 +122,7 @@ private fun StatusLines(state: ConversationState) {
         Column(modifier = Modifier.weight(1f)) {
             StatusLine(text = parts.joinToString(separator = " · "), style = Design.Status.agent.copy(lineHeight = STATUS_LINE_HEIGHT))
             status?.let { StatusLine(text = it, style = Design.Status.action.copy(lineHeight = STATUS_LINE_HEIGHT)) }
-            state.connectionMessage?.let { message: String ->
+            listOfNotNull(state.connectionMessage, state.notice).joinToString(separator = " · ").ifEmpty { null }?.let { message: String ->
                 Text(
                     text = message,
                     style = Design.Status.error.copy(lineHeight = STATUS_LINE_HEIGHT),

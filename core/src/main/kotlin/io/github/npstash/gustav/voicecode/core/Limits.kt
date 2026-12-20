@@ -1,6 +1,7 @@
 package io.github.npstash.gustav.voicecode.core
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -42,3 +43,9 @@ val REJOIN_TIME_MAX: Duration = 5.minutes
 
 /** The time of the tries after a change of the network or a request of the user, when the timed tries stopped. */
 val REJOIN_ROUND_TIME: Duration = 1.minutes
+
+/** The time in which a successful unlock approves each later request for the lock. */
+val UNLOCK_VALID_TIME: Duration = 30.minutes
+
+/** The time after the last unlock at which a connected app asks for the lock again. */
+val UNLOCK_RENEW_TIME: Duration = 12.hours

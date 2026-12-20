@@ -1,13 +1,20 @@
 package io.github.npstash.gustav.voicecode.core
 
+import io.github.npstash.gustav.voicecode.core.access.AccessLogic
+import io.github.npstash.gustav.voicecode.core.access.DisconnectAlerts
+import io.github.npstash.gustav.voicecode.core.access.SessionLimits
 import io.github.npstash.gustav.voicecode.core.channel.ContentChannel
 import io.github.npstash.gustav.voicecode.core.channel.ContentReceiver
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
 import io.github.npstash.gustav.voicecode.core.config.Configuration
+import io.github.npstash.gustav.voicecode.core.model.EntryItem
+import io.github.npstash.gustav.voicecode.core.ports.AppExit
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustav.voicecode.core.ports.Clock
 import io.github.npstash.gustav.voicecode.core.ports.ConfigStore
+import io.github.npstash.gustav.voicecode.core.ports.DeviceLock
+import io.github.npstash.gustav.voicecode.core.ports.DisconnectAlert
 import io.github.npstash.gustav.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustav.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustav.voicecode.core.ports.Permissions
@@ -37,6 +44,9 @@ class CorePorts(
     val clock: Clock,
     val log: AppLog,
     val soundMeter: SoundMeter,
+    val deviceLock: DeviceLock,
+    val disconnectAlert: DisconnectAlert,
+    val appExit: AppExit,
 )
 
 /**
@@ -59,11 +69,20 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         scope = scope,
         appVersion = appVersion,
     )
+    val access: AccessLogic = AccessLogic(
+        lock = ports.deviceLock,
+        exit = ports.appExit,
+        session = session,
+        clock = ports.clock,
+        log = ports.log,
+        scope = scope,
+    )
     val navigation: NavigationLogic = NavigationLogic()
     val settings: SettingsLogic = SettingsLogic(configuration = configuration) { key ->
         if (key == ConfigKey.GuardEnabled || key == ConfigKey.GuardPhrase) {
             session.guardChanged()
         }
+        sessionLimits.configChanged()
     }
     val devices: DevicesLogic = DevicesLogic(
         devices = ports.audioDevices,
@@ -77,6 +96,16 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         configuration = configuration,
         navigation = navigation,
         settings = settings,
+        unlock = access::unlock,
+        scope = scope,
+    )
+    private val sessionLimits: SessionLimits = SessionLimits(
+        session = session,
+        conversation = conversation.state,
+        visible = access.visible,
+        configuration = configuration,
+        clock = ports.clock,
+        log = ports.log,
         scope = scope,
     )
 
@@ -91,11 +120,16 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     }
 
     init {
+        DisconnectAlerts(session = session, alert = ports.disconnectAlert, log = ports.log, scope = scope)
+        conversation.showNotices(notices = sessionLimits.notice)
         // The views of the phone are one receiver of the content channel: the receiver of the screen.
         contentChannel.register(
             receiver = ContentReceiver { item ->
                 conversation.receive(item = item)
                 commands.receive(item = item)
+                if (item is EntryItem) {
+                    sessionLimits.entryCame()
+                }
             },
             essential = true,
         )

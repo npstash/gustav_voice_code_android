@@ -47,6 +47,15 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:** The app shall ask for these permissions: record audio, show notifications, and connect to Bluetooth devices. It connects after the answer.
 - **Exception Flow:** The user refuses the permission to record audio → the app does not connect and shows the reason. A refusal of another permission → the app connects without that function and shows it.
 
+#### REQ-031 — Unlock
+
+- **Trigger:** The app starts, or the user selects Connect.
+- **Basic Flow:** The app shall ask for the lock of the phone: a biometric, the PIN, the pattern or the password. A successful unlock is valid for UNLOCK_VALID_TIME (30 min). While it is valid, the app asks for no unlock. The app shall not keep the unlock over a restart.
+- **Alternative Flow:**
+  - The phone has no lock → the app asks for nothing.
+  - UNLOCK_RENEW_TIME (12 h) passed since the last unlock, and the app is connected → the app asks for the lock when it is in the foreground or comes to the foreground.
+- **Exception Flow:** The unlock fails → the app disconnects as REQ-002 says, plays the disconnect sound (REQ-035), and closes.
+
 ### 1.2 Loss of the connection
 
 #### REQ-004 — Reconnect
@@ -59,7 +68,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   4. The network of the phone returns or changes → the next login comes at once.
   5. While the app joins again, the audio mode for calls, the audio device and the voice link of a Bluetooth device shall stay as they are. In this time the app shall not give a Bluetooth device up by itself: if the voice link closes, if a call ends, or if a try does not open the link, it shall ask for the link again at the next connect, as after a call (REQ-010). The app sends no audio of the microphone, and the recording and the microphone sign of Android are off until the next connect. No connection comes back in AUDIO_KEEP_MAX (60 s) → the app switches the audio off; the next connect switches it on as REQ-001 says.
   6. After each join, the app shall send Hello. It shall replace the content of the views with the content of the start.
-  7. No connection comes in REJOIN_TIME_MAX (5 min) after the Connect of the user or after the end of the last connection → the app shall make no more timed try, and shall let the processor sleep. It shall say in the view Conversation and in the notification that it waits for the network or for the user. When the network of the phone returns or changes, the app shall try again for REJOIN_ROUND_TIME (1 min).
+  7. No connection comes in REJOIN_TIME_MAX (5 min) after the Connect of the user or after the end of the last connection → the app shall make no more timed try, and shall let the processor sleep. It shall say in the view Conversation and in the notification that it waits for the network. When the network of the phone returns or changes, the app shall try again for REJOIN_ROUND_TIME (1 min).
 - **Alternative Flow:** A login fails or the user is blocked → the app stops the tries and shows the reason (REQ-001).
 
 #### REQ-005 — Replaced by a second device
@@ -73,6 +82,32 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Pre-condition:** The app is connected or reconnecting.
 - **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the actions Disconnect, "Mute" or "Unmute" for the microphone, and "Voice off" or "Voice on" (REQ-007). It shows no action "Voice on" during a call.
+
+#### REQ-032 — Voice off without replies
+
+- **Pre-condition:** The app is connected, and the voice is on.
+- **Basic Flow:** No new conversation entry comes for VOICE_IDLE_TIMEOUT (15 min) (REQ-017) → the app shall switch the voice off as REQ-007 says. The status area shall show "Voice off: no reply for 15 min", with the current value.
+- **Alternative Flow:**
+  - The agent works, a reply or a replay is spoken or waits, or a call is active (REQ-010) → the time stops. At the end, it starts again from zero.
+  - The user switches the voice on → the time starts from zero.
+
+#### REQ-033 — Disconnect after the voice is off
+
+- **Pre-condition:** The app is connected or reconnecting.
+- **Basic Flow:** The setting of the voice is off for VOICE_OFF_TIMEOUT (15 min) → the app shall disconnect as REQ-002 says and play the disconnect sound (REQ-035). The time starts at the Connect of the user and at each switch of the voice to off, by the user or by REQ-032.
+- **Alternative Flow:** A call does not change the time. Only the setting of the voice counts.
+
+#### REQ-034 — Time in the background
+
+- **Pre-condition:** The app is connected or reconnecting.
+- **Basic Flow:** The app is in the background for BACKGROUND_TIME_MAX (60 min) → the app shall disconnect as REQ-002 says and play the disconnect sound (REQ-035). The app is in the background while another app or the Home screen is in front of it. The screen off or locked with the app in front is not the background.
+- **Alternative Flow:** The app comes to the front → the time stops. It starts again from zero at the next move to the background.
+
+#### REQ-035 — Disconnect sound
+
+- **Trigger:** The connection ends without a Disconnect of the user: REQ-001 (login failed or blocked), REQ-005, REQ-031, REQ-033 or REQ-034.
+- **Basic Flow:** The voice is on, and no call is active → the app shall play the disconnect sound on the phone: two falling tones of about 0.5 s, with the media volume, on the current media output.
+- **Alternative Flow:** The voice is off, or a call is active (REQ-010) → the app shall show a notification "Disconnected" with the reason, with the notification sound of the phone. A tap on it opens the app. The notification stays after the app closes (REQ-031).
 
 ## 2. Audio
 
@@ -204,7 +239,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-025 — Settings
 
 - **Trigger:** The user changes a value in the view Settings (UI-04).
-- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of BACKGROUND, APP_GUARD or APP_GUARD_PHRASE applies at once. The view shows for each value if it is a default value or a local value.
+- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of BACKGROUND, APP_GUARD, APP_GUARD_PHRASE, VOICE_IDLE_TIMEOUT, VOICE_OFF_TIMEOUT or BACKGROUND_TIME_MAX applies at once. A change of a time restarts its running time. The view shows for each value if it is a default value or a local value.
 - **Exception Flow:** A value is not valid → the app shows the reason and keeps the old value.
 
 #### REQ-026 — Configuration not valid
@@ -236,16 +271,16 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
-- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the tone of the state (REQ-029). That the app waits for the network or for the user, when it makes no timed try to connect (REQ-004).
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the tone of the state (REQ-029). That the app waits for the network, when it makes no timed try to connect (REQ-004). The note that the voice went off without replies (REQ-032).
 - **Actions:**
-  - Connection button: Connect → login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184); Disconnect → the connection ends (REQ-002).
+  - Connection button: Connect → the unlock (REQ-031), login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184); Disconnect → the connection ends (REQ-002).
   - Microphone → mute or unmute (REQ-007; service REQ-175).
   - Voice → the audio in both directions goes off or on (REQ-007).
   - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app, in the look of the design file (see "Design file"). At the top a status area with the height of three status lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The second line shows the latest action of the agent. The last line shows an error. The error stays in one line: a long error scrolls in its line. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. The button Connection shows a ring while the app connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use. Below them the frame of the conversation, with the newest entry at the bottom. A reply and a notice have the icons Copy and Replay beside the text. At the bottom the command field and the button Send. The animated background fills the area of the slot of the background.
+- **Realization:** The first screen of the app, in the look of the design file (see "Design file"). At the top a status area with the height of three status lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The second line shows the latest action of the agent. The last line shows an error and the note of REQ-032. The error stays in one line: a long error scrolls in its line. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. The button Connection shows a ring while the app connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use. Below them the frame of the conversation, with the newest entry at the bottom. A reply and a notice have the icons Copy and Replay beside the text. At the bottom the command field and the button Send. The animated background fills the area of the slot of the background.
 
 ### UI-02 — Commands
 
@@ -313,4 +348,9 @@ The layers above use auto layout where the app reads a gap, a padding or a direc
 | BACKGROUND | `flames` | — | `background` | The background of the view Conversation: `flames` or `plain`. It applies at once |
 | APP_GUARD | `service` | — | `guard_enabled` | The guard of the spoken commands: `service` (the configuration of the service), `on` or `off`. It applies at once |
 | APP_GUARD_PHRASE | empty | — | `guard_phrase` | The guard phrase as a Python regular expression. Empty: the phrase of the service. It applies at once |
+| VOICE_IDLE_TIMEOUT | 15 | min | `voice_idle_timeout_min` | Time without a new conversation entry until the voice goes off; 1 to 60. It applies at once |
+| VOICE_OFF_TIMEOUT | 15 | min | `voice_off_timeout_min` | Time with the voice off until the app disconnects; 1 to 60. It applies at once |
+| BACKGROUND_TIME_MAX | 60 | min | `background_time_max_min` | Time in the background until the app disconnects; 1 to 240. It applies at once |
+| UNLOCK_VALID_TIME | 30 | min | — | Time in which a successful unlock approves each later request for the lock |
+| UNLOCK_RENEW_TIME | 12 | h | — | Time after the last unlock at which a connected app asks for the lock again |
 | CHANNEL_REPLAY_MAX | 2000 | items | — | Items of the current connection that a new receiver of the content channel gets first |

@@ -1302,6 +1302,9 @@ class SessionTest {
         fun logins(): Int = setup.app.link.count(call = "login")
         repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
         setup.app.core.session.connect()
+        runCurrent()
+        // With the voice on, the time limit of the voice off (REQ-033) does not end the tries.
+        setup.app.core.session.setVoice(on = true)
         // REJOIN_TIME_MAX (5 min): the tries come at 0, 5, 15, 35 s, then each 30 s, until 4 min 35 s.
         advanceTimeBy(delayTime = 5.minutes - 1.seconds)
         assertEquals(expected = 12, actual = logins())

@@ -1,5 +1,6 @@
 package io.github.npstash.gustav.voicecode.core.view
 
+import io.github.npstash.gustav.voicecode.core.access.active
 import io.github.npstash.gustav.voicecode.core.config.Configuration
 import io.github.npstash.gustav.voicecode.core.model.AgentChat
 import io.github.npstash.gustav.voicecode.core.model.AgentState
@@ -68,6 +69,8 @@ data class ReplayFailure(val entryId: Long, val message: String)
 data class ConversationState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionMessage: String? = null,
+    /** A note of the app for the status area, e.g. that the voice went off without replies (REQ-032). */
+    val notice: String? = null,
     /** The setting of the microphone. It can differ from the fact, e.g. while the voice is off. */
     val micOn: Boolean = true,
     /** The setting of the audio in both directions. */
@@ -144,6 +147,7 @@ class ConversationLogic(
     private val configuration: Configuration,
     private val navigation: NavigationLogic,
     private val settings: SettingsLogic,
+    private val unlock: suspend () -> Boolean,
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
@@ -177,6 +181,11 @@ class ConversationLogic(
         }
     }
 
+    /** Shows each note of the app in the status area. */
+    fun showNotices(notices: StateFlow<String?>) {
+        scope.launch { notices.collect { text -> mutableState.update { it.copy(notice = text) } } }
+    }
+
     /** Gets one item of the content channel. */
     fun receive(item: ContentItem) {
         mutableState.update { reduce(state = it, item = item) }
@@ -184,6 +193,21 @@ class ConversationLogic(
 
     private fun connect() {
         settings.reload()
+        val ready: Boolean = !session.state.value.connection.active &&
+            configuration.load().config.missingForConnect.isEmpty()
+        if (!ready) {
+            start()
+            return
+        }
+        // A Connect asks for the lock of the phone (REQ-031).
+        scope.launch {
+            if (unlock()) {
+                start()
+            }
+        }
+    }
+
+    private fun start() {
         when (val start: ConnectStart = session.connect()) {
             is ConnectStart.Missing -> {
                 settings.showMissing(keys = start.keys)

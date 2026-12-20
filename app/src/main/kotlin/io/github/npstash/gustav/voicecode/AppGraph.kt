@@ -58,6 +58,7 @@ class AppGraph(context: Context) {
         ServiceForegroundControl(context = context, wakeLock = wakeLock, log = log)
 
     val permissions: AppPermissions = AppPermissions(context = context)
+    val activities: ActivityHolder = ActivityHolder()
     val core: AppCore = AppCore(
         ports = CorePorts(
             serviceLink = transport.serviceLink,
@@ -70,6 +71,9 @@ class AppGraph(context: Context) {
             clock = DeviceClock(),
             log = log,
             soundMeter = transport.soundMeter,
+            deviceLock = PhoneLock(context = context, holder = activities, log = log),
+            disconnectAlert = PhoneDisconnectAlert(context = context, log = log),
+            appExit = ActivityExit(holder = activities),
         ),
         scope = scope,
         appVersion = BuildConfig.VERSION_NAME,

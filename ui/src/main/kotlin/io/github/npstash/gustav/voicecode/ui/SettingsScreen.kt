@@ -179,12 +179,16 @@ private fun keyLabel(key: ConfigKey): String = when (key) {
     ConfigKey.Background -> "Background"
     ConfigKey.GuardEnabled -> "Guard"
     ConfigKey.GuardPhrase -> "Guard phrase (empty: the service)"
+    ConfigKey.VoiceIdleTimeoutMin -> "Voice off without replies (min)"
+    ConfigKey.VoiceOffTimeoutMin -> "Disconnect with the voice off (min)"
+    ConfigKey.BackgroundTimeMaxMin -> "Disconnect in the background (min)"
 }
 
 private fun keyboardType(key: ConfigKey): KeyboardType = when (key) {
     ConfigKey.ServiceUrl -> KeyboardType.Uri
     ConfigKey.Password -> KeyboardType.Password
     ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS -> KeyboardType.Decimal
-    ConfigKey.ChatEntriesMax -> KeyboardType.Number
+    ConfigKey.ChatEntriesMax, ConfigKey.VoiceIdleTimeoutMin, ConfigKey.VoiceOffTimeoutMin, ConfigKey.BackgroundTimeMaxMin ->
+        KeyboardType.Number
     ConfigKey.User, ConfigKey.Background, ConfigKey.GuardEnabled, ConfigKey.GuardPhrase -> KeyboardType.Ascii
 }

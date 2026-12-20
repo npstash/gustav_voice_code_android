@@ -288,3 +288,10 @@
 - 20261220-03 Nestor b557e8424e89 The guard phrase uses the syntax of Python; the app checks it with the named groups of Python read in the syntax of Java
 - 20261220-04 Nestor 9e8818f62c56 The app has no action Try now; a Connect of the user during the tries starts no login; only a change of the network ends a wait; Try now is removed completely
 - 20261220-05 Nestor 15180f175a1f The view Conversation shows the state Transcribing of the service with the tone lime, and the flames of the microphone as in Listening; orange keeps its planned meaning
+- 20261220-06 Nestor f1627cc7b6d3 The app asks for the lock of the phone at its start and at Connect, with any biometric or the credential of the device; without a lock of the phone it asks for nothing
+- 20261220-07 Nestor f1627cc7b6d3 A successful unlock is valid for 30 min and does not survive a restart; a connected app asks again after 12 h when it is in the foreground
+- 20261220-08 Nestor f1627cc7b6d3 Each end of the unlock prompt without success disconnects and closes the screen of the app; the app stays in the recent apps
+- 20261220-09 Nestor f1627cc7b6d3 The voice goes off after VOICE_IDLE_TIMEOUT without a new conversation entry; the time stops while the agent works, speech plays or a call is active
+- 20261220-10 Nestor f1627cc7b6d3 The app disconnects after VOICE_OFF_TIMEOUT with the setting of the voice off, from the Connect on, and after BACKGROUND_TIME_MAX while another app or the Home screen is in front; a change of a time applies at once
+- 20261220-11 Nestor f1627cc7b6d3 Each end of the connection without a Disconnect of the user plays two falling tones with the media volume, or shows a notification of a channel with high importance when the voice is off or a call is active
+- 20261220-12 Nestor f1627cc7b6d3 The unlock uses BiometricPrompt of the platform and the visibility comes from the own activity; no new library

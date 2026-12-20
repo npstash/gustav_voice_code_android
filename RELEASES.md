@@ -1,5 +1,11 @@
 # Releases
 
+## 0.3.6 — 2026-12-20 — e303a4c94165
+
+### Functional changes
+- The view Settings has the guard of the spoken commands: service, on or off, and the guard phrase. A change applies at once, from the next spoken command (REQ-030).
+- The app gives the service its hold of the speech as a participant attribute. The hold call is removed: the app needs Voice Code 0.2.11 or later.
+
 ## 0.3.5 — 2026-12-19 — 4556174aabe6
 
 ### Functional changes

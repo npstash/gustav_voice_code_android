@@ -237,7 +237,7 @@ Module `app` (the Android application module):
 | --- | --- |
 | wiring | `AppGraph`: makes one object of each part for the process and gives the implementations of the ports to `AppCore`. The Gradle property `uiModule` selects the UI module: one dependency of the module. |
 | foreground service | `VoiceService`: a foreground service of the type `microphone`. It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (flow 7.3). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
-| notification | The notification of the foreground service: the state of the connection, and the actions Disconnect, "Mute" or "Unmute", and "Voice off" or "Voice on" (REQ-006). The action "Voice on" is not there during a call. While the app makes no timed try: the text "No connection. Waits for the network or Try now" (REQ-004). |
+| notification | The notification of the foreground service: the state of the connection, and the actions Disconnect, "Mute" or "Unmute", and "Voice off" or "Voice on" (REQ-006). The action "Voice on" is not there during a call. While the app makes no timed try: the text "No connection. Waits for the network" (REQ-004). |
 | activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. |
 | permissions | `AppPermissions`: implements `Permissions`. The activity on the screen asks the user for the permissions that the app does not have. Without an activity, it gives only the present permissions. |
 
@@ -455,8 +455,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | State field | Content |
 | --- | --- |
 | `connection` | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
-| `connectionMessage` | The reason of `Failed`, `Replaced` or `Reconnecting`, the time until the end of a block, or in `Connected` the functions that are off without a permission; else null. While the app makes no timed try: "No connection. The app waits for the network or for Try now." |
-| `canRetry` | The app waits for the next login, from the session: the view shows the button "Try now", which sends `Connect` (REQ-004) |
+| `connectionMessage` | The reason of `Failed`, `Replaced` or `Reconnecting`, the time until the end of a block, or in `Connected` the functions that are off without a permission; else null. While the app makes no timed try: "No connection. The app waits for the network." |
 | `micOn`, `voiceOn` | The settings of the user for the microphone and for the voice, from the session. The field `muted` of the item `state` does not change them. The icon of each button shows the setting (REQ-007) |
 | `callActive` | A call of the phone or of another app has the audio |
 | `micActive`, `voiceActive` | The facts, made from the other fields. `voiceActive`: the state is `Connected`, the voice is on and no call is active. `micActive`: also the microphone is on. The colour of each button shows the fact |
@@ -679,10 +678,10 @@ sequenceDiagram
 
 - After a try that fails, the app waits before the next login: REJOIN_INTERVAL (5 s), then two times the wait before, up to REJOIN_WAIT_MAX (30 s), or REJOIN_INTERVAL if it is longer. After a connection that ends, the same wait is the minimum time between the starts of two logins, also when each connect works and the connection ends at once.
 - A connection that worked for REJOIN_STABLE_TIME (30 s) or more gives the next login at once, and the next wait is REJOIN_INTERVAL (5 s) again.
-- A change of the network (`NetworkWatch`) and a Connect of the user end a wait: the login comes at once. A change of the network during a try gives the next login with no wait. A Connect outside of a wait starts nothing. The session state has the mark `waiting` during a wait: the view Conversation then shows "Try now".
-- The timed tries end REJOIN_TIME_MAX (5 min) after the loss of the connection, or after the Connect of the user if no connection came. A wait that started before this time still gives its try. Then the session makes no timed try: the state stays `Reconnecting` with the message "No connection. The app waits for the network or for Try now.", the mark `waiting` is set, and the session sets the idle state of `ForegroundControl`.
-- In the idle state the foreground service stays, the wake lock is released, and the notification has the text "No connection. Waits for the network or a tap" and the action "Try now". The service stays so that the process lives and gets the change of the network, and because Android starts a service of the type `microphone` only while the app is visible.
-- A change of the network, "Try now" and Connect end the idle state: the wake lock is held again, and the tries start with REJOIN_INTERVAL (5 s) for REJOIN_ROUND_TIME (1 min). Then the idle state starts again. Not verified: that Android gives the change of the network to the app while the processor sleeps.
+- A change of the network (`NetworkWatch`) ends a wait: the login comes at once. A change of the network during a try gives the next login with no wait. A Connect of the user during the tries starts nothing.
+- The timed tries end REJOIN_TIME_MAX (5 min) after the loss of the connection, or after the Connect of the user if no connection came. A wait that started before this time still gives its try. Then the session makes no timed try: the state stays `Reconnecting` with the message "No connection. The app waits for the network.", and the session sets the idle state of `ForegroundControl`.
+- In the idle state the foreground service stays, the wake lock is released, and the notification has the text "No connection. Waits for the network". The service stays so that the process lives and gets the change of the network, and because Android starts a service of the type `microphone` only while the app is visible.
+- A change of the network ends the idle state: the wake lock is held again, and the tries start with REJOIN_INTERVAL (5 s) for REJOIN_ROUND_TIME (1 min). Then the idle state starts again. Not verified: that Android gives the change of the network to the app while the processor sleeps.
 - The audio of the call stays on while the app joins again, for a maximum of AUDIO_KEEP_MAX (60 s) (section 5.1.6, flow 7.10).
 - The time between two logins is elapsed time: a change of the date of the device does not change it.
 - When the service leaves the room, the app first waits for it in the room (section 6.1), then the same flow applies.

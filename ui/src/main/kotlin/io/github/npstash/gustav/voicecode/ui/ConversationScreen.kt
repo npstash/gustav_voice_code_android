@@ -4,12 +4,10 @@ import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,7 +46,6 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,11 +63,9 @@ import io.github.npstash.gustav.voicecode.core.view.DeliveryStage
 import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import io.github.npstash.gustav.voicecode.core.view.EntryDelivery
-import io.github.npstash.gustav.voicecode.core.view.RETRY_TEXT
 import io.github.npstash.gustav.voicecode.theme.Axis
 import io.github.npstash.gustav.voicecode.theme.BoxLook
 import io.github.npstash.gustav.voicecode.theme.Design
-import io.github.npstash.gustav.voicecode.theme.Spacing
 import io.github.npstash.gustav.voicecode.theme.signalColors
 import java.time.Instant
 import java.time.ZoneId
@@ -98,7 +93,7 @@ internal fun ConversationScreen(
         modifier = Modifier.fillMaxSize().imePadding().padding(paddingValues = Design.Screen.padding),
         verticalArrangement = Arrangement.spacedBy(Design.Screen.gap),
     ) {
-        StatusLines(state = state, onAction = onAction)
+        StatusLines(state = state)
         ButtonRow(state = state, onAction = onAction)
         DeviceLists(state = devices, onAction = onDevices)
         Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
@@ -111,7 +106,7 @@ internal fun ConversationScreen(
  * The area always has the height of three lines, thus a new line does not move the parts below it.
  */
 @Composable
-private fun StatusLines(state: ConversationState, onAction: (ConversationAction) -> Unit) {
+private fun StatusLines(state: ConversationState) {
     val agent: String? = state.agent
     val parts: List<String> = listOfNotNull(
         agent,
@@ -136,18 +131,6 @@ private fun StatusLines(state: ConversationState, onAction: (ConversationAction)
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                 )
-            }
-        }
-        if (state.canRetry) {
-            // The touch area has the full height of the status area. A button is higher than the area.
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .clickable(role = Role.Button, onClick = { onAction(ConversationAction.Connect) })
-                    .padding(horizontal = Spacing.m),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = RETRY_TEXT, style = Design.Status.retry, maxLines = 1)
             }
         }
     }

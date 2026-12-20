@@ -92,7 +92,7 @@ BUTTON_STATES: dict[str, list[str]] = {
     "voice": ["active", "inactive"],
 }
 BUBBLE_KINDS: list[str] = ["spoken", "typed", "reply", "notice"]
-STATUS_LINES: list[str] = ["agent", "action", "error", "retry"]
+STATUS_LINES: list[str] = ["agent", "action", "error"]
 
 # The component sets and their variant properties: each combination must exist.
 COMPONENT_SETS: dict[str, list[dict[str, str]]] = {
@@ -239,7 +239,7 @@ def rules() -> list[Rule]:
 
     status: str = f"{PAGE_COMPONENTS} > StatusArea"
     for line in STATUS_LINES:
-        line_address: str = f"{status} > retry" if line == "retry" else f"{status} > lines > {line}"
+        line_address: str = f"{status} > lines > {line}"
         result += _text(token=f"status.{line}", address=line_address, use=f"the status line {line}")
         result.append(Rule(token=f"status.{line}.lineHeight", address=line_address, prop=Prop.LINE_HEIGHT,
                            use=f"the line height of the status line {line}"))

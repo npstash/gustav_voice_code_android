@@ -68,6 +68,7 @@ import io.github.npstash.gustav.voicecode.core.view.SettingError
 import io.github.npstash.gustav.voicecode.core.view.SettingValue
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
+import io.github.npstash.gustav.voicecode.theme.Design
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -194,7 +195,6 @@ class ScreensTest {
         // The device in use and each other device of the list.
         rule.onNodeWithText(text = "Car").assert(matcher = hasStateDescription(value = "in use"))
         rule.onAllNodesWithText(text = "Automatic")[1].assertIsSelected()
-        rule.onNodeWithText(text = "Try now").assertDoesNotExist()
         picture(name = "conversation")
         rule.onNodeWithContentDescription(label = "Connection").performClick()
         rule.onNodeWithText(text = "Speakerphone").performClick()
@@ -223,20 +223,14 @@ class ScreensTest {
             conversation = ConversationState(
                 connection = ConnectionState.Reconnecting,
                 connectionMessage = "The service is not available: HTTP 502",
-                canRetry = true,
             ),
         )
         rule.onNodeWithText(text = "Reconnecting").assertIsDisplayed()
         rule.onNodeWithText(text = "The service is not available: HTTP 502").assertIsDisplayed()
         rule.onNodeWithContentDescription(label = "Send").assertIsNotEnabled()
         picture(name = "conversation_reconnecting")
-        // While the app waits for the next login, the view offers the login at once.
-        rule.onNodeWithText(text = "Try now").performClick()
         rule.onNodeWithContentDescription(label = "Connection").performClick()
-        assertEquals(
-            expected = listOf(ConversationAction.Connect.toString(), ConversationAction.Disconnect.toString()),
-            actual = actions,
-        )
+        assertEquals(expected = listOf(ConversationAction.Disconnect.toString()), actual = actions)
     }
 
     @Test
@@ -480,13 +474,10 @@ class ScreensTest {
             view = AppView.Conversation,
             conversation = ConversationState(
                 connection = ConnectionState.Reconnecting,
-                connectionMessage = "No connection. The app waits for the network or for Try now.",
-                canRetry = true,
+                connectionMessage = "No connection. The app waits for the network.",
             ),
         )
-        rule.onNodeWithText(text = "No connection. The app waits for the network or for Try now.").assertIsDisplayed()
-        rule.onNodeWithText(text = "Try now").performClick()
-        assertEquals(expected = listOf(ConversationAction.Connect.toString()), actual = actions)
+        rule.onNodeWithText(text = "No connection. The app waits for the network.").assertIsDisplayed()
     }
 
     @Test
@@ -511,12 +502,11 @@ class ScreensTest {
         val before: Dp = top()
         state.value = connected.copy(
             connection = ConnectionState.Reconnecting,
-            connectionMessage = "No connection. The app waits for the network or for Try now. A long reason takes more than one line.",
-            canRetry = true,
+            connectionMessage = "No connection. The app waits for the network. A long reason takes more than one line.",
         )
         rule.waitForIdle()
         rule.onNodeWithText(text = "Reads the test files").assertIsDisplayed()
-        rule.onNodeWithText(text = "Try now").assertIsDisplayed()
+        rule.onNodeWithText(text = "A long reason", substring = true).assertIsDisplayed()
         assertEquals(expected = before, actual = top())
     }
 
@@ -531,7 +521,7 @@ class ScreensTest {
     /** Draws the view Conversation with three status lines and a long error, and checks the heights of the status area. */
     private fun checkStatusArea(fontScale: Float) {
         val density: Density = scaledDensity(fontScale = fontScale)
-        val error: String = "No connection. The app waits for the network or for Try now. A long reason takes more than one line."
+        val error: String = "No connection. The app waits for the network. A long reason takes more than one line."
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides density) {
                 AppUi(
@@ -539,7 +529,6 @@ class ScreensTest {
                     conversation = connected.copy(
                         connection = ConnectionState.Reconnecting,
                         connectionMessage = error,
-                        canRetry = true,
                     ),
                     commands = commands,
                     devices = devices,
@@ -556,8 +545,9 @@ class ScreensTest {
         val line: Dp = with(density) { STATUS_LINE_HEIGHT.toDp() }
         val tolerance: Dp = 1.dp
         val errorBounds: DpRect = rule.onNodeWithText(text = error).getUnclippedBoundsInRoot()
-        // The node of "Try now" is its clickable area.
-        val retryBounds: DpRect = rule.onNodeWithText(text = "Try now").getUnclippedBoundsInRoot()
+        // The status area starts at the line of the agent and ends one gap above the row of the buttons.
+        val areaTop: Dp = rule.onNodeWithText(text = "claude · ", substring = true).getUnclippedBoundsInRoot().top
+        val areaBottom: Dp = rule.onNodeWithContentDescription(label = "Connection").getUnclippedBoundsInRoot().top - Design.Screen.gap
         // The latest action is one line that cannot grow.
         val oneLine: DpRect = rule.onNodeWithText(text = "Reads the test files").getUnclippedBoundsInRoot()
         val errorHeight: Dp = errorBounds.bottom - errorBounds.top
@@ -567,17 +557,17 @@ class ScreensTest {
             message = "the error has the height $errorHeight, the line of the latest action has ${oneLine.bottom - oneLine.top}",
         )
         assertTrue(
-            actual = (retryBounds.bottom - retryBounds.top - line * STATUS_LINES).value in -tolerance.value..tolerance.value,
-            message = "Try now has the height ${retryBounds.bottom - retryBounds.top}, the status area has ${line * STATUS_LINES}",
+            actual = (areaBottom - areaTop - line * STATUS_LINES).value in -tolerance.value..tolerance.value,
+            message = "the status area has the height ${areaBottom - areaTop}, three lines have ${line * STATUS_LINES}",
         )
         assertTrue(
-            actual = errorBounds.bottom <= retryBounds.bottom + tolerance,
-            message = "the error ends at ${errorBounds.bottom}, the status area at ${retryBounds.bottom}",
+            actual = errorBounds.bottom <= areaBottom + tolerance,
+            message = "the error ends at ${errorBounds.bottom}, the status area at $areaBottom",
         )
     }
 
     @Test
-    fun aLongErrorStaysOneLineAndTryNowHasTheHeightOfTheStatusArea() {
+    fun aLongErrorStaysOneLineAndTheStatusAreaHasThreeLines() {
         checkStatusArea(fontScale = 1f)
     }
 

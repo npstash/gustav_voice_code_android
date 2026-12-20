@@ -37,9 +37,6 @@ data class EntryDelivery(
     val reason: String? = null,
 )
 
-/** The label of the action that starts the next login at once, while the app waits for it. */
-const val RETRY_TEXT: String = "Try now"
-
 data class ConversationEntry(
     val id: Long?,
     val kind: EntryKind,
@@ -77,8 +74,6 @@ data class ConversationState(
     val voiceOn: Boolean = true,
     /** A call of the phone or of another app has the audio. */
     val callActive: Boolean = false,
-    /** The app waits for the next login: Connect gives the login at once. */
-    val canRetry: Boolean = false,
     val conversationState: ConversationPhase? = null,
     val agent: String? = null,
     val agentState: AgentState? = null,
@@ -165,7 +160,6 @@ class ConversationLogic(
                         micOn = current.micOn,
                         voiceOn = current.voiceOn,
                         callActive = current.callActive,
-                        canRetry = current.waiting,
                     )
                 }
             }

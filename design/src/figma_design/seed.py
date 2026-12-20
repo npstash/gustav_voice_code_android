@@ -556,7 +556,6 @@ def components_page() -> Library:
                 text(name="action", content="Reads the file Theme.kt", size=12, style="Italic", color=STATUS_TEXT, line_height=16),
                 text(name="error", content="The service is not available", size=12, color=THEME["error"], line_height=16),
             ]),
-            text(name="retry", content="Try now", size=12, style="SemiBold", color=THEME["primary"], line_height=16),
         ])
 
     nav_bar: Box = Box(

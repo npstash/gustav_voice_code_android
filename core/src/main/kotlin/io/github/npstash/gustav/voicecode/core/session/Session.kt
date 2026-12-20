@@ -84,12 +84,10 @@ data class SessionState(
     val voiceOn: Boolean = true,
     /** A call of the phone or of another app has the audio. */
     val callActive: Boolean = false,
-    /** The app waits for the next login: a connect of the user gives the login at once. */
-    val waiting: Boolean = false,
 )
 
 /** The message of the state while the app makes no timed try to connect. */
-const val IDLE_TEXT: String = "No connection. The app waits for the network or for Try now."
+const val IDLE_TEXT: String = "No connection. The app waits for the network."
 
 sealed interface ConnectStart {
     data object Started : ConnectStart
@@ -226,7 +224,7 @@ class Session(
     private var requestCount: Int = 0
     private var lastLogin: Duration? = null
 
-    /** Ends a wait for the next login: the network changed, or the user selected Connect. */
+    /** Ends a wait for the next login: the network changed. */
     private val wake: Channel<Unit> = Channel(capacity = Channel.CONFLATED)
 
     /** The time of a change of the network that no wait used yet. */
@@ -268,13 +266,9 @@ class Session(
         }
     }
 
-    /**
-     * Starts a connect, if the configuration has each value that a connect needs.
-     * While the app waits for the next login, the login starts at once.
-     */
+    /** Starts a connect, if the configuration has each value that a connect needs. */
     fun connect(): ConnectStart {
         if (job?.isActive == true) {
-            wake.trySend(Unit)
             return ConnectStart.Active
         }
         val missing: List<ConfigKey> = configuration.load().config.missingForConnect
@@ -472,7 +466,7 @@ class Session(
 
     /**
      * The wait after a try that failed. After the time of the timed tries, the app makes no timed try: it waits
-     * for a change of the network or for the user, and the processor can sleep.
+     * for a change of the network, and the processor can sleep.
      */
     private suspend fun rest(config: AppConfig) {
         val now: Duration = clock.elapsed()
@@ -485,15 +479,14 @@ class Session(
         val last: Duration? = lastLogin
         networkChange = null
         while (wake.tryReceive().isSuccess) {
-            // A connect of the user outside of a wait starts nothing.
+            // A change of the network before this wait is in networkChange.
         }
         if (change == null || last == null || change < last) {
-            log.warning(message = "The timed tries to connect end: the app waits for the network or for the user")
+            log.warning(message = "The timed tries to connect end: the app waits for the network")
             publish(
                 state = mutableState.value.copy(
                     connection = ConnectionState.Reconnecting,
                     message = IDLE_TEXT,
-                    waiting = true,
                 ),
             )
             foreground.setIdle(idle = true)
@@ -502,7 +495,6 @@ class Session(
             } finally {
                 foreground.setIdle(idle = false)
                 networkChange = null
-                mutableState.value = mutableState.value.copy(waiting = false)
             }
         }
         log.info(message = "The tries to connect start again")
@@ -519,20 +511,19 @@ class Session(
     }
 
     /**
-     * Waits for the next login. A change of the network and a connect of the user end the wait. A change of the
-     * network during the try before gives no wait.
+     * Waits for the next login. A change of the network ends the wait. A change of the network during the try
+     * before gives no wait.
      */
     private suspend fun pause(duration: Duration) {
         val change: Duration? = networkChange
         val last: Duration? = lastLogin
         networkChange = null
         while (wake.tryReceive().isSuccess) {
-            // A connect of the user outside of a wait starts nothing.
+            // A change of the network before this wait is in networkChange.
         }
         if (change != null && last != null && change >= last) {
             return
         }
-        mutableState.value = mutableState.value.copy(waiting = true)
         try {
             coroutineScope {
                 val timer: Job = launch { clock.wait(duration = duration) }
@@ -546,7 +537,6 @@ class Session(
             }
         } finally {
             networkChange = null
-            mutableState.value = mutableState.value.copy(waiting = false)
         }
     }
 

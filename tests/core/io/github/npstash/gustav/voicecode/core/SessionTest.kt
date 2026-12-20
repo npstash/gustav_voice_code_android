@@ -1230,28 +1230,28 @@ class SessionTest {
     }
 
     @Test
-    fun aChangeOfTheNetworkAndAConnectOfTheUserGiveALoginAtOnce() = runTest {
+    fun aChangeOfTheNetworkGivesALoginAtOnceAndAConnectOfTheUserDoesNot() = runTest {
         val setup = Setup(scope = this)
         fun logins(): Int = setup.app.link.count(call = "login")
         repeat(times = 4) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
         setup.app.link.loginAnswers += null
-        assertFalse(actual = setup.state.waiting)
         setup.app.core.session.connect()
         advanceTimeBy(delayTime = 6.seconds)
         // The app waits 10 s for the third login.
         assertEquals(expected = 2, actual = logins())
-        assertTrue(actual = setup.state.waiting)
-        assertTrue(actual = setup.app.core.conversation.state.value.canRetry)
 
         // The network returns: the login comes at once.
         setup.app.network.change()
         runCurrent()
         assertEquals(expected = 3, actual = logins())
 
-        // The user selects Connect during the next wait: the login comes at once.
+        // The user selects Connect during the next wait: no login comes. A change of the network gives it at once.
         advanceTimeBy(delayTime = 2.seconds)
         assertEquals(expected = 3, actual = logins())
         assertEquals(expected = ConnectStart.Active, actual = setup.app.core.session.connect())
+        runCurrent()
+        assertEquals(expected = 3, actual = logins())
+        setup.app.network.change()
         runCurrent()
         assertEquals(expected = 4, actual = logins())
 
@@ -1259,8 +1259,6 @@ class SessionTest {
         // this time: the Connect starts nothing, and the change of the network gives the next login with no wait.
         advanceTimeBy(delayTime = 31.seconds)
         assertEquals(expected = 5, actual = logins())
-        assertFalse(actual = setup.state.waiting)
-        assertFalse(actual = setup.app.core.conversation.state.value.canRetry)
         setup.app.core.session.connect()
         advanceTimeBy(delayTime = 3.seconds)
         setup.app.network.change()
@@ -1276,7 +1274,6 @@ class SessionTest {
         setup.app.core.session.connect()
         advanceTimeBy(delayTime = 1.minutes)
         assertEquals(expected = 6, actual = logins())
-        assertFalse(actual = setup.state.waiting)
     }
 
     @Test
@@ -1300,7 +1297,7 @@ class SessionTest {
     }
 
     @Test
-    fun theTimedTriesStopAfterFiveMinutesAndANetworkChangeOrTheUserStartsOneRound() = runTest {
+    fun theTimedTriesStopAfterFiveMinutesAndANetworkChangeStartsOneRound() = runTest {
         val setup = Setup(scope = this)
         fun logins(): Int = setup.app.link.count(call = "login")
         repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
@@ -1314,17 +1311,15 @@ class SessionTest {
         assertEquals(expected = 13, actual = logins())
         assertEquals(expected = "idle:true", actual = setup.app.foreground.calls.last())
         assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
-        assertEquals(expected = "No connection. The app waits for the network or for Try now.", actual = setup.state.message)
-        assertTrue(actual = setup.state.waiting)
+        assertEquals(expected = "No connection. The app waits for the network.", actual = setup.state.message)
         assertTrue(actual = setup.app.foreground.running)
         advanceTimeBy(delayTime = 2.hours)
         assertEquals(expected = 13, actual = logins())
         runCurrent()
         assertEquals(
-            expected = "No connection. The app waits for the network or for Try now.",
+            expected = "No connection. The app waits for the network.",
             actual = setup.app.core.conversation.state.value.connectionMessage,
         )
-        assertTrue(actual = setup.app.core.conversation.state.value.canRetry)
 
         // The network returns: one round of REJOIN_ROUND_TIME (1 min) with the waits from 5 s, then no try again.
         setup.app.network.change()
@@ -1337,9 +1332,14 @@ class SessionTest {
         assertEquals(expected = 18, actual = logins())
         assertEquals(expected = "idle:true", actual = setup.app.foreground.calls.last { it.startsWith("idle") })
 
-        // The user selects Try now: the next round. A try that works ends it.
+        // A Connect of the user in the idle state starts no login.
         setup.app.link.loginAnswers.clear()
         setup.app.core.conversation.onAction(ConversationAction.Connect)
+        runCurrent()
+        assertEquals(expected = 18, actual = logins())
+
+        // The network changes again: the next round. A try that works ends it.
+        setup.app.network.change()
         runCurrent()
         assertEquals(expected = 19, actual = logins())
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
@@ -1352,7 +1352,7 @@ class SessionTest {
         val lost: Int = logins()
         setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
         advanceTimeBy(delayTime = 4.minutes)
-        assertFalse(actual = setup.state.waiting && setup.state.message == "No connection. The app waits for the network or for Try now.")
+        assertFalse(actual = setup.state.message == "No connection. The app waits for the network.")
         assertTrue(actual = logins() - lost >= 10)
         advanceTimeBy(delayTime = 2.hours)
         val stopped: Int = logins()

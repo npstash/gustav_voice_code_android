@@ -63,7 +63,6 @@ object Design {
         val agent: TextStyle = text(Tokens.statusAgentSize, Tokens.statusAgentWeight, Tokens.statusAgentColor, Tokens.statusAgentItalic, Tokens.statusAgentLineHeight)
         val action: TextStyle = text(Tokens.statusActionSize, Tokens.statusActionWeight, Tokens.statusActionColor, Tokens.statusActionItalic, Tokens.statusActionLineHeight)
         val error: TextStyle = text(Tokens.statusErrorSize, Tokens.statusErrorWeight, Tokens.statusErrorColor, Tokens.statusErrorItalic, Tokens.statusErrorLineHeight)
-        val retry: TextStyle = text(Tokens.statusRetrySize, Tokens.statusRetryWeight, Tokens.statusRetryColor, Tokens.statusRetryItalic, Tokens.statusRetryLineHeight)
 
         /** The height of one line of the status area: the largest line height of its lines. */
         val lineHeight: Float = maxOf(Tokens.statusAgentLineHeight, Tokens.statusActionLineHeight, Tokens.statusErrorLineHeight)

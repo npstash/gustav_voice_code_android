@@ -2,6 +2,7 @@ package io.github.npstash.gustav.voicecode.core.view
 
 import io.github.npstash.gustav.voicecode.core.config.BACKGROUNDS
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
+import io.github.npstash.gustav.voicecode.core.config.LIVE_KEYS
 import io.github.npstash.gustav.voicecode.core.config.Configuration
 import io.github.npstash.gustav.voicecode.core.config.LoadedConfig
 import io.github.npstash.gustav.voicecode.core.config.SetResult
@@ -41,8 +42,11 @@ sealed interface SettingsAction {
     data class Reset(val key: ConfigKey) : SettingsAction
 }
 
-/** The logic of the view Settings: shows and changes the local configuration. */
-class SettingsLogic(private val configuration: Configuration) {
+/**
+ * The logic of the view Settings: shows and changes the local configuration. ``onChange`` gets each key whose value
+ * was written.
+ */
+class SettingsLogic(private val configuration: Configuration, private val onChange: (ConfigKey) -> Unit = {}) {
     private val mutableState: MutableStateFlow<SettingsState> = MutableStateFlow(SettingsState())
 
     val state: StateFlow<SettingsState> = mutableState.asStateFlow()
@@ -63,9 +67,9 @@ class SettingsLogic(private val configuration: Configuration) {
         when (result) {
             is SetResult.Written -> show(
                 extra = emptyList(),
-                // The background applies at once.
-                pendingConnect = mutableState.value.pendingConnect || key != ConfigKey.Background,
-            )
+                // The background and the guard apply at once.
+                pendingConnect = mutableState.value.pendingConnect || key !in LIVE_KEYS,
+            ).also { onChange(key) }
             is SetResult.NotValid -> show(
                 extra = listOf(SettingError(key = key, reason = result.reason)),
                 pendingConnect = mutableState.value.pendingConnect,

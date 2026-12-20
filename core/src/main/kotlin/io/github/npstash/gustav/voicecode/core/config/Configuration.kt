@@ -22,10 +22,33 @@ enum class ConfigKey(val wireName: String, val secret: Boolean = false) {
     RejoinIntervalS(wireName = "rejoin_interval_s"),
     ChatEntriesMax(wireName = "chat_entries_max"),
     Background(wireName = "background"),
+    GuardEnabled(wireName = "guard_enabled"),
+    GuardPhrase(wireName = "guard_phrase"),
 }
 
 /** The backgrounds of the view Conversation. */
 val BACKGROUNDS: List<String> = listOf("flames", "plain")
+
+/** The values of the guard: the configuration of the service, on or off. */
+const val GUARD_SERVICE: String = "service"
+val GUARD_CHOICES: List<String> = listOf(GUARD_SERVICE, "on", "off")
+
+/** The keys whose change applies at once, without a new connect. */
+val LIVE_KEYS: Set<ConfigKey> = setOf(ConfigKey.Background, ConfigKey.GuardEnabled, ConfigKey.GuardPhrase)
+
+/**
+ * Tells why the text is not a valid guard phrase, or null if it is valid. The phrase uses the syntax of Python: the
+ * check reads its named groups in the syntax of Java.
+ */
+fun guardPhraseProblem(text: String): String? {
+    val java: String = text.replace("(?P<", "(?<").replace(Regex("""\(\?P=(\w+)\)""")) { "\\k<${it.groupValues[1]}>" }
+    return try {
+        Regex(pattern = java)
+        null
+    } catch (error: IllegalArgumentException) {
+        "Must be a valid regular expression: ${error.message?.lineSequence()?.firstOrNull() ?: ""}"
+    }
+}
 
 enum class ValueSource {
     Default,
@@ -41,6 +64,10 @@ data class AppConfig(
     val rejoinInterval: Duration,
     val chatEntriesMax: Int,
     val background: String,
+    /** The guard on or off for the conversation of the app. Null: the configuration of the service. */
+    val guardEnabled: Boolean?,
+    /** The guard phrase for the conversation of the app. Empty: the configuration of the service. */
+    val guardPhrase: String,
 ) {
     /** The keys that a connect needs and that have no value. */
     val missingForConnect: List<ConfigKey>
@@ -52,7 +79,8 @@ data class AppConfig(
 
     override fun toString(): String =
         "AppConfig(serviceUrl=$serviceUrl, user=$user, loginTimeout=$loginTimeout, " +
-            "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax, background=$background)"
+            "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax, background=$background, " +
+            "guardEnabled=$guardEnabled, guardPhrase=$guardPhrase)"
 }
 
 /** The effective value of one key as text, and the file that gives it. */
@@ -200,6 +228,12 @@ class Configuration(private val store: ConfigStore) {
         rejoinInterval = number(values = values, key = ConfigKey.RejoinIntervalS).seconds,
         chatEntriesMax = number(values = values, key = ConfigKey.ChatEntriesMax).toInt(),
         background = values.getValue(ConfigKey.Background).content,
+        guardEnabled = when (values.getValue(ConfigKey.GuardEnabled).content) {
+            "on" -> true
+            "off" -> false
+            else -> null
+        },
+        guardPhrase = values.getValue(ConfigKey.GuardPhrase).content,
     )
 
     private fun number(values: Map<ConfigKey, JsonPrimitive>, key: ConfigKey): Double =
@@ -215,8 +249,8 @@ class Configuration(private val store: ConfigStore) {
     }
 
     private fun fromText(key: ConfigKey, text: String): JsonElement = when (key) {
-        ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Background -> JsonPrimitive(text.trim())
-        ConfigKey.Password -> JsonPrimitive(text)
+        ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Background, ConfigKey.GuardEnabled -> JsonPrimitive(text.trim())
+        ConfigKey.Password, ConfigKey.GuardPhrase -> JsonPrimitive(text)
         ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS, ConfigKey.ChatEntriesMax ->
             text.trim().toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(text)
     }
@@ -232,6 +266,10 @@ class Configuration(private val store: ConfigStore) {
         ConfigKey.Background -> checkText(element = element) { text ->
             if (text in BACKGROUNDS) null else "Must be ${BACKGROUNDS.joinToString(separator = " or ")}"
         }
+        ConfigKey.GuardEnabled -> checkText(element = element) { text ->
+            if (text in GUARD_CHOICES) null else "Must be ${GUARD_CHOICES.joinToString(separator = ", ")}"
+        }
+        ConfigKey.GuardPhrase -> checkText(element = element) { text -> if (text.isEmpty()) null else guardPhraseProblem(text = text) }
         ConfigKey.LoginTimeoutS -> checkNumber(element = element, min = 1.0, max = 60.0, integer = false)
         ConfigKey.RejoinIntervalS -> checkNumber(element = element, min = 1.0, max = 300.0, integer = false)
         ConfigKey.ChatEntriesMax -> checkNumber(element = element, min = 50.0, max = 5000.0, integer = true)

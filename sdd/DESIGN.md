@@ -373,7 +373,7 @@ Section 11 gives the limits of these rules.
 | Interface | Use by the app |
 | --- | --- |
 | Login endpoint (`POST /v1/login`) | The module `transport` sends `LoginRequest` with the user ID and the password. It gets `LoginResult`: the address of the LiveKit server, the room, the identity and the token. `401` gives "login failed", `429` gives "blocked" with the time of `retry_after_s` or of the header `Retry-After`, `400` gives the message of the service and no new try. `503`, each other status, an answer that is not valid and a network error give "not available" and a rejoin (REQ-001, REQ-004). The login goes only to an `https://` address. |
-| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.hold` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service. |
+| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It sets its participant attributes `voice_code.hold`, `voice_code.guard_enabled` and `voice_code.guard_phrase`. It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service. |
 
 - The schemas of the messages are in the design of the project gustav_voice_code, section 8.9. The module `core` has their Kotlin types.
 - The app sends Hello after each join (flow 7.1). It sends no other call before the answer `Welcome`.
@@ -385,9 +385,10 @@ Section 11 gives the limits of these rules.
 - The service joins while the app is in the room: the app sends Hello, because the service sends nothing before it. During a reconnect of the SDK, the Hello after the reconnect does this.
 - The two events can come in the other order. If the service leaves less than SERVICE_RETURN_WAIT (5 s) after its join, the app sends Hello at once: an answer shows that the service is there; an error gives a new login.
 - An RPC error of the service gives its message in the view of the call.
-- The app sends `voice_code.hold` with `active` true when the voice gate closes or the user switches the voice off, and with `active` false when both allow speech again (flow 7.9). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The hold of the service ends at each Hello and at each end of the connection: the app sends it again after each `Welcome` while it applies. The changes of the hold go out in their order. A call with the error `no_hello` gets a new Hello as each other call.
-- The app sends `voice_code.replay` with the ID of a conversation entry and `active`. The item `state` shows the entry in the field `replay` while the replay plays or waits. A refused start gives its message at the entry. A service before the version 0.2.0 refuses the call, and speaks after a hold what came during it.
-- A service before the version 0.1.3 of the room side refuses the hold with `bad_request` (2001); an SDK without the method gives the RPC error 1400. The app writes one INFO line for the first one and continues: the muted playback and the muted track still apply. Each other error of a hold gives a WARNING.
+- The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (flow 7.9). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order.
+- The app sets all three attributes before each Hello: a new participant of the app has no attributes. The service applies them at each Hello and at each change after it. An empty value is no value.
+- The attributes `voice_code.guard_enabled` and `voice_code.guard_phrase` carry APP_GUARD and APP_GUARD_PHRASE (REQ-030): `true`, `false` or empty for `service`, and the phrase or empty. A change in the view Settings sets them at once during a connection.
+- The app sends `voice_code.replay` with the ID of a conversation entry and `active`. The item `state` shows the entry in the field `replay` while the replay plays or waits. A refused start gives its message at the entry. A service before the version 0.2.0 refuses the call.
 - The item `state` of the service has the field `hold`. The views do not use it (section 8.3).
 - A Hello after a join that the service refuses with `unsupported_protocol` (2003) gives the state `Failed` with its message and no new try. A Hello with the error `bad_request` (2001) comes again after HELLO_RETRY_WAIT (1 s), up to HELLO_TRIES (3) tries: the service gives it while it does not see the app in the room. The RPC error 1400 (method not supported) gets the same tries: the service joined and did not register its methods yet. After the tries, and after each other error of Hello, the app leaves the room and joins again. A Hello in a room that the app did not leave (after a reconnect of the SDK or a join of the service) that fails or is refused, also with 2003, gives the same rejoin. A Hello for a call with the error `no_hello` that fails or is refused only gives the call its error.
 - The view Conversation shows a typed command at once, as an entry of the app with its `request`. The `entry` of the service with the kind `typed` and the same text takes its place, also an entry of the history; of two such entries of the history, the newest one. A `delivery` item goes to the entry of its `request`. The service can cut or change the text: when the delivery ends and a `typed` entry of the service came after the entry of the app, that entry gets the delivery result and the entry of the app goes away.
@@ -525,7 +526,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | --- | --- |
 | `values` | Each key of section 8.1: its effective value, and `default` or `local`. The password only as set or not set |
 | `errors` | The reason of each value that is not valid, of a local file that is not valid or that the app cannot read ("The local file cannot be read: " and the reason), of a value that the app did not write ("The local file cannot be written: " and the reason), and of each missing value that a connect needs |
-| `pendingConnect` | A change waits for the next login. The view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of the background applies at once |
+| `pendingConnect` | A change waits for the next login. The view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of the background or of the guard applies at once |
 | `background` | BACKGROUND (`flames`) |
 
 | Action | Effect |
@@ -721,7 +722,7 @@ sequenceDiagram
     end
 ```
 
-- The session reads the effective configuration before each login, also a login of a rejoin (REQ-025): a change applies at the next login, also at an automatic one. The view Conversation takes CHAT_ENTRIES_MAX only at a Connect of the user.
+- The session reads the effective configuration before each login, also a login of a rejoin (REQ-025): a change applies at the next login, also at an automatic one. A change of APP_GUARD or APP_GUARD_PHRASE sets the attributes at once during a connection (REQ-030). The view Conversation takes CHAT_ENTRIES_MAX only at a Connect of the user.
 
 ### 7.6 A second receiver
 
@@ -812,8 +813,8 @@ sequenceDiagram
     U->>UI: Voice, off
     UI->>SES: SetVoice(off), through the view logic
     SES->>ROOM: mute the microphone
-    SES->>ROOM: RPC voice_code.hold (active true)
-    ROOM->>VC: RPC voice_code.hold
+    SES->>ROOM: attribute voice_code.hold true
+    ROOM->>VC: participant attributes
     SES->>ROOM: voice off
     ROOM->>AUD: voice off
     AUD->>SYS: stop the device switch: the mode, the focus and the voice link end
@@ -826,8 +827,8 @@ sequenceDiagram
     AUD->>SYS: start the device switch, select the device of the choice
     SYS-->>AUD: the route is the headphones
     SES->>ROOM: unmute the microphone, if its setting is on
-    SES->>ROOM: RPC voice_code.hold (active false)
-    ROOM->>VC: RPC voice_code.hold
+    SES->>ROOM: attribute voice_code.hold false
+    ROOM->>VC: participant attributes
 ```
 
 - The service speaks nothing of the time with the voice off. The user can replay an entry (REQ-028).
@@ -850,16 +851,16 @@ sequenceDiagram
     AUD->>AOG: closed
     AOG-->>SES: closed, through VoiceGate
     SES->>ROOM: mute the microphone
-    SES->>ROOM: RPC voice_code.hold (active true)
-    ROOM->>VC: RPC voice_code.hold
+    SES->>ROOM: attribute voice_code.hold true
+    ROOM->>VC: participant attributes
     AOG-->>ROOM: closed: mute the playback of the SDK
     SYS-->>AUD: the call takes the voice link
     SYS-->>AUD: audio mode normal
     AUD->>AOG: open
     AOG-->>SES: open, through VoiceGate
     SES->>ROOM: unmute the microphone, if its setting is on
-    SES->>ROOM: RPC voice_code.hold (active false)
-    ROOM->>VC: RPC voice_code.hold
+    SES->>ROOM: attribute voice_code.hold false
+    ROOM->>VC: participant attributes
     AOG-->>ROOM: open: play the track speech again
     opt the call closed the voice link
         AUD->>SYS: select the speaker, then the headphones after 1 s
@@ -871,7 +872,7 @@ sequenceDiagram
 - An ask that does not open the link gives the next asks of CALL_RESTORE_WAITS. After the last one, the app leaves the headphones alone.
 - A call of another app shows as a loss of the audio focus for a time or as a recording of another app, in place of the audio mode. The steps are the same.
 - With the voice off, the hold is active already: the call sends nothing. During the call the voice cannot go on.
-- A `Welcome` during the call: the session sends the hold again (section 6.1).
+- A Hello during the call: the attributes before it carry the hold (section 6.1).
 
 ### 7.10 A lost connection with a rejoin
 
@@ -937,6 +938,8 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | `rejoin_interval_s` | number | 5: REJOIN_INTERVAL | 1 to 300 |
 | `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
 | `background` | string | `flames`: BACKGROUND | `flames` or `plain` |
+| `guard_enabled` | string | `service`: APP_GUARD | `service`, `on` or `off` |
+| `guard_phrase` | string | empty: APP_GUARD_PHRASE | Empty, or a valid regular expression: the check reads `(?P<name>` and `(?P=name)` of Python in the syntax of Java |
 
 - The local file can exist and not be readable: no permission (e.g. a file that another user of the system put there), an input error, a text that is not UTF-8, or a folder with the name of the file. The config files then give the reason, with the path and the error of the system and nothing of the content. The configuration uses the default values and gives the problem "The local file cannot be read: " with the reason. The app starts; a Connect shows the missing values (REQ-026).
 - A key of the local file that the defaults do not have has no effect. No view shows it, and a write keeps it.

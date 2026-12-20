@@ -203,7 +203,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-025 — Settings
 
 - **Trigger:** The user changes a value in the view Settings (UI-04).
-- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. The view shows for each value if it is a default value or a local value.
+- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of BACKGROUND, APP_GUARD or APP_GUARD_PHRASE applies at once. The view shows for each value if it is a default value or a local value.
 - **Exception Flow:** A value is not valid → the app shows the reason and keeps the old value.
 
 #### REQ-026 — Configuration not valid
@@ -218,6 +218,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-027 — Secrets of the app
 
 - **Basic Flow:** The app shall not show the password and the token, and shall not write them to a log. The view Settings shows only if a password is set.
+
+#### REQ-030 — Guard of the spoken commands
+
+- **Basic Flow:** The app shall give the service APP_GUARD (`service`) and APP_GUARD_PHRASE (empty) for its conversation. The service uses them in place of its own guard, from the next spoken command. A change applies at once, also during a connection.
+- **Alternative Flow:** APP_GUARD is `service`, or APP_GUARD_PHRASE is empty → the service uses the value of its own configuration.
+- **Exception Flow:** APP_GUARD_PHRASE is not a valid regular expression → the app shows the reason and keeps the old value (REQ-025).
+- APP_GUARD_PHRASE uses the syntax of the regular expressions of Python, e.g. `(?P<command>...)` for the group of the command.
 
 ---
 
@@ -304,4 +311,6 @@ The layers above use auto layout where the app reads a gap, a padding or a direc
 | AUDIO_KEEP_MAX | 60 | s | — | Maximum time without a connection in which the audio of the call stays on |
 | CHAT_ENTRIES_MAX | 500 | entries | `chat_entries_max` | Conversation entries that the view Conversation keeps |
 | BACKGROUND | `flames` | — | `background` | The background of the view Conversation: `flames` or `plain`. It applies at once |
+| APP_GUARD | `service` | — | `guard_enabled` | The guard of the spoken commands: `service` (the configuration of the service), `on` or `off`. It applies at once |
+| APP_GUARD_PHRASE | empty | — | `guard_phrase` | The guard phrase as a Python regular expression. Empty: the phrase of the service. It applies at once |
 | CHANNEL_REPLAY_MAX | 2000 | items | — | Items of the current connection that a new receiver of the content channel gets first |

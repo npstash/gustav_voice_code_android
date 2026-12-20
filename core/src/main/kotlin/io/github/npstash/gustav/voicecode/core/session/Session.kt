@@ -24,7 +24,6 @@ import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.ContentPlace
 import io.github.npstash.gustav.voicecode.core.model.Hello
-import io.github.npstash.gustav.voicecode.core.model.Hold
 import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.Parsed
 import io.github.npstash.gustav.voicecode.core.model.ROOM_PROTOCOL
@@ -34,6 +33,7 @@ import io.github.npstash.gustav.voicecode.core.model.ServiceErrorCode
 import io.github.npstash.gustav.voicecode.core.model.TypedCommand
 import io.github.npstash.gustav.voicecode.core.model.Welcome
 import io.github.npstash.gustav.voicecode.core.model.Wire
+import io.github.npstash.gustav.voicecode.core.ports.AppAttribute
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.Clock
 import io.github.npstash.gustav.voicecode.core.ports.DisconnectReason
@@ -187,8 +187,8 @@ class Session(
     /** The items of another load that came while a Hello had no answer yet: they can be of its load. */
     private val pendingItems: ArrayDeque<LinkEvent.TextItem> = ArrayDeque()
 
-    /** The service refused a hold: the log has the line about it. */
-    private var holdRefused: Boolean = false
+    /** The hold of the participant attributes: the app can play no audio of the service, and the service drops its speech. */
+    private var holdActive: Boolean = false
 
     /**
      * Takes a change of the hold of the service while the session handles the events of the room. Active: the app
@@ -604,6 +604,8 @@ class Session(
             is JoinOutcome.NotPossible -> return Attempt.Stop(message = join.message)
             is JoinOutcome.Failed -> return Attempt.Retry(message = "The join of the room failed: ${join.message}")
         }
+        // The service applies the attributes at the Hello: no speech plays before a hold of this time.
+        holdActive = !audible
         return when (val hello: HelloResult = hello()) {
             is HelloResult.Welcomed, is HelloResult.Done -> {
                 // The service answered: only now the app switches the audio on and publishes the microphone.
@@ -669,6 +671,8 @@ class Session(
             if (hasEnded(connection = connection)) {
                 return HelloResult.Ended
             }
+            // A new participant of the app has no attributes: they go before each Hello.
+            sendAttributes()
             val outcome: RpcOutcome = link.call(method = RpcMethod.Hello, payload = helloPayload)
             if (hasEnded(connection = connection)) {
                 return HelloResult.Ended
@@ -724,10 +728,6 @@ class Session(
         if (serving != null) {
             applyMic()
         }
-        // The service starts each load without a hold.
-        if (!audible) {
-            holdSink?.invoke(true)
-        }
         val waiting: List<LinkEvent.TextItem> = pendingItems.toList()
         pendingItems.clear()
         // An item that is not of the new load is of no load that the app can get: it is dropped.
@@ -778,7 +778,8 @@ class Session(
                     // The speech of the service plays only when the app gets the track `speech` again.
                     withTimeoutOrNull(timeout = SPEECH_TRACK_WAIT) { speechTrack.first { it } }
                 }
-                sendHold(active = active)
+                holdActive = active
+                sendAttributes()
             }
         }
         val onHold: (Boolean) -> Unit = { active ->
@@ -831,17 +832,22 @@ class Session(
         }
     }
 
-    private suspend fun sendHold(active: Boolean) {
-        val outcome: RpcOutcome = callAfterHello(method = RpcMethod.Hold, payload = Wire.hold(hold = Hold(active = active)))
-        when {
-            outcome !is RpcOutcome.Error -> Unit
-            // A service of an earlier version has no hold: it refuses the call, or it has no such method.
-            outcome.code == ServiceErrorCode.BAD_REQUEST || outcome.code == RpcErrorCode.METHOD_NOT_SUPPORTED ->
-                if (!holdRefused) {
-                    holdRefused = true
-                    log.info(message = "The service has no hold of its outputs: ${outcome.message}")
-                }
-            else -> log.warning(message = "The hold of the outputs (active=$active) failed: ${outcome.message}")
+    /** Sets the participant attributes of the app: the hold and the guard values of the configuration. */
+    private fun sendAttributes() {
+        val config: AppConfig = configuration.load().config
+        link.setAttributes(
+            attributes = mapOf(
+                AppAttribute.HOLD to holdActive.toString(),
+                AppAttribute.GUARD_ENABLED to (config.guardEnabled?.toString() ?: ""),
+                AppAttribute.GUARD_PHRASE to config.guardPhrase,
+            ),
+        )
+    }
+
+    /** The guard values of the configuration changed: the service uses them from the next utterance. */
+    fun guardChanged() {
+        if (isJoined()) {
+            sendAttributes()
         }
     }
 

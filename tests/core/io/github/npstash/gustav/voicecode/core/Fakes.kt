@@ -5,6 +5,7 @@ import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.LoginResult
 import io.github.npstash.gustav.voicecode.core.channel.ContentReceiver
+import io.github.npstash.gustav.voicecode.core.ports.AppAttribute
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.AudioDevice
 import io.github.npstash.gustav.voicecode.core.ports.AudioDeviceKind
@@ -42,7 +43,8 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 
 const val DEFAULTS_JSON: String = """{"service_url": "", "user": "", "password": "",
-    "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500, "background": "flames"}"""
+    "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500, "background": "flames",
+    "guard_enabled": "service", "guard_phrase": ""}"""
 
 const val LOCAL_JSON: String =
     """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password"}"""
@@ -58,6 +60,12 @@ class FakeServiceLink : ServiceLink {
     val rpcCalls: MutableList<RpcCall> = mutableListOf()
     val loginRequests: MutableList<LoginRequest> = mutableListOf()
     val muted: MutableList<Boolean> = mutableListOf()
+
+    /** The participant attributes of each call of `setAttributes`, in their order. */
+    val attributes: MutableList<Map<String, String>> = mutableListOf()
+
+    /** The value of the hold in each call of `setAttributes`. */
+    fun holds(): List<String?> = attributes.map { it[AppAttribute.HOLD] }
 
     /** False: a change of the voice gives no event of the track `speech`. */
     var reportsSpeechTrack: Boolean = true
@@ -151,6 +159,11 @@ class FakeServiceLink : ServiceLink {
     override suspend fun setMicrophoneMuted(muted: Boolean) {
         calls += "mute:$muted"
         this.muted += muted
+    }
+
+    override fun setAttributes(attributes: Map<String, String>) {
+        calls += "attributes"
+        this.attributes += attributes
     }
 
     override suspend fun call(method: RpcMethod, payload: String): RpcOutcome {

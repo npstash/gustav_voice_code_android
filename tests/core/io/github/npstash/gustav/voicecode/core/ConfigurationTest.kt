@@ -25,6 +25,8 @@ class ConfigurationTest {
         assertEquals(expected = 10.seconds, actual = loaded.config.loginTimeout)
         assertEquals(expected = 5.seconds, actual = loaded.config.rejoinInterval)
         assertEquals(expected = 500, actual = loaded.config.chatEntriesMax)
+        assertEquals(expected = null, actual = loaded.config.guardEnabled)
+        assertEquals(expected = "", actual = loaded.config.guardPhrase)
         assertTrue(actual = loaded.values.all { it.source == ValueSource.Default })
         assertEquals(
             expected = listOf(ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Password),
@@ -79,6 +81,8 @@ class ConfigurationTest {
             ConfigKey.LoginTimeoutS to listOf("1", "60", "2.5"),
             ConfigKey.RejoinIntervalS to listOf("1", "300"),
             ConfigKey.ChatEntriesMax to listOf("50", "5000"),
+            ConfigKey.GuardEnabled to listOf("service", "on", "off"),
+            ConfigKey.GuardPhrase to listOf("", "^gusta(v|w)(?P<command>.*)", "^go (?P<command>.*) (?P=command)$"),
         )
         val notValid: Map<ConfigKey, List<String>> = mapOf(
             ConfigKey.ServiceUrl to listOf(
@@ -92,6 +96,8 @@ class ConfigurationTest {
             ConfigKey.LoginTimeoutS to listOf("0", "61", "ten"),
             ConfigKey.RejoinIntervalS to listOf("0.5", "301"),
             ConfigKey.ChatEntriesMax to listOf("49", "5001", "100.5"),
+            ConfigKey.GuardEnabled to listOf("true", "yes", ""),
+            ConfigKey.GuardPhrase to listOf("(go", "[a-", "go)"),
         )
         for ((key, texts) in valid) {
             for (text in texts) {

@@ -110,8 +110,6 @@ object Wire {
 
     fun commandRun(run: CommandRun): String = json.encodeToString(CommandRun.serializer(), run)
 
-    fun hold(hold: Hold): String = json.encodeToString(Hold.serializer(), hold)
-
     fun replay(replay: Replay): String = json.encodeToString(Replay.serializer(), replay)
 
     private fun <T> parseOrNull(text: String, strategy: DeserializationStrategy<T>): T? =

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import io.github.npstash.gustav.voicecode.core.config.BACKGROUNDS
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
+import io.github.npstash.gustav.voicecode.core.config.GUARD_CHOICES
 import io.github.npstash.gustav.voicecode.core.config.ValueSource
 import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
@@ -42,6 +43,7 @@ import io.github.npstash.gustav.voicecode.theme.signalColors
 /** The values of a key that has a fixed list. */
 private fun choices(key: ConfigKey): List<String>? = when (key) {
     ConfigKey.Background -> BACKGROUNDS
+    ConfigKey.GuardEnabled -> GUARD_CHOICES
     else -> null
 }
 
@@ -175,6 +177,8 @@ private fun keyLabel(key: ConfigKey): String = when (key) {
     ConfigKey.RejoinIntervalS -> "Rejoin interval (s)"
     ConfigKey.ChatEntriesMax -> "Conversation entries"
     ConfigKey.Background -> "Background"
+    ConfigKey.GuardEnabled -> "Guard"
+    ConfigKey.GuardPhrase -> "Guard phrase (empty: the service)"
 }
 
 private fun keyboardType(key: ConfigKey): KeyboardType = when (key) {
@@ -182,5 +186,5 @@ private fun keyboardType(key: ConfigKey): KeyboardType = when (key) {
     ConfigKey.Password -> KeyboardType.Password
     ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS -> KeyboardType.Decimal
     ConfigKey.ChatEntriesMax -> KeyboardType.Number
-    ConfigKey.User, ConfigKey.Background -> KeyboardType.Ascii
+    ConfigKey.User, ConfigKey.Background, ConfigKey.GuardEnabled, ConfigKey.GuardPhrase -> KeyboardType.Ascii
 }

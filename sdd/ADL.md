@@ -283,3 +283,6 @@
 - 20261219-03 Nestor 4556174aabe6 The entry kind not_sent and its bubble are removed completely, from the code, the design import and the generated tokens; the owner removes the variant from the Figma file
 - 20261219-04 Opus-5.5 a9808333ab4c The app switches off the communication mode workaround of the SDK; its own silence keeps the audio mode for calls
 - 20261219-05 Nestor b753f35b2470 When the voice goes on, the app ends the hold of the service only after the track speech is back, or after SPEECH_TRACK_WAIT (2 s)
+- 20261220-01 Nestor b557e8424e89 The app has the settings guard (service, on or off) and guard phrase; a change applies at once, and service or an empty phrase uses the configuration of the service
+- 20261220-02 Nestor b557e8424e89 The app gives its hold and its guard values to the service as participant attributes, before each Hello and at each change; the RPC call of the hold is removed completely
+- 20261220-03 Nestor b557e8424e89 The guard phrase uses the syntax of Python; the app checks it with the named groups of Python read in the syntax of Java

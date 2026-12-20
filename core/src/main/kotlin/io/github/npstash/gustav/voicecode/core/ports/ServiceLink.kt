@@ -13,8 +13,19 @@ enum class RpcMethod(val wireName: String) {
     Hello(wireName = "voice_code.hello"),
     Typed(wireName = "voice_code.typed"),
     Run(wireName = "voice_code.run"),
-    Hold(wireName = "voice_code.hold"),
     Replay(wireName = "voice_code.replay"),
+}
+
+/** The participant attributes of the app. An empty value is no value. */
+object AppAttribute {
+    /** `true`: the service drops its speech. `false`: the service speaks. */
+    const val HOLD: String = "voice_code.hold"
+
+    /** `true` or `false`: the guard on or off. No value: the configuration of the service. */
+    const val GUARD_ENABLED: String = "voice_code.guard_enabled"
+
+    /** The guard phrase as a Python regular expression. No value: the configuration of the service. */
+    const val GUARD_PHRASE: String = "voice_code.guard_phrase"
 }
 
 sealed interface LoginOutcome {
@@ -118,4 +129,10 @@ interface ServiceLink {
     suspend fun setMicrophoneMuted(muted: Boolean)
 
     suspend fun call(method: RpcMethod, payload: String): RpcOutcome
+
+    /**
+     * Sets the participant attributes of the app in the room: each key of the map. An empty value removes the
+     * value of the key. Without a room, nothing changes. The room keeps the attributes until the app leaves it.
+     */
+    fun setAttributes(attributes: Map<String, String>)
 }

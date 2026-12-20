@@ -62,12 +62,6 @@ data class CommandRun(
     val value: String? = null,
 )
 
-/** Active: the service speaks nothing until the hold ends, and drops the speech of this time. */
-@Serializable
-data class Hold(
-    val active: Boolean,
-)
-
 /** Active: the service speaks the conversation entry with this ID again. Not active: it stops that. */
 @Serializable
 data class Replay(

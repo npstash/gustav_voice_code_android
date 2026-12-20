@@ -8,6 +8,7 @@ import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustav.voicecode.core.model.EntryItem
+import io.github.npstash.gustav.voicecode.core.ports.AppAttribute
 import io.github.npstash.gustav.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustav.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustav.voicecode.core.ports.LinkEvent
@@ -19,6 +20,7 @@ import io.github.npstash.gustav.voicecode.core.session.CallResult
 import io.github.npstash.gustav.voicecode.core.session.ConnectStart
 import io.github.npstash.gustav.voicecode.core.session.SessionState
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
+import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,11 +80,16 @@ class SessionTest {
         assertEquals(expected = ConnectStart.Active, actual = setup.app.core.session.connect())
         runCurrent()
 
-        // Each Connect starts with the voice off: the track stays muted and the service holds its speech.
+        // Each Connect starts with the voice off: the track stays muted, and the attributes before the Hello hold
+        // the speech of the service.
         assertEquals(
-            expected = listOf("voice:false", "login", "join", "call:voice_code.hello", "startAudio", "mute:true",
-                "call:voice_code.hold"),
+            expected = listOf("voice:false", "login", "join", "attributes", "call:voice_code.hello", "startAudio",
+                "mute:true", "attributes"),
             actual = setup.app.link.calls,
+        )
+        assertEquals(
+            expected = mapOf(AppAttribute.HOLD to "true", AppAttribute.GUARD_ENABLED to "", AppAttribute.GUARD_PHRASE to ""),
+            actual = setup.app.link.attributes.first(),
         )
         assertFalse(actual = setup.state.voiceOn)
         assertTrue(actual = setup.state.micOn)
@@ -312,8 +319,7 @@ class SessionTest {
         assertEquals(expected = CallResult.Done, actual = first)
         assertEquals(
             expected = listOf(
-                "voice_code.hello", "voice_code.hold", "voice_code.hold", "voice_code.typed", "voice_code.hello",
-                "voice_code.typed",
+                "voice_code.hello", "voice_code.typed", "voice_code.hello", "voice_code.typed",
             ),
             actual = setup.app.link.rpcCalls.map { it.method.wireName },
         )
@@ -1126,8 +1132,8 @@ class SessionTest {
         advanceTimeBy(delayTime = 20.seconds)
         assertEquals(expected = ConnectionState.Connected, actual = hello.state.connection)
         assertEquals(
-            expected = listOf("login", "join", "call:voice_code.hello", "startAudio", "mute:true", "call:voice_code.hold"),
-            actual = hello.app.link.calls.takeLast(n = 6),
+            expected = listOf("login", "join", "attributes", "call:voice_code.hello", "startAudio", "mute:true", "attributes"),
+            actual = hello.app.link.calls.takeLast(n = 7),
         )
         assertTrue(actual = hello.app.link.audioOn)
 
@@ -1361,75 +1367,110 @@ class SessionTest {
     }
 
     @Test
+    fun aChangeOfTheGuardInTheSettingsGoesToTheServiceAtOnceWithoutAConnect() = runTest {
+        val setup: Setup = connected()
+        val link = setup.app.link
+        val settings = setup.app.core.settings
+        link.attributes.clear()
+        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "on"))
+        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardPhrase, value = "^go(?P<command>.*)"))
+        runCurrent()
+        assertFalse(actual = settings.state.value.pendingConnect)
+        assertEquals(
+            expected = listOf(
+                mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to "true", AppAttribute.GUARD_PHRASE to ""),
+                mapOf(
+                    AppAttribute.HOLD to "false",
+                    AppAttribute.GUARD_ENABLED to "true",
+                    AppAttribute.GUARD_PHRASE to "^go(?P<command>.*)",
+                ),
+            ),
+            actual = link.attributes,
+        )
+
+        // A phrase that is not valid is not written and goes nowhere. A reset gives the values of the service again.
+        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardPhrase, value = "(go"))
+        assertEquals(expected = 2, actual = link.attributes.size)
+        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "off"))
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.GuardEnabled))
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.GuardPhrase))
+        runCurrent()
+        assertEquals(expected = "false", actual = link.attributes[2][AppAttribute.GUARD_ENABLED])
+        assertEquals(
+            expected = mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to "", AppAttribute.GUARD_PHRASE to ""),
+            actual = link.attributes.last(),
+        )
+        assertFalse(actual = settings.state.value.pendingConnect)
+
+        // Without a connection, the next Hello takes the values.
+        setup.app.core.session.disconnect()
+        runCurrent()
+        val before: Int = link.attributes.size
+        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "on"))
+        assertEquals(expected = before, actual = link.attributes.size)
+        setup.app.core.session.connect()
+        runCurrent()
+        assertEquals(expected = "true", actual = link.attributes[before][AppAttribute.GUARD_ENABLED])
+    }
+
+    @Test
     fun theServiceDropsItsSpeechWhileTheVoiceGateIsClosed() = runTest {
         val setup: Setup = connected()
-        fun holds(): List<String> = setup.app.link.rpc(method = RpcMethod.Hold)
-        setup.app.link.content(json = Examples.catalog(seq = 1))
+        val link = setup.app.link
+        link.content(json = Examples.catalog(seq = 1))
         runCurrent()
-        // The holds of the connect with the voice off and of the voice on do not count here.
-        assertEquals(expected = listOf("""{"active":true}""", """{"active":false}"""), actual = holds())
-        setup.app.link.rpcCalls.clear()
+        // The hold of the connect with the voice off and its end with the voice on do not count here.
+        assertEquals(expected = "false", actual = link.holds().last())
+        link.attributes.clear()
 
         // A call of the system starts and ends.
         setup.app.gate.open.value = false
         runCurrent()
-        assertEquals(expected = listOf("""{"active":true}"""), actual = holds())
+        assertEquals(expected = listOf("true"), actual = link.holds())
         setup.app.gate.open.value = true
         runCurrent()
-        assertEquals(expected = listOf("""{"active":true}""", """{"active":false}"""), actual = holds())
+        assertEquals(expected = listOf("true", "false"), actual = link.holds())
 
-        // A new Welcome during a call: the service starts the load without a hold, so the app sends it again.
+        // A new Welcome during a call: the attributes go again before the Hello, with the hold.
         setup.app.gate.open.value = false
         runCurrent()
-        assertEquals(expected = 3, actual = holds().size)
+        val before: Int = link.holds().size
         setup.app.link.emit(event = LinkEvent.ServiceLeft)
         setup.app.link.emit(event = LinkEvent.ServiceJoined)
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
-        assertEquals(expected = """{"active":true}""", actual = holds().last())
-        assertEquals(expected = 4, actual = holds().size)
+        assertTrue(actual = link.holds().size > before)
+        assertTrue(actual = link.holds().drop(n = before - 1).all { it == "true" })
+        assertEquals(expected = "attributes", actual = link.calls[link.calls.lastIndexOf("call:voice_code.hello") - 1])
 
-        // The connection ends for good during the call, and the app joins again: the hold goes out after the Welcome.
+        // The connection ends for good during the call, and the app joins again: the hold goes before the Hello.
         setup.app.link.content(json = Examples.catalog(seq = 1, load = setup.app.link.load))
         advanceTimeBy(delayTime = 1.minutes)
+        val lost: Int = link.holds().size
         setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "SIGNAL_CLOSE")))
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
-        assertEquals(expected = 5, actual = holds().size)
-        assertEquals(expected = """{"active":true}""", actual = holds().last())
-        assertEquals(expected = "call:voice_code.hold", actual = setup.app.link.calls.last { it.startsWith("call:") })
-
-        // A service of an earlier version refuses the hold with bad_request: one line of the log, and no other effect.
-        val warnings: Int = setup.app.log.warnings.size
-        setup.app.link.rpcAnswer = { call ->
-            if (call.method == RpcMethod.Hold) RpcOutcome.Error(code = 2001, message = "The request is not valid") else null
-        }
-        setup.app.gate.open.value = true
-        runCurrent()
-        setup.app.gate.open.value = false
-        runCurrent()
-        assertEquals(expected = 7, actual = holds().size)
-        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
-        assertEquals(expected = warnings, actual = setup.app.log.warnings.size)
-        assertEquals(expected = 1, actual = setup.app.log.infos.count { it.contains(other = "The service has no hold") })
+        assertTrue(actual = link.holds().size > lost)
+        assertTrue(actual = link.holds().drop(n = lost).all { it == "true" })
+        assertEquals(expected = "attributes", actual = link.calls[link.calls.lastIndexOf("call:voice_code.hello") - 1])
     }
 
     @Test
     fun theVoiceOffDropsTheSpeechAndStaysOffAcrossACallAndARejoin() = runTest {
         val setup: Setup = connected()
         val link = setup.app.link
-        fun holds(): List<String> = link.rpc(method = RpcMethod.Hold)
+        fun holds(): List<String?> = link.holds()
         link.content(json = Examples.catalog(seq = 1))
         runCurrent()
         link.calls.clear()
-        link.rpcCalls.clear()
+        link.attributes.clear()
         setup.app.core.session.setVoice(on = false)
         setup.app.core.session.setVoice(on = false)
         runCurrent()
         // The connection stays. The service drops its speech, the microphone is muted and the audio is off.
-        assertEquals(expected = setOf("mute:true", "voice:false", "call:voice_code.hold"), actual = link.calls.toSet())
+        assertEquals(expected = setOf("mute:true", "voice:false", "attributes"), actual = link.calls.toSet())
         assertEquals(expected = 3, actual = link.calls.size)
-        assertEquals(expected = listOf("""{"active":true}"""), actual = holds())
+        assertEquals(expected = listOf("true"), actual = holds())
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
         // The setting of the microphone changes nothing now.
         setup.app.core.session.setMic(on = false)
@@ -1446,13 +1487,13 @@ class SessionTest {
         assertFalse(actual = setup.state.voiceOn)
         assertEquals(expected = 1, actual = holds().size)
 
-        // A rejoin keeps the voice off: the hold goes out after the Welcome.
+        // A rejoin keeps the voice off: the hold goes before the Hello.
         advanceTimeBy(delayTime = 1.minutes)
         link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
         assertFalse(actual = setup.state.voiceOn)
-        assertEquals(expected = listOf("""{"active":true}""", """{"active":true}"""), actual = holds())
+        assertTrue(actual = holds().size > 1 && holds().all { it == "true" })
         assertEquals(expected = false, actual = link.voiceOn)
         assertEquals(expected = true, actual = link.muted.last())
 
@@ -1468,7 +1509,7 @@ class SessionTest {
         setup.app.core.session.setVoice(on = true)
         runCurrent()
         assertEquals(expected = before + 1, actual = holds().size)
-        assertEquals(expected = """{"active":false}""", actual = holds().last())
+        assertEquals(expected = "false", actual = holds().last())
         assertEquals(expected = true, actual = link.voiceOn)
         assertEquals(expected = false, actual = link.muted.last())
 
@@ -1485,12 +1526,12 @@ class SessionTest {
     fun theHoldEndsOnlyWhenTheTrackSpeechIsBackOrAfterTheWait() = runTest {
         val setup: Setup = connected()
         val link = setup.app.link
-        fun holds(): List<String> = link.rpc(method = RpcMethod.Hold)
+        fun holds(): List<String?> = link.holds()
         link.content(json = Examples.catalog(seq = 1))
         setup.app.core.session.setVoice(on = false)
         runCurrent()
         link.reportsSpeechTrack = false
-        link.rpcCalls.clear()
+        link.attributes.clear()
 
         // The voice goes on: the hold waits for the track `speech`.
         setup.app.core.session.setVoice(on = true)
@@ -1498,7 +1539,7 @@ class SessionTest {
         assertEquals(expected = emptyList(), actual = holds())
         link.emit(event = LinkEvent.ServiceTrack(playing = true))
         runCurrent()
-        assertEquals(expected = listOf("""{"active":false}"""), actual = holds())
+        assertEquals(expected = listOf("false"), actual = holds())
 
         // Without the track, the hold ends after SPEECH_TRACK_WAIT.
         setup.app.core.session.setVoice(on = false)
@@ -1508,7 +1549,7 @@ class SessionTest {
         advanceTimeBy(delayTime = SPEECH_TRACK_WAIT - 100.milliseconds)
         assertEquals(expected = 2, actual = holds().size)
         advanceTimeBy(delayTime = 200.milliseconds)
-        assertEquals(expected = """{"active":false}""", actual = holds().last())
+        assertEquals(expected = "false", actual = holds().last())
         assertEquals(expected = 3, actual = holds().size)
     }
 }

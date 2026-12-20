@@ -2,6 +2,7 @@ package io.github.npstash.gustav.voicecode.core
 
 import io.github.npstash.gustav.voicecode.core.channel.ContentChannel
 import io.github.npstash.gustav.voicecode.core.channel.ContentReceiver
+import io.github.npstash.gustav.voicecode.core.config.ConfigKey
 import io.github.npstash.gustav.voicecode.core.config.Configuration
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.AudioDevices
@@ -59,7 +60,11 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         appVersion = appVersion,
     )
     val navigation: NavigationLogic = NavigationLogic()
-    val settings: SettingsLogic = SettingsLogic(configuration = configuration)
+    val settings: SettingsLogic = SettingsLogic(configuration = configuration) { key ->
+        if (key == ConfigKey.GuardEnabled || key == ConfigKey.GuardPhrase) {
+            session.guardChanged()
+        }
+    }
     val devices: DevicesLogic = DevicesLogic(
         devices = ports.audioDevices,
         memory = DeviceMemory(store = ports.configStore, log = ports.log),

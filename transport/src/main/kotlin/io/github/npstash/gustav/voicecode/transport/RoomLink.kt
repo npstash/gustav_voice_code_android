@@ -333,6 +333,15 @@ internal class RoomLink(
     override suspend fun call(method: RpcMethod, payload: String): RpcOutcome =
         sendWhenOpen { callOnce(method = method, payload = payload) }
 
+    override fun setAttributes(attributes: Map<String, String>) {
+        val room: Room = joined?.room ?: return
+        try {
+            room.localParticipant.updateAttributes(attributes)
+        } catch (error: IllegalStateException) {
+            log.warning(message = "The participant attributes are not set: ${error.message}")
+        }
+    }
+
     private suspend fun callOnce(method: RpcMethod, payload: String): RpcOutcome {
         val room: Room = joined?.room ?: return RpcOutcome.Error(code = 0, message = "Not in the room")
         return try {

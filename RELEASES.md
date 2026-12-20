@@ -1,5 +1,19 @@
 # Releases
 
+## 0.4.0 — 2026-12-20 — 6b38ef4c030b
+
+### Functional changes
+- The app asks for the lock of the phone at its start and at Connect. An unlock is valid for 30 min; a connected app asks again after 12 h. A failed unlock disconnects and closes the app (REQ-031).
+- The voice goes off after 15 min without a new conversation entry (REQ-032).
+- The app disconnects after 15 min with the voice off, and after 60 min in the background. The three times are settings (REQ-033, REQ-034, REQ-025).
+- An end of the connection that the user did not select plays two falling tones, or shows a notification while the voice is off (REQ-035).
+- The app shows the new state Transcribing of the service; it needs Voice Code 0.3.0 or later for it (REQ-019).
+- Try now is removed. Only a change of the network ends a wait between two logins (REQ-004).
+
+### UI changes
+- The background has the new tone lime while the service transcribes (REQ-029).
+- The status area shows "Voice off: no reply for N min" (UI-01).
+
 ## 0.3.6 — 2026-12-20 — e303a4c94165
 
 ### Functional changes

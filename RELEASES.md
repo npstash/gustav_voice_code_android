@@ -1,5 +1,11 @@
 # Releases
 
+## 0.4.2 — 2026-12-21 — 5e751832bf1e
+
+### UI changes
+- In a window that is wider than high, the view Conversation has columns: the bar of the views at the left side, then the status with the conversation and the command field, then the device lists, then the buttons Connection, Mic and Voice. The conversation stays visible (UI-01).
+- In landscape, the views Commands and Settings also have the bar of the views at the left side.
+
 ## 0.4.1 — 2026-12-21 — 0f1597826ece
 
 ### UI changes

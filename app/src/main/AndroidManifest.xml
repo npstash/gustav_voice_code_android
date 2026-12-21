@@ -47,6 +47,25 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- The view on the screen of a car with Android Auto. The host of Android Auto binds to it from
+             another app. The service checks the host itself: it accepts only the known hosts. -->
+        <service
+            android:name=".VoiceCarService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.POI" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="7" />
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
         <service
             android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
             tools:ignore="MissingClass"

@@ -39,6 +39,8 @@ dependencies {
     implementation(project(":transport"))
     // The UI module of the app. The property uiModule selects it.
     implementation(project(providers.gradleProperty("uiModule").get()))
+    // The view on the screen of a car with Android Auto.
+    implementation(project(":car"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.activity.compose)

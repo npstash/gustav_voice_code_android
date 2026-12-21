@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class SourceRulesTest {
     private val root: File = File(System.getProperty("project.root.dir"))
 
-    private fun sources(): List<File> = listOf("core", "theme", "ui", "transport", "app", "tests")
+    private fun sources(): List<File> = listOf("core", "theme", "ui", "car", "transport", "app", "tests")
         .map { File(root, it) }
         .filter { it.isDirectory }
         .flatMap { folder -> folder.walkTopDown().filter { it.isFile && it.extension in setOf("kt", "kts") } }

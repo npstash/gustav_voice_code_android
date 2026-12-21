@@ -1,5 +1,13 @@
 # Releases
 
+## 0.4.1 — 2026-12-21 — 0f1597826ece
+
+### UI changes
+- The state of the agent in the status line has a bright colour: idle green, working amber, stopped red, another state gray (UI-01).
+
+### Bug fixes
+- The circle of the background moves also for a spoken status and a message of the service; it needs Voice Code 0.3.1 or later for it (REQ-029).
+
 ## 0.4.0 — 2026-12-20 — 6b38ef4c030b
 
 ### Functional changes

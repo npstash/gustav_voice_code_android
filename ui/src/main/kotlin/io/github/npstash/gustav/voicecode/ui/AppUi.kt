@@ -2,9 +2,14 @@ package io.github.npstash.gustav.voicecode.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Call
@@ -14,6 +19,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,62 +74,107 @@ fun AppUi(
 ) {
     VoiceCodeTheme {
         BackHandler(enabled = navigation.view != AppView.Conversation) { onNavigation(NavigationAction.Back) }
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                NavigationBar(containerColor = Design.NavBar.fill) {
-                    for (item in barItems) {
-                        val selected: Boolean = item.view == navigation.view
-                        val look: Design.NavLook = if (selected) Design.NavBar.selected else Design.NavBar.unselected
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { onNavigation(NavigationAction.Open(view = item.view)) },
-                            icon = { Icon(imageVector = item.icon, contentDescription = null) },
-                            label = { Text(text = item.label, style = look.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Design.NavBar.selected.icon,
-                                selectedTextColor = Design.NavBar.selected.label.color,
-                                indicatorColor = Design.NavBar.selected.indicator,
-                                unselectedIconColor = Design.NavBar.unselected.icon,
-                                unselectedTextColor = Design.NavBar.unselected.label.color,
-                            ),
-                        )
+        // A window that is wider than high has the landscape layout: the bar of the views is at the left side.
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val landscape: Boolean = maxWidth > maxHeight
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    if (!landscape) {
+                        NavigationBar(containerColor = Design.NavBar.fill) {
+                            for (item in barItems) {
+                                val selected: Boolean = item.view == navigation.view
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { onNavigation(NavigationAction.Open(view = item.view)) },
+                                    icon = { Icon(imageVector = item.icon, contentDescription = null) },
+                                    label = { Text(text = item.label, style = navLook(selected = selected).label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Design.NavBar.selected.icon,
+                                        selectedTextColor = Design.NavBar.selected.label.color,
+                                        indicatorColor = Design.NavBar.selected.indicator,
+                                        unselectedIconColor = Design.NavBar.unselected.icon,
+                                        unselectedTextColor = Design.NavBar.unselected.label.color,
+                                    ),
+                                )
+                            }
+                        }
                     }
+                },
+            ) { padding ->
+                // The keyboard covers the bar: its space does not count again above the keyboard.
+                if (navigation.view == AppView.Conversation) {
+                    VoiceBackground(
+                        style = BackgroundStyle.entries.firstOrNull { it.id == settings.background } ?: BackgroundStyle.Plain,
+                        color = toneColor(tone = conversation.tone),
+                        flames = designFlames,
+                        moving = conversation.voiceActive,
+                        sound = { sound().let { SoundFrame(bands = it.bands, speech = it.speech) } },
+                        // The area of the slot of the background in the design: from the edges of the screen and from the bar.
+                        modifier = if (landscape) {
+                            Modifier.padding(paddingValues = Design.Landscape.background)
+                        } else {
+                            Modifier
+                                .padding(bottom = padding.calculateBottomPadding())
+                                .padding(paddingValues = Design.Screen.background)
+                        },
+                    )
                 }
-            },
-        ) { padding ->
-            // The keyboard covers the bar: its space does not count again above the keyboard.
-            if (navigation.view == AppView.Conversation) {
-                VoiceBackground(
-                    style = BackgroundStyle.entries.firstOrNull { it.id == settings.background } ?: BackgroundStyle.Plain,
-                    color = toneColor(tone = conversation.tone),
-                    flames = designFlames,
-                    moving = conversation.voiceActive,
-                    sound = { sound().let { SoundFrame(bands = it.bands, speech = it.speech) } },
-                    // The area of the slot of the background in the design: from the edges of the screen and from the bar.
-                    modifier = Modifier
-                        .padding(bottom = padding.calculateBottomPadding())
-                        .padding(paddingValues = Design.Screen.background),
-                )
-            }
-            Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                when (navigation.view) {
-                    AppView.Conversation -> ConversationScreen(
-                        state = conversation,
-                        devices = devices,
-                        onAction = onConversation,
-                        onDevices = onDevices,
-                    )
-                    AppView.Commands -> CommandsScreen(state = commands, onAction = onCommands)
-                    AppView.Settings -> SettingsScreen(
-                        state = settings,
-                        devices = devices,
-                        onAction = onSettings,
-                        onDevices = onDevices,
-                    )
+                Row(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                    if (landscape) {
+                        NavRail(view = navigation.view, onNavigation = onNavigation)
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        when (navigation.view) {
+                            AppView.Conversation -> ConversationScreen(
+                                state = conversation,
+                                devices = devices,
+                                onAction = onConversation,
+                                onDevices = onDevices,
+                                landscape = landscape,
+                            )
+                            AppView.Commands -> CommandsScreen(state = commands, onAction = onCommands)
+                            AppView.Settings -> SettingsScreen(
+                                state = settings,
+                                devices = devices,
+                                onAction = onSettings,
+                                onDevices = onDevices,
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+private fun navLook(selected: Boolean): Design.NavLook = if (selected) Design.NavBar.selected else Design.NavBar.unselected
+
+/** The bar of the views at the left side in landscape, with the items in the middle of its height. */
+@Composable
+private fun NavRail(view: AppView, onNavigation: (NavigationAction) -> Unit) {
+    NavigationRail(
+        containerColor = Design.NavRail.fill,
+        modifier = Modifier.width(Design.NavRail.width).fillMaxHeight(),
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        for (item in barItems) {
+            val selected: Boolean = item.view == view
+            NavigationRailItem(
+                selected = selected,
+                onClick = { onNavigation(NavigationAction.Open(view = item.view)) },
+                icon = { Icon(imageVector = item.icon, contentDescription = null) },
+                label = { Text(text = item.label, style = navLook(selected = selected).label, maxLines = 1) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = Design.NavBar.selected.icon,
+                    selectedTextColor = Design.NavBar.selected.label.color,
+                    indicatorColor = Design.NavBar.selected.indicator,
+                    unselectedIconColor = Design.NavBar.unselected.icon,
+                    unselectedTextColor = Design.NavBar.unselected.label.color,
+                ),
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
     }
 }
 

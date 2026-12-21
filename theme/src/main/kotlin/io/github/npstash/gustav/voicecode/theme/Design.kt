@@ -306,6 +306,36 @@ object Design {
         )
     }
 
+    /** The bar of the views at the left side in landscape. Its items have the look of the items of NavBar. */
+    object NavRail {
+        val fill: Color = Color(Tokens.navRailFill)
+        val width: Dp = Tokens.navRailWidth.dp
+    }
+
+    /** The view Conversation in landscape: from left to right the status and the conversation, the device lists and the buttons. */
+    object Landscape {
+        val padding: PaddingValues = padding(
+            start = Tokens.screenLandscapePaddingStart,
+            top = Tokens.screenLandscapePaddingTop,
+            end = Tokens.screenLandscapePaddingEnd,
+            bottom = Tokens.screenLandscapePaddingBottom,
+        )
+        val gap: Dp = Tokens.screenLandscapeGap.dp
+        val mainColumnGap: Dp = Tokens.screenLandscapeMainColumnGap.dp
+        val deviceColumnGap: Dp = Tokens.screenLandscapeDeviceColumnGap.dp
+        val deviceColumnWidth: Dp = Tokens.screenLandscapeDeviceColumnWidth.dp
+        val buttonColumnGap: Dp = Tokens.screenLandscapeButtonColumnGap.dp
+        val buttonColumnWidth: Dp = Tokens.screenLandscapeButtonColumnWidth.dp
+
+        /** The distances of the animated background from the four edges of the screen. */
+        val background: PaddingValues = padding(
+            start = Tokens.screenLandscapeBackgroundStart,
+            top = Tokens.screenLandscapeBackgroundTop,
+            end = Tokens.screenLandscapeBackgroundEnd,
+            bottom = Tokens.screenLandscapeBackgroundBottom,
+        )
+    }
+
     /** The flames of the background: the colours as red, green and blue from 0 to 1, and the line as a part of the height. */
     object Flames {
         val edge: Color = Color(Tokens.backgroundFlameEdge)

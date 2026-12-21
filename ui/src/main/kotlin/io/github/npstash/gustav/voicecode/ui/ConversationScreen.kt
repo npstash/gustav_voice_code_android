@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -93,7 +95,28 @@ internal fun ConversationScreen(
     devices: DevicesState,
     onAction: (ConversationAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
+    landscape: Boolean,
 ) {
+    val onSend: (String) -> Unit = { text -> onAction(ConversationAction.SendTyped(text = text)) }
+    if (landscape) {
+        // From left to right: the status and the conversation, the device lists, and the buttons.
+        Row(
+            modifier = Modifier.fillMaxSize().imePadding().padding(paddingValues = Design.Landscape.padding),
+            horizontalArrangement = Arrangement.spacedBy(Design.Landscape.gap),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(Design.Landscape.mainColumnGap),
+            ) {
+                StatusLines(state = state)
+                Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
+                TypedCommandRow(canSend = state.canSend, onSend = onSend)
+            }
+            DeviceColumn(state = devices, onAction = onDevices, modifier = Modifier.width(Design.Landscape.deviceColumnWidth).fillMaxHeight())
+            ButtonColumn(state = state, onAction = onAction, modifier = Modifier.width(Design.Landscape.buttonColumnWidth))
+        }
+        return
+    }
     Column(
         modifier = Modifier.fillMaxSize().imePadding().padding(paddingValues = Design.Screen.padding),
         verticalArrangement = Arrangement.spacedBy(Design.Screen.gap),
@@ -102,7 +125,7 @@ internal fun ConversationScreen(
         ButtonRow(state = state, onAction = onAction)
         DeviceLists(state = devices, onAction = onDevices)
         Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
-        TypedCommandRow(canSend = state.canSend, onSend = { text -> onAction(ConversationAction.SendTyped(text = text)) })
+        TypedCommandRow(canSend = state.canSend, onSend = onSend)
     }
 }
 

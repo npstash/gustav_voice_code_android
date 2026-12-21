@@ -34,6 +34,7 @@ class Prop(Enum):
     INSET_TOP = "distance from the top edge of the screen"
     INSET_END = "distance from the right edge of the screen"
     INSET_BOTTOM = "distance from the top of the NavBar of the screen"
+    INSET_BOTTOM_EDGE = "distance from the bottom edge of the screen"
     Y_FRACTION = "height above the bottom, as a part of the parent height"
 
 
@@ -103,10 +104,19 @@ COMPONENT_SETS: dict[str, list[dict[str, str]]] = {
     "NavItem": [{"selected": selected} for selected in ("true", "false")],
     "Background": [{"tone": tone} for tone in TONES],
 }
-COMPONENTS: list[str] = ["DevicePanel", "ConversationPanel", "CommandField", "StatusArea", "NavBar", "Flames"]
+COMPONENTS: list[str] = ["DevicePanel", "ConversationPanel", "CommandField", "StatusArea", "NavBar", "NavRail", "Flames"]
 SCREEN: str = "screen/Conversation"
 SCREEN_PARTS: list[str] = ["slot/background", "Content", "NavBar"]
 CONTENT_PARTS: list[str] = ["StatusArea", "ButtonRow", "DeviceRow", "ConversationPanel", "CommandBar"]
+LANDSCAPE_SCREEN: str = "screen/ConversationLandscape"
+LANDSCAPE_SCREEN_PARTS: list[str] = ["slot/background", "Content", "NavRail"]
+LANDSCAPE_CONTENT_PARTS: list[str] = ["MainColumn", "DeviceColumn", "ButtonColumn"]
+
+# Each screen with the parts that it can have, and the parts that its layer Content can have.
+SCREENS: dict[str, tuple[list[str], list[str]]] = {
+    SCREEN: (SCREEN_PARTS, CONTENT_PARTS),
+    LANDSCAPE_SCREEN: (LANDSCAPE_SCREEN_PARTS, LANDSCAPE_CONTENT_PARTS),
+}
 
 
 def variant(name: str, values: dict[str, str]) -> str:
@@ -144,6 +154,13 @@ def required_layers() -> list[tuple[str, str]]:
         (f"{screen} > NavBar", "the bar of the views: the animated background ends at its top"),
         (f"{screen} > Content > StatusArea", "the status area of the view"),
         (f"{screen} > Content > ConversationPanel", "the frame of the conversation"),
+    ]
+    landscape: str = f"{PAGE_SCREENS} > {LANDSCAPE_SCREEN}"
+    result += [
+        (f"{landscape} > NavRail", "the bar of the views in landscape"),
+        (f"{landscape} > Content > MainColumn > StatusArea", "the status area of the view in landscape"),
+        (f"{landscape} > Content > MainColumn > ConversationPanel", "the frame of the conversation in landscape"),
+        (f"{landscape} > Content > MainColumn > CommandBar", "the command field and the button Send in landscape"),
     ]
     for kind in ("mic", "voice"):
         for state in BUTTON_STATES[kind]:
@@ -248,6 +265,8 @@ def rules() -> list[Rule]:
 
     bar: str = f"{PAGE_COMPONENTS} > NavBar"
     result += _box(token="navBar", address=bar, use="the bar of the views", props=[Prop.FILL])
+    rail: str = f"{PAGE_COMPONENTS} > NavRail"
+    result += _box(token="navRail", address=rail, use="the bar of the views in landscape", props=[Prop.FILL, Prop.WIDTH])
     for selected in ("true", "false"):
         address = variant(name="NavItem", values={"selected": selected})
         key = "selected" if selected == "true" else "unselected"
@@ -276,4 +295,20 @@ def rules() -> list[Rule]:
     for prop, side in ((Prop.INSET_START, "start"), (Prop.INSET_TOP, "top"), (Prop.INSET_END, "end"), (Prop.INSET_BOTTOM, "bottom")):
         result.append(Rule(token=f"screen.conversation.background.{side}", address=slot, prop=prop,
                            use="the area of the animated background (colour, circle and flames)"))
+
+    landscape: str = f"{PAGE_SCREENS} > {LANDSCAPE_SCREEN}"
+    landscape_content: str = f"{landscape} > Content"
+    result += _box(token="screen.landscape", address=landscape_content, use="the view Conversation in landscape",
+                   props=[Prop.GAP] + PADDING)
+    result += _box(token="screen.landscape.mainColumn", address=f"{landscape_content} > MainColumn",
+                   use="the column of the status and the conversation in landscape", props=[Prop.GAP])
+    result += _box(token="screen.landscape.deviceColumn", address=f"{landscape_content} > DeviceColumn",
+                   use="the column of the device lists in landscape", props=[Prop.GAP, Prop.WIDTH])
+    result += _box(token="screen.landscape.buttonColumn", address=f"{landscape_content} > ButtonColumn",
+                   use="the column of the buttons Connection, Mic and Voice in landscape", props=[Prop.GAP, Prop.WIDTH])
+    landscape_slot: str = f"{landscape} > slot/background"
+    for prop, side in ((Prop.INSET_START, "start"), (Prop.INSET_TOP, "top"), (Prop.INSET_END, "end"),
+                       (Prop.INSET_BOTTOM_EDGE, "bottom")):
+        result.append(Rule(token=f"screen.landscape.background.{side}", address=landscape_slot, prop=prop,
+                           use="the area of the animated background in landscape"))
     return result

@@ -216,6 +216,41 @@ class ScreensTest {
         )
     }
 
+    private fun left(text: String): Dp = rule.onNodeWithText(text = text, substring = true).getUnclippedBoundsInRoot().left
+
+    private fun boundsOf(description: String): DpRect = rule.onNodeWithContentDescription(label = description).getUnclippedBoundsInRoot()
+
+    @Test
+    @Config(qualifiers = "w832dp-h384dp-land-xxhdpi")
+    fun inLandscapeTheViewsTheConversationTheDevicesAndTheButtonsGoFromLeftToRight() {
+        show(view = AppView.Conversation)
+        for (text in listOf("claude · working", "Reads the test files", "run the tests", "Type a command")) {
+            rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
+        }
+        rule.onNodeWithText(text = "Car").assertIsDisplayed()
+        val views: Dp = left(text = "Settings")
+        val status: Dp = left(text = "claude · working")
+        val lists: Dp = left(text = "Output")
+        val buttons: Dp = boundsOf(description = "Connection").left
+        assertTrue(views < status && status < lists && lists < buttons, "$views, $status, $lists, $buttons")
+        // The buttons are one below the other, and the input list is above the output list.
+        assertEquals(expected = buttons, actual = boundsOf(description = "Voice").left)
+        assertTrue(boundsOf(description = "Connection").top < boundsOf(description = "Microphone").top)
+        assertTrue(boundsOf(description = "Microphone").top < boundsOf(description = "Voice").top)
+        assertTrue(rule.onNodeWithText(text = "Input").getUnclippedBoundsInRoot().top < rule.onNodeWithText(text = "Output").getUnclippedBoundsInRoot().top)
+        picture(name = "conversation_landscape")
+        rule.onNodeWithText(text = "Commands").performClick()
+        assertEquals(expected = listOf(NavigationAction.Open(view = AppView.Commands).toString()), actual = actions)
+    }
+
+    @Test
+    @Config(qualifiers = "w832dp-h384dp-land-xxhdpi")
+    fun inLandscapeTheOtherViewsHaveTheBarOfTheViewsAtTheLeft() {
+        show(view = AppView.Commands)
+        assertTrue(left(text = "Settings") < left(text = "Current agent: claude"))
+        picture(name = "commands_landscape")
+    }
+
     @Test
     fun conversationWithoutAConnectionShowsTheReasonAndConnect() {
         show(

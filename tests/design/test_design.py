@@ -185,3 +185,34 @@ def test_a_flame_baseline_at_the_bottom_gives_an_error(tmp_path: Path) -> None:
     fig: FigFile = _changed(fig=load(), name="flame/baseline",
                             values={"transform": {"m00": 1.0, "m01": 0.0, "m02": 0.0, "m10": 0.0, "m11": 1.0, "m12": 719.0}})
     assert any("flame/baseline" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
+
+
+def test_the_landscape_frame_gives_the_widths_of_its_columns_and_the_area_of_the_background() -> None:
+    result: ImportResult = import_design(document=build_tree(message=load().message))
+    screen: Value | None = result.tokens.get("screen")
+    assert isinstance(screen, dict)
+    landscape: Value | None = screen.get("landscape")
+    rail: Value | None = result.tokens.get("navRail")
+    assert isinstance(landscape, dict) and isinstance(rail, dict)
+    devices: Value | None = landscape.get("deviceColumn")
+    background: Value | None = landscape.get("background")
+    assert isinstance(devices, dict) and isinstance(background, dict)
+    assert rail["width"] == {"$type": "dimension", "$value": "88px"}
+    assert devices["width"] == {"$type": "dimension", "$value": "160px"}
+    # The background starts at the right side of the bar of the views and reaches the bottom edge of the screen.
+    assert background["start"] == rail["width"]
+    assert background["bottom"] == {"$type": "dimension", "$value": "0px"}
+
+
+def test_a_landscape_background_slot_below_the_screen_gives_an_error(tmp_path: Path) -> None:
+    fig: FigFile = load()
+    document: Node = build_tree(message=fig.message)
+    screens: Node | None = document.child(name="Screens")
+    landscape: Node | None = screens.child(name="screen/ConversationLandscape") if screens is not None else None
+    slot: Node | None = landscape.child(name="slot/background") if landscape is not None else None
+    assert slot is not None
+    for change in nodes(fig=fig):
+        guid: Value | None = change.get("guid")
+        if isinstance(guid, dict) and (guid.get("sessionID"), guid.get("localID")) == slot.guid:
+            change["transform"] = {"m00": 1.0, "m01": 0.0, "m02": 88.0, "m10": 0.0, "m11": 1.0, "m12": 8.0}
+    assert any("inside screen/ConversationLandscape and inside its edges" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))

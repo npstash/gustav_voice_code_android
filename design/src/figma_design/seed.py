@@ -436,6 +436,7 @@ class Library:
     command_field: Box
     status_area: Box
     nav_bar: Box
+    nav_rail: Box
 
 
 def _set(name: str, variants: list[Box], x: float, y: float) -> Box:
@@ -567,6 +568,14 @@ def components_page() -> Library:
             instance(name="Settings", of=nav_items["false"], grow=True, stretch=True),
         ])
 
+    nav_rail: Box = Box(
+        name="NavRail", kind=Kind.COMPONENT, width=88, height=352, axis=Axis.COLUMN, fill=THEME["surfaceVariant"],
+        primary_align=Align.CENTER, children=[
+            instance(name="Conversation", of=nav_items["true"], stretch=True),
+            instance(name="Commands", of=nav_items["false"], stretch=True),
+            instance(name="Settings", of=nav_items["false"], stretch=True),
+        ])
+
     flames: Box = Box(name="Flames", kind=Kind.COMPONENT, width=384, height=720, fill="#11301F", children=[
         Box(name="flame/edge", kind=Kind.RECTANGLE, width=40, height=40, radius=20, fill="#700E06", position=(24, 24)),
         Box(name="flame/middle", kind=Kind.RECTANGLE, width=40, height=40, radius=20, fill="#A33D08", position=(72, 24)),
@@ -584,7 +593,7 @@ def components_page() -> Library:
         _set(name="Background", variants=list(backgrounds.values()), x=column_x[3], y=0),
     ]
     for box, (x, y) in ((device_panel, (column_x[1], 560)), (command_field, (column_x[1], 760)),
-                        (status_area, (column_x[1], 840)), (nav_bar, (column_x[1], 920)),
+                        (status_area, (column_x[1], 840)), (nav_bar, (column_x[1], 920)), (nav_rail, (column_x[1], 1040)),
                         (conversation_panel, (column_x[2], 0)), (flames, (column_x[2], 480))):
         box.position = (x, y)
         page_children.append(box)
@@ -592,6 +601,7 @@ def components_page() -> Library:
         page=Box(name="Components", kind=Kind.PAGE, children=page_children), buttons=buttons, device_items=device_items,
         bubbles=bubbles, send=send, nav_items=nav_items, backgrounds=backgrounds, device_panel=device_panel,
         conversation_panel=conversation_panel, command_field=command_field, status_area=status_area, nav_bar=nav_bar,
+        nav_rail=nav_rail,
     )
     return library
 
@@ -622,7 +632,44 @@ def screens_page(library: Library) -> Box:
     ])
     screen.children[0].position = (0, 0)
     screen.children[2].position = (0, 720)
-    return Box(name="Screens", kind=Kind.PAGE, children=[screen])
+    return Box(name="Screens", kind=Kind.PAGE, children=[screen, landscape_screen(library=library)])
+
+
+def landscape_screen(library: Library) -> Box:
+    """The view Conversation in landscape, from left to right: the bar of the views, the status and the conversation,
+    the device lists, and the buttons Connection, Mic and Voice."""
+    width: float = 832
+    height: float = 352
+    rail: float = 88
+    content: Box = Box(name="Content", width=width - rail, height=height, axis=Axis.ROW, gap=8, padding=(12, 12, 12, 12),
+                       position=(rail, 0), children=[
+        Box(name="MainColumn", axis=Axis.COLUMN, gap=8, grow=True, stretch=True, children=[
+            instance(name="StatusArea", of=library.status_area, stretch=True),
+            instance(name="ConversationPanel", of=library.conversation_panel, grow=True, stretch=True),
+            Box(name="CommandBar", axis=Axis.ROW, gap=8, stretch=True, counter_align=Align.CENTER, children=[
+                instance(name="CommandField", of=library.command_field, grow=True),
+                instance(name="Send", of=library.send["disabled"]),
+            ]),
+        ]),
+        Box(name="DeviceColumn", width=160, axis=Axis.COLUMN, gap=8, stretch=True, children=[
+            instance(name="Input", of=library.device_panel, grow=True, stretch=True),
+            instance(name="Output", of=library.device_panel, grow=True, stretch=True),
+        ]),
+        Box(name="ButtonColumn", axis=Axis.COLUMN, gap=8, children=[
+            instance(name="Connection", of=library.buttons[("connection", "active")]),
+            instance(name="Mic", of=library.buttons[("mic", "active")]),
+            instance(name="Voice", of=library.buttons[("voice", "active")]),
+        ]),
+    ])
+    screen: Box = Box(name="screen/ConversationLandscape", width=width, height=height, position=(480, 0), fill="#101418",
+                      children=[
+        instance(name="slot/background", of=library.backgrounds["green"], width=width - rail, height=height),
+        content,
+        instance(name="NavRail", of=library.nav_rail, width=rail, height=height),
+    ])
+    screen.children[0].position = (rail, 0)
+    screen.children[2].position = (0, 0)
+    return screen
 
 
 def _icon_sources(source: FigFile) -> dict[str, Node]:

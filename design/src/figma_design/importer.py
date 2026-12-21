@@ -8,9 +8,7 @@ from figma_design.contract import (
     PAGE_COMPONENTS,
     PAGE_SCREENS,
     PAGE_TOKENS,
-    CONTENT_PARTS,
-    SCREEN,
-    SCREEN_PARTS,
+    SCREENS,
     SEPARATOR,
     TOKEN_TYPES,
     Prop,
@@ -192,21 +190,25 @@ def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValu
         return _round(node.size[0])
     if prop == Prop.ICON_COLOR:
         return _icon_color(node=node).hex()
-    if prop in (Prop.INSET_START, Prop.INSET_TOP, Prop.INSET_END, Prop.INSET_BOTTOM):
+    if prop in (Prop.INSET_START, Prop.INSET_TOP, Prop.INSET_END, Prop.INSET_BOTTOM, Prop.INSET_BOTTOM_EDGE):
         screen: Node = chain[1]
         x, y = _offset_in(chain=chain, ancestor=1)
         width, height = node.size
         screen_width, screen_height = screen.size
-        bar: Node | None = screen.child(name="NavBar")
-        if bar is None:
-            raise _Missing(f"the layer NavBar in {screen.name}")
+        bottom: float = screen_height
+        if prop == Prop.INSET_BOTTOM:
+            bar: Node | None = screen.child(name="NavBar")
+            if bar is None:
+                raise _Missing(f"the layer NavBar in {screen.name}")
+            bottom = bar.offset[1]
         inset: float = _round({
             Prop.INSET_START: x,
             Prop.INSET_TOP: y,
             Prop.INSET_END: screen_width - x - width,
-        }.get(prop, bar.offset[1] - y - height))
+        }.get(prop, bottom - y - height))
         if inset < 0:
-            raise _Missing(f"{node.name} inside {screen.name} and above NavBar (it is {-inset} outside)")
+            place: str = "above NavBar" if prop == Prop.INSET_BOTTOM else "inside its edges"
+            raise _Missing(f"{node.name} inside {screen.name} and {place} (it is {-inset} outside)")
         return inset
     if prop == Prop.Y_FRACTION:
         parent_height: float = chain[-2].size[1]
@@ -282,16 +284,18 @@ def _warnings(document: Node) -> list[str]:
     screens_page: Node | None = document.child(name=PAGE_SCREENS)
     if screens_page is not None:
         for node in screens_page.children:
-            if node.name != SCREEN:
+            known: tuple[list[str], list[str]] | None = SCREENS.get(node.name)
+            if known is None:
                 result.append(f"The layer {PAGE_SCREENS}{SEPARATOR}{node.name} is not read by the app.")
                 continue
+            screen_parts, content_parts = known
             for part in node.children:
-                if part.name not in SCREEN_PARTS:
-                    result.append(f"The layer {SCREEN}{SEPARATOR}{part.name} is not read by the app.")
+                if part.name not in screen_parts:
+                    result.append(f"The layer {node.name}{SEPARATOR}{part.name} is not read by the app.")
                 elif part.name == "Content":
                     for piece in part.children:
-                        if piece.name not in CONTENT_PARTS:
-                            result.append(f"The layer {SCREEN}{SEPARATOR}Content{SEPARATOR}{piece.name} is not read by the app.")
+                        if piece.name not in content_parts:
+                            result.append(f"The layer {node.name}{SEPARATOR}Content{SEPARATOR}{piece.name} is not read by the app.")
     return result
 
 

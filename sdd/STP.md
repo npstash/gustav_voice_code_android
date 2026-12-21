@@ -243,6 +243,7 @@ The tests are in `tests/transport/` and `tests/ui/`. The tests of `ui` draw the 
 | `ScreensTest.aHeadsetInUseTakesTheChoiceOfTheMicrophoneAway` | Draws the view Conversation with a car in use. Expected: "with Car" at Automatic, and the phone microphone cannot be selected. | screens of `ui` (REQ-010) |
 | `ScreensTest.withTheSpeakerTheUserSelectsTheMicrophone` | Draws the view with the speaker in use and taps the phone microphone. Expected: the action `SelectInput`. | screens of `ui` (REQ-010) |
 | `ScreensTest.settingsSwitchADeviceOffAndASwipeRemovesADeviceThatIsNotConnected` | Draws the view Settings with a car that is not connected, a connected headset and the speaker; switches the headset off, swipes the headset and the car. Expected: the speaker cannot be switched off; the actions `SetEnabled` for the headset and `Remove` for the car only. | screens of `ui` (REQ-010, UI-04) |
+| `AgentColorsTest.eachAgentColourHasAContrastOfAtLeastThreeOnEachTone` | Compares the colour of each state of the agent with each tone of the background. Expected: a contrast of at least 3:1. | theme of `ui` (UI-01) |
 
 ## 3. Functional tests
 

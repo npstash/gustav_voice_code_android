@@ -360,6 +360,7 @@ THEME: dict[str, str] = {
     "background": "#101418", "onBackground": "#E2E6EA", "surface": "#181C20", "onSurface": "#E2E6EA",
     "surfaceVariant": "#2A3138", "onSurfaceVariant": "#BCC5CE", "outline": "#7B858F", "error": "#F2B8B5",
     "onError": "#601410", "positive": "#7FD6A2", "caution": "#F0C36B", "active": "#6BB1FF", "onSignal": "#101418",
+    "agentIdle": "#5CFF8A", "agentWorking": "#FFC23D", "agentStopped": "#FF6B6B", "agentOther": "#B0BEC5",
 }
 TEXT_STYLES: dict[str, tuple[float, str]] = {
     "titleLarge": (20, "SemiBold"), "titleMedium": (16, "SemiBold"), "bodyLarge": (16, "Regular"),

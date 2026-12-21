@@ -63,6 +63,16 @@ private val signals: SignalColors = SignalColors(
     onSignal = Color(Tokens.colorOnSignal),
 )
 
+/** The colours of the state of the agent in the status line. */
+object AgentColors {
+    val idle: Color = Color(Tokens.colorAgentIdle)
+    val working: Color = Color(Tokens.colorAgentWorking)
+    val stopped: Color = Color(Tokens.colorAgentStopped)
+
+    /** Another state, or no connection to the agent. */
+    val other: Color = Color(Tokens.colorAgentOther)
+}
+
 /** The colours of the background of the view Conversation. */
 object ToneColors {
     val green: Color = Color(Tokens.backgroundToneGreen)

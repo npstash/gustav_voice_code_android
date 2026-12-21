@@ -295,3 +295,4 @@
 - 20261220-10 Nestor f1627cc7b6d3 The app disconnects after VOICE_OFF_TIMEOUT with the setting of the voice off, from the Connect on, and after BACKGROUND_TIME_MAX while another app or the Home screen is in front; a change of a time applies at once
 - 20261220-11 Nestor f1627cc7b6d3 Each end of the connection without a Disconnect of the user plays two falling tones with the media volume, or shows a notification of a channel with high importance when the voice is off or a call is active
 - 20261220-12 Nestor f1627cc7b6d3 The unlock uses BiometricPrompt of the platform and the visibility comes from the own activity; no new library
+- 20261221-01 Nestor c98d9f6bc446 The agent state in the first status line has a bright colour of its own: idle green, working amber, stopped red, another state or no connection gray; the colours are the tokens color/agentIdle, color/agentWorking, color/agentStopped and color/agentOther of the design file

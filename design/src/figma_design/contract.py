@@ -77,7 +77,7 @@ PAGE_SCREENS: str = "Screens"
 THEME_COLORS: list[str] = [
     "primary", "onPrimary", "primaryContainer", "onPrimaryContainer", "background", "onBackground", "surface",
     "onSurface", "surfaceVariant", "onSurfaceVariant", "outline", "error", "onError", "positive", "caution",
-    "active", "onSignal",
+    "active", "onSignal", "agentIdle", "agentWorking", "agentStopped", "agentOther",
 ]
 SPACINGS: list[str] = ["xs", "s", "m", "l", "xl"]
 RADII: list[str] = ["s", "m", "l"]

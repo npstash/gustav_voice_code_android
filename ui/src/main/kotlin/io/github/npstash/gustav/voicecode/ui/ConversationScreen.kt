@@ -40,13 +40,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -63,6 +67,7 @@ import io.github.npstash.gustav.voicecode.core.view.DeliveryStage
 import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import io.github.npstash.gustav.voicecode.core.view.EntryDelivery
+import io.github.npstash.gustav.voicecode.theme.AgentColors
 import io.github.npstash.gustav.voicecode.theme.Axis
 import io.github.npstash.gustav.voicecode.theme.BoxLook
 import io.github.npstash.gustav.voicecode.theme.Design
@@ -108,20 +113,36 @@ internal fun ConversationScreen(
 @Composable
 private fun StatusLines(state: ConversationState) {
     val agent: String? = state.agent
-    val parts: List<String> = listOfNotNull(
-        agent,
-        if (agent != null) state.agentState?.let { agentStateLabel(it) } ?: "no connection" else null,
+    val agentState: AgentState? = state.agentState
+    val parts: List<AnnotatedString> = listOfNotNull(
+        agent?.let { AnnotatedString(text = it) },
+        if (agent != null) {
+            AnnotatedString(
+                text = agentState?.let { agentStateLabel(it) } ?: "no connection",
+                spanStyle = SpanStyle(color = agentStateColor(state = agentState)),
+            )
+        } else {
+            null
+        },
         // The agent works: the phase says the same.
-        state.shownPhase?.takeIf { it != ConversationPhase.Working || state.agentState != AgentState.Working }?.let { phaseLabel(it) },
-        state.agentChat?.let { it.title ?: it.id },
-        state.agentChat?.workspace,
+        state.shownPhase?.takeIf { it != ConversationPhase.Working || agentState != AgentState.Working }?.let { AnnotatedString(text = phaseLabel(it)) },
+        state.agentChat?.let { AnnotatedString(text = it.title ?: it.id) },
+        state.agentChat?.workspace?.let { AnnotatedString(text = it) },
     )
+    val agentLine: AnnotatedString = buildAnnotatedString {
+        parts.forEachIndexed { index: Int, part: AnnotatedString ->
+            if (index > 0) {
+                append(" · ")
+            }
+            append(part)
+        }
+    }
     val height: Dp = with(LocalDensity.current) { STATUS_LINE_HEIGHT.toDp() * STATUS_LINES }
     val status: String? = state.status
     Row(modifier = Modifier.fillMaxWidth().height(height).clipToBounds()) {
         Column(modifier = Modifier.weight(1f)) {
-            StatusLine(text = parts.joinToString(separator = " · "), style = Design.Status.agent.copy(lineHeight = STATUS_LINE_HEIGHT))
-            status?.let { StatusLine(text = it, style = Design.Status.action.copy(lineHeight = STATUS_LINE_HEIGHT)) }
+            StatusLine(text = agentLine, style = Design.Status.agent.copy(lineHeight = STATUS_LINE_HEIGHT))
+            status?.let { StatusLine(text = AnnotatedString(text = it), style = Design.Status.action.copy(lineHeight = STATUS_LINE_HEIGHT)) }
             listOfNotNull(state.connectionMessage, state.notice).joinToString(separator = " · ").ifEmpty { null }?.let { message: String ->
                 Text(
                     text = message,
@@ -137,7 +158,7 @@ private fun StatusLines(state: ConversationState) {
 }
 
 @Composable
-private fun StatusLine(text: String, style: TextStyle) {
+private fun StatusLine(text: AnnotatedString, style: TextStyle) {
     Text(text = text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
@@ -347,6 +368,14 @@ private fun phaseLabel(phase: ConversationPhase): String = when (phase) {
     ConversationPhase.Working -> "Working"
     ConversationPhase.Speaking -> "Speaking"
     ConversationPhase.Unknown -> "Other state"
+}
+
+/** The bright colour of the state of the agent; null is no connection to the agent. */
+private fun agentStateColor(state: AgentState?): Color = when (state) {
+    AgentState.Idle -> AgentColors.idle
+    AgentState.Working -> AgentColors.working
+    AgentState.Stopped -> AgentColors.stopped
+    AgentState.Unknown, null -> AgentColors.other
 }
 
 private fun agentStateLabel(state: AgentState): String = when (state) {

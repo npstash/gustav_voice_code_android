@@ -39,7 +39,8 @@ internal fun carRows(state: ConversationState): CarRows = CarRows(
         .plus(listOfNotNull(state.connectionMessage, state.notice))
         .joinToString(separator = " · "),
     // As the button of the phone: while the app connects or is connected, the row disconnects.
-    connectionAction = if (state.canSetMic) ConversationAction.Disconnect else ConversationAction.Connect,
+    // A Connect of the car view needs no unlock.
+    connectionAction = if (state.canSetMic) ConversationAction.Disconnect else ConversationAction.ConnectWithoutUnlock,
     micOn = state.micOn,
     canSetMic = state.canSetMic,
     voiceOn = state.voiceOn,
@@ -71,7 +72,7 @@ internal class ConversationCarScreen(
         val connection: Row = Row.Builder()
             .setTitle(CONNECTION_TITLE)
             .addText(rows.connection)
-            .addText(if (rows.connectionAction == ConversationAction.Connect) "Select to connect" else "Select to disconnect")
+            .addText(if (rows.connectionAction == ConversationAction.ConnectWithoutUnlock) "Select to connect" else "Select to disconnect")
             .setOnClickListener { onConversation(rows.connectionAction) }
             .build()
         val microphone: Row = Row.Builder()

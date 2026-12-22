@@ -43,7 +43,7 @@ The content channel (ADL 20261214-13) was made for a receiver outside the app, e
 ## Decision
 
 1. The app gets a view on Android Auto with the Car App Library: a `CarAppService` in the app process.
-2. The car view is a second UI on the view state of the conversation of `core`. It sends the same actions. It is no receiver of the content channel. `core` and `transport` do not change.
+2. The car view is a second UI on the view state of the conversation of `core`. It sends the actions of that view. It is no receiver of the content channel. `transport` does not change. `core` changes only for the rules of the unlock and of the time limits (items 9 and 10).
 3. A new module `car` holds the car view. It depends on `core`, `theme` and `background`, and not on `ui`, `transport` or `app`. The module `app` holds the service class and gives the state, the action function and the sound to the module `car`, as it does for `AppUi`.
 4. The app declares the category point of interest, with the permissions `androidx.car.app.MAP_TEMPLATES` and `androidx.car.app.ACCESS_SURFACE`, and the minimum Car API level 7.
 5. The car view has one screen with a `MapWithContentTemplate`:
@@ -52,8 +52,19 @@ The content channel (ADL 20261214-13) was made for a receiver outside the app, e
 6. A scroll on the `Surface` moves the entries. The car view needs no other touch on the `Surface`: each action is in the template, which works with each input of a car.
 7. The car view has no text input, no view Commands and no view Settings.
 8. The service accepts only the known hosts of Android Auto: the allow list of the Car App Library. It accepts no other host, also in the debug build.
-9. The rules of the unlock and of the time limits do not change: a Connect from the car screen asks for the lock of the phone as each Connect, and the car screen does not make the app visible.
-10. The test target of the prototype is the Desktop Head Unit.
+9. The car view needs no unlock and gives no unlock:
+   - Android Auto can start the app and show the car view without the lock of the phone. The app does not come to the front on the phone.
+   - Each action of the car view, also Connect, asks for no lock.
+   - The phone screen asks for the lock when it shows for the first time in the process, as before.
+   - The phone screen also asks for the lock when it comes to the front during a connection that started from the car view, if no unlock of the last UNLOCK_VALID_TIME is valid. After this unlock, the connection is as one that started on the phone.
+   - The unlock after UNLOCK_RENEW_TIME does not change: only the phone screen counts for it.
+10. The time limits of REQ-032, REQ-033 and REQ-034 run as before, from the real settings, but have no effect while the car view is visible:
+    - A limit whose time ended while the car view is visible takes effect when the car view is no longer visible, also at once.
+    - A limit whose condition ended in the meantime has no effect, e.g. after a new conversation entry.
+    - REQ-033 counts only while the setting of the voice is really off. After a held REQ-032, the voice goes off when the car view goes away, and the time of REQ-033 starts then.
+    - Effects that are due in the same moment come in one order: the voice goes off, then one disconnect with one reason and one disconnect alert.
+    - The car view is visible while it is on the car screen. For REQ-034, the phone screen alone still tells if the app is in the background.
+11. The test target of the prototype is the Desktop Head Unit.
 
 Ways that were not selected:
 
@@ -65,13 +76,13 @@ Ways that were not selected:
 ## Consequences
 
 - The car screen shows the look of the phone app, during a drive too.
-- A new UI needs no change of `core` and `transport` (QAS-006).
+- The car view needs no change of `transport` and no change of the view logics of `core` (QAS-006).
 - The app gets the dependency `androidx.car.app:app` 1.8.0 and an exported service with the intent filter of the Car App Library.
 - The debug build does not show on a real car screen without one more step. The owner selects it later: an internal test track of Google Play, which needs a signing key and a developer account, or an install that names Google Play as the installer (`adb install -i com.android.vending`; **not verified**). A media app is the way without this step.
 - A release on Google Play is not possible with this view: text and an animation on the `Surface` are against the quality rules.
 - A car screen without touch cannot scroll the entries. It shows the newest ones.
-- Open for the owner, because they are security choices or need a drive:
-  - A Connect from the car screen waits for the unlock on the phone (REQ-031). A locked phone in a holder cannot connect from the car screen.
-  - The time BACKGROUND_TIME_MAX runs while only the car screen shows the app (REQ-034).
-  - The flames move on the car screen. A setting can stop them.
+- Each person in the car can connect to the agent and see the conversation on the car screen without the lock of the phone.
+- A connection can stay for the full time of a drive with the car view on the screen. When the car view goes away, held limits can end the voice and the connection at once.
+- `core` gets the car rules of the unlock and of the time limits. REQ-031 to REQ-034 change with the acceptance of this ADR.
+- Open for the owner: the flames move on the car screen. A setting can stop them.
 - Not verified: a real car screen, the AGSL shader of the flames in a `VirtualDisplay`, and the visible area on a wide or a portrait car screen.

@@ -35,6 +35,7 @@ import io.github.npstash.gustav.voicecode.core.ports.VoiceGate
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -387,8 +388,12 @@ class FakeDeviceLock : DeviceLock {
 
     override fun isSet(): Boolean = set
 
+    /** If set, the prompt stays open until the test gives its result. */
+    var open: CompletableDeferred<UnlockResult>? = null
+
     override suspend fun unlock(): UnlockResult {
         requests += 1
+        open?.let { prompt: CompletableDeferred<UnlockResult> -> return prompt.await() }
         return results.removeFirstOrNull() ?: UnlockResult.Unlocked
     }
 }

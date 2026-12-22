@@ -14,18 +14,39 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * The car view on one car screen: the surface with the conversation and the template with the controls.
  * It draws the states and sends the actions of the view Conversation, as the phone UI does.
+ * `onVisible` gets true when the car view is on the car screen, and false when it goes away.
  */
 fun carSession(
     conversation: StateFlow<ConversationState>,
     onConversation: (ConversationAction) -> Unit,
     sound: () -> SoundLevel,
-): Session = ConversationCarSession(conversation = conversation, onConversation = onConversation, sound = sound)
+    onVisible: (Boolean) -> Unit,
+): Session = ConversationCarSession(conversation = conversation, onConversation = onConversation, sound = sound, onVisible = onVisible)
 
 private class ConversationCarSession(
     private val conversation: StateFlow<ConversationState>,
     private val onConversation: (ConversationAction) -> Unit,
     private val sound: () -> SoundLevel,
+    private val onVisible: (Boolean) -> Unit,
 ) : Session() {
+    init {
+        lifecycle.addObserver(
+            object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    onVisible(true)
+                }
+
+                override fun onStop(owner: LifecycleOwner) {
+                    onVisible(false)
+                }
+
+                override fun onDestroy(owner: LifecycleOwner) {
+                    onVisible(false)
+                }
+            },
+        )
+    }
+
     override fun onCreateScreen(intent: Intent): Screen {
         val surface: CarSurface = CarSurface(carContext = carContext, conversation = conversation, sound = sound)
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(surface)

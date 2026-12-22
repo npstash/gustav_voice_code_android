@@ -19,6 +19,11 @@ class VoiceCarService : CarAppService() {
 
     override fun onCreateSession(): Session {
         val core: AppCore = (application as VoiceCodeApp).graph.core
-        return carSession(conversation = core.conversation.state, onConversation = core.conversation::onAction, sound = core::sound)
+        return carSession(
+            conversation = core.conversation.state,
+            onConversation = core.conversation::onAction,
+            sound = core::sound,
+            onVisible = core.access::setCarVisible,
+        )
     }
 }

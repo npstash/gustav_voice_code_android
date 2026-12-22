@@ -97,12 +97,14 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         navigation = navigation,
         settings = settings,
         unlock = access::unlock,
+        startedWithoutUnlock = access::connectStartedWithoutUnlock,
         scope = scope,
     )
     private val sessionLimits: SessionLimits = SessionLimits(
         session = session,
         conversation = conversation.state,
         visible = access.visible,
+        carVisible = access.carVisible,
         configuration = configuration,
         clock = ports.clock,
         log = ports.log,

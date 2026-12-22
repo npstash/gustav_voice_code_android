@@ -95,7 +95,7 @@ class CarTemplateTest {
                 ConversationAction.Disconnect,
                 ConversationAction.SetMic(on = false),
                 ConversationAction.SetVoice(on = true),
-                ConversationAction.Connect,
+                ConversationAction.ConnectWithoutUnlock,
             ),
             actual = actions,
         )
@@ -116,8 +116,35 @@ class CarTemplateTest {
 
     @Test
     fun theSessionGivesTheScreenAndTheSurfaceCallback() {
-        val session: Session = carSession(conversation = conversation, onConversation = { actions += it }, sound = { SoundLevel.Silence })
+        val session: Session = carSession(
+            conversation = conversation,
+            onConversation = { actions += it },
+            sound = { SoundLevel.Silence },
+            onVisible = {},
+        )
         SessionController(session, carContext, Intent()).moveToState(Lifecycle.State.CREATED)
         assertNotNull(actual = carContext.getCarService(TestAppManager::class.java).surfaceCallback)
+    }
+
+    @Test
+    fun theSessionTellsWhenTheCarViewIsOnTheCarScreen() {
+        val shown: MutableList<Boolean> = mutableListOf()
+        val session: Session = carSession(
+            conversation = conversation,
+            onConversation = { actions += it },
+            sound = { SoundLevel.Silence },
+            onVisible = { shown += it },
+        )
+        val controller: SessionController = SessionController(session, carContext, Intent())
+        controller.moveToState(Lifecycle.State.CREATED)
+        assertEquals(expected = emptyList(), actual = shown)
+        controller.moveToState(Lifecycle.State.STARTED)
+        assertEquals(expected = listOf(true), actual = shown)
+        controller.moveToState(Lifecycle.State.CREATED)
+        assertEquals(expected = listOf(true, false), actual = shown)
+        controller.moveToState(Lifecycle.State.STARTED)
+        controller.moveToState(Lifecycle.State.DESTROYED)
+        // The stop and the end of the session each give false.
+        assertEquals(expected = listOf(true, false, true, false, false), actual = shown)
     }
 }

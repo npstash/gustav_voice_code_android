@@ -212,7 +212,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-021 — Commands
 
 - **Basic Flow:** The app shall show the commands of the conversation in the view Commands, as the service gives them (service REQ-178). The user runs a command with a touch. The app shows the output lines and the choices of the next step. A choice that needs a value gets a field.
-- The commands include the agent commands and the agent chat commands: Agent, New chat and Chats (service REQ-141, REQ-160, REQ-188, REQ-189).
+- The commands include the agent commands and the agent chat commands: Agent, New chat, Chats and Delete chat (service REQ-141, REQ-160, REQ-188, REQ-189, REQ-196).
 - The view starts empty at each connect.
 - Only an administrator at the service gets the global commands (service REQ-167).
 

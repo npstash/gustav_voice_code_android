@@ -31,12 +31,15 @@ private enum class Limit {
     /** REQ-032: the voice goes off. */
     VoiceIdle,
 
-    /** REQ-033: the app disconnects. Its reason comes before the reason of the background. */
+    /** REQ-033: the app disconnects. */
     VoiceOff,
 
     /** REQ-034: the app disconnects. */
     Background,
 }
+
+/** A limit whose time ended: its timeout, and the elapsed time of the clock at that end. */
+private data class Due(val timeout: Duration, val since: Duration)
 
 /**
  * The time limits of a connection: the voice goes off without replies (REQ-032), and the app disconnects after the
@@ -58,8 +61,8 @@ class SessionLimits(
     private val config: MutableStateFlow<AppConfig> = MutableStateFlow(configuration.load().config)
     private val mutableNotice: MutableStateFlow<String?> = MutableStateFlow(null)
 
-    /** The limits whose time ended, with their timeout. They take effect when the car view is not visible. */
-    private val due: MutableStateFlow<Map<Limit, Duration>> = MutableStateFlow(emptyMap())
+    /** The limits whose time ended. They take effect when the car view is not visible. */
+    private val due: MutableStateFlow<Map<Limit, Due>> = MutableStateFlow(emptyMap())
 
     /** A note for the status area, e.g. that the voice went off without replies. */
     val notice: StateFlow<String?> = mutableNotice.asStateFlow()
@@ -103,8 +106,8 @@ class SessionLimits(
         )
         // One place applies each due limit, in the order of the limits, while the car view is not visible.
         scope.launch {
-            combine(due, carVisible) { limits: Map<Limit, Duration>, car: Boolean -> if (car) emptyMap() else limits }
-                .collect { limits: Map<Limit, Duration> ->
+            combine(due, carVisible) { limits: Map<Limit, Due>, car: Boolean -> if (car) emptyMap() else limits }
+                .collect { limits: Map<Limit, Due> ->
                     if (limits.isNotEmpty()) {
                         due.value -= limits.keys
                         apply(limits = limits)
@@ -121,18 +124,23 @@ class SessionLimits(
         }
     }
 
-    /** The voice goes off first. Then the app disconnects one time, with the reason of the first limit. */
-    private fun apply(limits: Map<Limit, Duration>) {
-        limits[Limit.VoiceIdle]?.let { timeout: Duration ->
-            log.info(message = "No conversation entry for $timeout: the voice goes off")
+    /**
+     * The voice goes off first. Then the app disconnects one time, with the reason of the limit whose time ended first.
+     * Of two limits that ended at the same time, the voice off gives the reason.
+     */
+    private fun apply(limits: Map<Limit, Due>) {
+        limits[Limit.VoiceIdle]?.let { idle: Due ->
+            log.info(message = "No conversation entry for ${idle.timeout}: the voice goes off")
             session.setVoice(on = false)
-            mutableNotice.value = "Voice off: no reply for ${timeout.inWholeMinutes} min"
+            mutableNotice.value = "Voice off: no reply for ${idle.timeout.inWholeMinutes} min"
         }
-        val voiceOff: Duration? = limits[Limit.VoiceOff]
-        val background: Duration? = limits[Limit.Background]
+        val voiceOff: Due? = limits[Limit.VoiceOff]
+        val background: Due? = limits[Limit.Background]
         when {
-            voiceOff != null -> session.stop(message = "The voice was off for ${voiceOff.inWholeMinutes} min")
-            background != null -> session.stop(message = "The app was in the background for ${background.inWholeMinutes} min")
+            voiceOff != null && (background == null || voiceOff.since <= background.since) ->
+                session.stop(message = "The voice was off for ${voiceOff.timeout.inWholeMinutes} min")
+            background != null ->
+                session.stop(message = "The app was in the background for ${background.timeout.inWholeMinutes} min")
         }
     }
 
@@ -142,7 +150,7 @@ class SessionLimits(
             key.distinctUntilChanged().collectLatest { current: TimerKey? ->
                 if (current != null) {
                     clock.wait(duration = current.timeout)
-                    due.value += limit to current.timeout
+                    due.value += limit to Due(timeout = current.timeout, since = clock.elapsed())
                     try {
                         awaitCancellation()
                     } finally {

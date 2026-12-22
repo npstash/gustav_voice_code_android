@@ -273,7 +273,7 @@ class CarAccessTest {
     }
 
     @Test
-    fun theVoiceOffAndTheBackgroundGiveOneDisconnectWithTheReasonOfTheVoiceOff() = runTest {
+    fun theVoiceOffAndTheBackgroundGiveOneDisconnectWithTheReasonOfTheLimitThatEndedFirst() = runTest {
         val app: TestApp = app(lock = false)
         val ends: List<SessionEnd> = ends(app = app)
         connectFromCar(app = app, voiceOn = false)
@@ -284,6 +284,21 @@ class CarAccessTest {
         assertEquals(expected = "The voice was off for 15 min", actual = app.state.message)
         assertEquals(expected = 1, actual = ends.size)
         assertEquals(expected = listOf("notification:The voice was off for 15 min"), actual = app.alert.calls)
+
+        // The voice goes on and off after 50 min: its time ends after the time of the background.
+        val late: TestApp = app(lock = false)
+        val lateEnds: List<SessionEnd> = ends(app = late)
+        connectFromCar(app = late, voiceOn = false)
+        carVisible(app = late, visible = true)
+        wait(minutes = 50)
+        late.core.conversation.onAction(ConversationAction.SetVoice(on = true))
+        runCurrent()
+        late.core.conversation.onAction(ConversationAction.SetVoice(on = false))
+        wait(minutes = 16)
+        carVisible(app = late, visible = false)
+        assertEquals(expected = "The app was in the background for 60 min", actual = late.state.message)
+        assertEquals(expected = 1, actual = lateEnds.size)
+        assertEquals(expected = listOf("notification:The app was in the background for 60 min"), actual = late.alert.calls)
     }
 
     @Test

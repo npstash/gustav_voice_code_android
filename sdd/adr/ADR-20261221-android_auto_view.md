@@ -62,7 +62,7 @@ The content channel (ADL 20261214-13) was made for a receiver outside the app, e
     - A limit whose time ended while the car view is visible takes effect when the car view is no longer visible, also at once.
     - A limit whose condition ended in the meantime has no effect, e.g. after a new conversation entry.
     - REQ-033 counts only while the setting of the voice is really off. After a held REQ-032, the voice goes off when the car view goes away, and the time of REQ-033 starts then.
-    - Effects that are due in the same moment come in one order: the voice goes off, then one disconnect with one reason and one disconnect alert.
+    - Effects that are due in the same moment come in one order: the voice goes off, then one disconnect with one disconnect alert. Its reason is the reason of the limit whose time ended first.
     - The car view is visible while it is on the car screen. For REQ-034, the phone screen alone still tells if the app is in the background.
 11. The test target of the prototype is the Desktop Head Unit.
 

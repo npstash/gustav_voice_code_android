@@ -1,0 +1,20 @@
+package io.github.npstash.gustav.voicecode
+
+import io.github.npstash.gustav.voicecode.carprojection.ProjectionSource
+import io.github.npstash.gustav.voicecode.carprojection.setProjectionSource
+import io.github.npstash.gustav.voicecode.core.AppCore
+
+/** Gives the projection view the states and the actions of the core. */
+internal fun connectProjection(core: AppCore) {
+    setProjectionSource(
+        source = ProjectionSource(
+            conversation = core.conversation.state,
+            settings = core.settings.state,
+            devices = core.devices.state,
+            sound = core::sound,
+            onConversation = core.conversation::onAction,
+            onDevices = core.devices::onAction,
+            onVisible = core.access::setCarVisible,
+        ),
+    )
+}

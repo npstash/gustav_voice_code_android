@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app gives Android Auto a view from templates of the Car App Library, and a projection view. -->
+<automotiveApp xmlns:tools="http://schemas.android.com/tools">
+    <uses name="template" />
+    <uses
+        name="service"
+        tools:ignore="InvalidUsesTagAttribute" />
+    <uses
+        name="projection"
+        tools:ignore="InvalidUsesTagAttribute" />
+</automotiveApp>

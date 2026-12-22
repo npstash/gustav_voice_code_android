@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val uiModule: String = providers.gradleProperty("uiModule").get()
+
+// The projection view draws the screens of the module ui. A build with a second UI module has no projection view.
+val hasProjection: Boolean = uiModule == ":ui" && findProject(":car_projection") != null
+val projectionSources: String = if (hasProjection) "src/projection" else "src/no_projection"
+
 android {
     namespace = "io.github.npstash.gustav.voicecode"
     compileSdk = 36
@@ -19,6 +25,12 @@ android {
     }
     buildFeatures {
         buildConfig = true
+    }
+    sourceSets {
+        getByName("main") {
+            kotlin.srcDir("$projectionSources/kotlin")
+            res.srcDir("$projectionSources/res")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -38,9 +50,14 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":transport"))
     // The UI module of the app. The property uiModule selects it.
-    implementation(project(providers.gradleProperty("uiModule").get()))
+    implementation(project(uiModule))
     // The view on the screen of a car with Android Auto.
     implementation(project(":car"))
+    if (hasProjection) {
+        implementation(project(":car_projection"))
+        // A library module cannot carry a local library file: the app adds it.
+        implementation(files(rootProject.file(".local_assets/aauto/aauto.aar")))
+    }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.activity.compose)

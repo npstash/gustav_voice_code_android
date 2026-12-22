@@ -104,12 +104,10 @@ fun AppUi(
             ) { padding ->
                 // The keyboard covers the bar: its space does not count again above the keyboard.
                 if (navigation.view == AppView.Conversation) {
-                    VoiceBackground(
-                        style = BackgroundStyle.entries.firstOrNull { it.id == settings.background } ?: BackgroundStyle.Plain,
-                        color = toneColor(tone = conversation.tone),
-                        flames = designFlames,
-                        moving = conversation.voiceActive,
-                        sound = { sound().let { SoundFrame(bands = it.bands, speech = it.speech) } },
+                    ConversationBackground(
+                        conversation = conversation,
+                        settings = settings,
+                        sound = sound,
                         // The area of the slot of the background in the design: from the edges of the screen and from the bar.
                         modifier = if (landscape) {
                             Modifier.padding(paddingValues = Design.Landscape.background)
@@ -146,6 +144,52 @@ fun AppUi(
             }
         }
     }
+}
+
+/**
+ * The view Conversation alone, for a screen with no other view, e.g. a car screen. It has no bar of the views.
+ * A window that is wider than high has the landscape layout.
+ */
+@Composable
+fun ConversationUi(
+    conversation: ConversationState,
+    devices: DevicesState,
+    settings: SettingsState,
+    sound: () -> SoundLevel,
+    onConversation: (ConversationAction) -> Unit,
+    onDevices: (DevicesAction) -> Unit,
+) {
+    VoiceCodeTheme {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val landscape: Boolean = maxWidth > maxHeight
+            Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+                // Without the bar, the background fills the window.
+                ConversationBackground(conversation = conversation, settings = settings, sound = sound, modifier = Modifier)
+                Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                    ConversationScreen(
+                        state = conversation,
+                        devices = devices,
+                        onAction = onConversation,
+                        onDevices = onDevices,
+                        landscape = landscape,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The background that the user selected, in the tone of the conversation. */
+@Composable
+private fun ConversationBackground(conversation: ConversationState, settings: SettingsState, sound: () -> SoundLevel, modifier: Modifier) {
+    VoiceBackground(
+        style = BackgroundStyle.entries.firstOrNull { it.id == settings.background } ?: BackgroundStyle.Plain,
+        color = toneColor(tone = conversation.tone),
+        flames = designFlames,
+        moving = conversation.voiceActive,
+        sound = { sound().let { SoundFrame(bands = it.bands, speech = it.speech) } },
+        modifier = modifier,
+    )
 }
 
 private fun navLook(selected: Boolean): Design.NavLook = if (selected) Design.NavBar.selected else Design.NavBar.unselected

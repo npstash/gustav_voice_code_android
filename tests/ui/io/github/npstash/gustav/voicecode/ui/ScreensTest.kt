@@ -252,6 +252,37 @@ class ScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w800dp-h480dp-land-mdpi")
+    fun theConversationAloneHasNoBarOfTheViewsAndSendsItsActions() {
+        rule.setContent {
+            ConversationUi(
+                conversation = connected,
+                devices = devices,
+                settings = settings.copy(background = "flames"),
+                sound = { SoundLevel.Silence },
+                onConversation = { actions += it.toString() },
+                onDevices = { actions += it.toString() },
+            )
+        }
+        for (text in listOf("claude · working", "Reads the test files", "run the tests", "Type a command")) {
+            rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
+        }
+        for (text in listOf("Conversation", "Commands", "Settings")) {
+            rule.onAllNodesWithText(text = text).assertCountEquals(expectedSize = 0)
+        }
+        // The landscape layout: the device lists are between the conversation and the buttons.
+        assertTrue(left(text = "claude · working") < left(text = "Output"))
+        assertTrue(left(text = "Output") < boundsOf(description = "Connection").left)
+        picture(name = "conversation_alone_landscape")
+        rule.onNodeWithContentDescription(label = "Connection").performClick()
+        rule.onNodeWithText(text = "Speakerphone").performClick()
+        assertEquals(
+            expected = listOf(ConversationAction.Disconnect.toString(), DevicesAction.Select(deviceId = "s").toString()),
+            actual = actions,
+        )
+    }
+
+    @Test
     fun conversationWithoutAConnectionShowsTheReasonAndConnect() {
         show(
             view = AppView.Conversation,

@@ -101,5 +101,6 @@ class VoiceCodeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(context = this)
+        connectProjection(core = graph.core)
     }
 }

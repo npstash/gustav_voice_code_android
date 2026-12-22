@@ -23,6 +23,8 @@ class VoiceCarService : CarAppService() {
             conversation = core.conversation.state,
             settings = core.settings.state,
             onConversation = core.conversation::onAction,
+            devices = core.devices.state,
+            onDevices = core.devices::onAction,
             sound = core::sound,
             onVisible = core.access::setCarVisible,
         )

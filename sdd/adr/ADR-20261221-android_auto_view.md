@@ -48,7 +48,8 @@ The content channel (ADL 20261214-13) was made for a receiver outside the app, e
 4. The app declares the category point of interest, with the permissions `androidx.car.app.MAP_TEMPLATES` and `androidx.car.app.ACCESS_SURFACE`, and the minimum Car API level 7.
 5. The car view has one screen with a `MapWithContentTemplate`:
    - The `Surface` shows the conversation, drawn with Compose: the background that the user selected for the phone, with the tone, the state lines with the chat of the agent, and the newest entries in a large type. It draws only in the visible area that the host gives.
-   - The content template is a list with three rows: the connection with the actions Connect and Disconnect, a toggle for the microphone, and a toggle for the voice. The titles of the rows never change, so that each change is a refresh.
+   - The content template is a list with four rows: the connection with the actions Connect and Disconnect, a toggle for the microphone, a toggle for the voice, and the audio devices with the device in use. The titles of the rows never change, so that each change is a refresh.
+   - The row of the audio devices opens a second screen of Android Auto with the input and the output devices. A select of a device there does the same as in the list of the phone. The host draws this screen, so it needs no touch on the `Surface`.
 6. A scroll on the `Surface` moves the entries. The car view needs no other touch on the `Surface`: each action is in the template, which works with each input of a car.
 7. The car view has no text input, no view Commands and no view Settings.
 8. The service accepts only the known hosts of Android Auto: the allow list of the Car App Library. It accepts no other host, also in the debug build.

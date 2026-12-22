@@ -12,10 +12,12 @@ import androidx.car.app.navigation.model.MapWithContentTemplate
 import androidx.lifecycle.lifecycleScope
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
+import io.github.npstash.gustav.voicecode.core.view.DevicesAction
+import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal const val CONNECTION_TITLE: String = "Connection"
@@ -30,9 +32,10 @@ internal data class CarRows(
     val canSetMic: Boolean,
     val voiceOn: Boolean,
     val canSetVoice: Boolean,
+    val devices: String,
 )
 
-internal fun carRows(state: ConversationState): CarRows = CarRows(
+internal fun carRows(state: ConversationState, devices: DevicesState): CarRows = CarRows(
     connection = listOf(connectionLabel(connection = state.connection))
         .plus(listOfNotNull(state.connectionMessage, state.notice))
         .joinToString(separator = " · "),
@@ -43,22 +46,24 @@ internal fun carRows(state: ConversationState): CarRows = CarRows(
     canSetMic = state.canSetMic,
     voiceOn = state.voiceOn,
     canSetVoice = state.canSetVoice,
+    devices = devicesInUse(state = devices),
 )
 
 /**
- * The only screen of the car view: the surface shows the conversation, and a list holds the three controls.
+ * The main screen of the car view: the surface shows the conversation, and a list holds the four controls.
  * The titles of the rows never change. Thus the host takes each new template as a refresh.
  */
 internal class ConversationCarScreen(
     carContext: CarContext,
     private val conversation: StateFlow<ConversationState>,
     private val onConversation: (ConversationAction) -> Unit,
+    private val devices: StateFlow<DevicesState>,
+    private val onDevices: (DevicesAction) -> Unit,
 ) : Screen(carContext) {
     init {
         lifecycleScope.launch {
             // The entries and the sound do not change the template.
-            conversation
-                .map { carRows(state = it) }
+            combine(conversation, devices) { state: ConversationState, shown: DevicesState -> carRows(state = state, devices = shown) }
                 .distinctUntilChanged()
                 .drop(count = 1)
                 .collect { invalidate() }
@@ -66,7 +71,7 @@ internal class ConversationCarScreen(
     }
 
     override fun onGetTemplate(): Template {
-        val rows: CarRows = carRows(state = conversation.value)
+        val rows: CarRows = carRows(state = conversation.value, devices = devices.value)
         val connection: Row = Row.Builder()
             .setTitle(CONNECTION_TITLE)
             .addText(rows.connection)
@@ -91,10 +96,18 @@ internal class ConversationCarScreen(
                     .build(),
             )
             .build()
+        val audio: Row = Row.Builder()
+            .setTitle(DEVICES_TITLE)
+            .addText(rows.devices)
+            .setBrowsable(true)
+            .setOnClickListener {
+                screenManager.push(DevicesCarScreen(carContext = carContext, devices = devices, onDevices = onDevices))
+            }
+            .build()
         val list: ListTemplate = ListTemplate.Builder()
             // The title of the list is the name of the app. It never changes.
             .setHeader(Header.Builder().setTitle(carContext.applicationInfo.loadLabel(carContext.packageManager)).build())
-            .setSingleList(ItemList.Builder().addItem(connection).addItem(microphone).addItem(voice).build())
+            .setSingleList(ItemList.Builder().addItem(connection).addItem(microphone).addItem(voice).addItem(audio).build())
             .build()
         return MapWithContentTemplate.Builder().setContentTemplate(list).build()
     }

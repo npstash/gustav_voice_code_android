@@ -18,8 +18,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** The title of the list. It never changes. */
-internal const val LIST_TITLE: String = "Voice Code"
 internal const val CONNECTION_TITLE: String = "Connection"
 internal const val MICROPHONE_TITLE: String = "Microphone"
 internal const val VOICE_TITLE: String = "Voice"
@@ -94,7 +92,8 @@ internal class ConversationCarScreen(
             )
             .build()
         val list: ListTemplate = ListTemplate.Builder()
-            .setHeader(Header.Builder().setTitle(LIST_TITLE).build())
+            // The title of the list is the name of the app. It never changes.
+            .setHeader(Header.Builder().setTitle(carContext.applicationInfo.loadLabel(carContext.packageManager)).build())
             .setSingleList(ItemList.Builder().addItem(connection).addItem(microphone).addItem(voice).build())
             .build()
         return MapWithContentTemplate.Builder().setContentTemplate(list).build()

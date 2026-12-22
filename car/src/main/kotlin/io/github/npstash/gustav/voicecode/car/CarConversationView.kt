@@ -36,6 +36,7 @@ import io.github.npstash.gustav.voicecode.background.BackgroundStyle
 import io.github.npstash.gustav.voicecode.background.FlameStyle
 import io.github.npstash.gustav.voicecode.background.SoundFrame
 import io.github.npstash.gustav.voicecode.background.VoiceBackground
+import io.github.npstash.gustav.voicecode.core.model.AgentChat
 import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
@@ -104,7 +105,7 @@ internal fun CarConversationView(
     }
 }
 
-/** The connection, the agent with its state and the phase, the latest action, and a note or an error. */
+/** The connection, the agent with its state and the phase, the chat of the agent, the latest action, and a note or an error. */
 @Composable
 private fun StateLines(state: ConversationState) {
     val agentState: AgentState? = state.agentState
@@ -133,6 +134,9 @@ private fun StateLines(state: ConversationState) {
     }
     Column {
         StateLine(text = line, style = Design.Status.agent)
+        state.agentChat?.let { chat: AgentChat ->
+            StateLine(text = AnnotatedString(text = "${chat.title ?: chat.id} · ${chat.workspace}"), style = Design.Status.agent)
+        }
         state.status?.let { StateLine(text = AnnotatedString(text = it), style = Design.Status.action) }
         listOfNotNull(state.connectionMessage, state.notice).joinToString(separator = " · ").ifEmpty { null }?.let { message: String ->
             val color: Color = if (state.connection == ConnectionState.Connected) signalColors.caution else Design.Status.error.color

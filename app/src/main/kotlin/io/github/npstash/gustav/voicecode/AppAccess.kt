@@ -65,7 +65,7 @@ class PhoneLock(private val context: Context, private val holder: ActivityHolder
             val cancel = CancellationSignal()
             continuation.invokeOnCancellation { cancel.cancel() }
             val prompt: BiometricPrompt = BiometricPrompt.Builder(activity)
-                .setTitle(activity.getString(R.string.unlock_title))
+                .setTitle(activity.getString(R.string.unlock_title, activity.applicationInfo.loadLabel(activity.packageManager)))
                 .setSubtitle(activity.getString(R.string.unlock_subtitle))
                 .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL)
                 .build()

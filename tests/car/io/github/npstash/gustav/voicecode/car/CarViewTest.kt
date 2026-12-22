@@ -73,7 +73,7 @@ class CarViewTest {
     @Test
     fun theCarViewShowsTheStateLinesAndTheNewestEntry() {
         show(state = connected, visibleArea = null)
-        for (text in listOf("Connected · claude · idle · Listening", "Reads the test files", "All tests of the module car pass.")) {
+        for (text in listOf("Connected · claude · idle · Listening", "Fix the tests · voice_code", "Reads the test files", "All tests of the module car pass.")) {
             rule.onNodeWithText(text = text).assertIsDisplayed()
         }
         picture(name = "car_conversation")

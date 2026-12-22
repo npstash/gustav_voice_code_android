@@ -89,7 +89,7 @@ private fun notification(context: Context, state: ConnectionState, content: Noti
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val builder: Notification.Builder = Notification.Builder(context, CHANNEL_ID)
-        .setContentTitle(context.getString(R.string.app_name))
+        .setContentTitle(context.applicationInfo.loadLabel(context.packageManager))
         .setContentText(
             if (content.idle) context.getString(R.string.state_idle) else stateText(context = context, state = state),
         )

@@ -9,22 +9,32 @@ import androidx.lifecycle.LifecycleOwner
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
+import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The car view on one car screen: the surface with the conversation and the template with the controls.
  * It draws the states and sends the actions of the view Conversation, as the phone UI does.
+ * `settings` gives the background that the user selected.
  * `onVisible` gets true when the car view is on the car screen, and false when it goes away.
  */
 fun carSession(
     conversation: StateFlow<ConversationState>,
+    settings: StateFlow<SettingsState>,
     onConversation: (ConversationAction) -> Unit,
     sound: () -> SoundLevel,
     onVisible: (Boolean) -> Unit,
-): Session = ConversationCarSession(conversation = conversation, onConversation = onConversation, sound = sound, onVisible = onVisible)
+): Session = ConversationCarSession(
+    conversation = conversation,
+    settings = settings,
+    onConversation = onConversation,
+    sound = sound,
+    onVisible = onVisible,
+)
 
 private class ConversationCarSession(
     private val conversation: StateFlow<ConversationState>,
+    private val settings: StateFlow<SettingsState>,
     private val onConversation: (ConversationAction) -> Unit,
     private val sound: () -> SoundLevel,
     private val onVisible: (Boolean) -> Unit,
@@ -48,7 +58,7 @@ private class ConversationCarSession(
     }
 
     override fun onCreateScreen(intent: Intent): Screen {
-        val surface: CarSurface = CarSurface(carContext = carContext, conversation = conversation, sound = sound)
+        val surface: CarSurface = CarSurface(carContext = carContext, conversation = conversation, settings = settings, sound = sound)
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(surface)
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {

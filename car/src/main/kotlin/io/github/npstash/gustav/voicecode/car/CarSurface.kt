@@ -22,8 +22,10 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import io.github.npstash.gustav.voicecode.background.BackgroundStyle
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
+import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import kotlinx.coroutines.flow.StateFlow
 
 /** The name of the virtual display of the car surface. */
@@ -63,6 +65,7 @@ private class Drawing(val display: VirtualDisplay, val presentation: Presentatio
 internal class CarSurface(
     private val carContext: CarContext,
     private val conversation: StateFlow<ConversationState>,
+    private val settings: StateFlow<SettingsState>,
     private val sound: () -> SoundLevel,
 ) : SurfaceCallback {
     private val visibleArea: MutableState<IntRect?> = mutableStateOf(value = null)
@@ -91,7 +94,10 @@ internal class CarSurface(
         view.setViewTreeSavedStateRegistryOwner(owner)
         view.setContent {
             val state: ConversationState by conversation.collectAsState()
-            CarConversationView(state = state, sound = sound, visibleArea = visibleArea.value, entries = entries)
+            val shown: SettingsState by settings.collectAsState()
+            // The background is the one that the user selected for the phone.
+            val background: BackgroundStyle = BackgroundStyle.entries.firstOrNull { it.id == shown.background } ?: BackgroundStyle.Plain
+            CarConversationView(state = state, background = background, sound = sound, visibleArea = visibleArea.value, entries = entries)
         }
         presentation.setContentView(view)
         presentation.show()

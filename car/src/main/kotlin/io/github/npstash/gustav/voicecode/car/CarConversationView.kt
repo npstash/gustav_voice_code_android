@@ -66,6 +66,7 @@ internal const val CAR_SCALE: Float = 1.6f
 @Composable
 internal fun CarConversationView(
     state: ConversationState,
+    background: BackgroundStyle,
     sound: () -> SoundLevel,
     visibleArea: IntRect?,
     entries: LazyListState,
@@ -73,7 +74,7 @@ internal fun CarConversationView(
     VoiceCodeTheme {
         Box(modifier = Modifier.fillMaxSize()) {
             VoiceBackground(
-                style = BackgroundStyle.Flames,
+                style = background,
                 color = toneColor(tone = state.tone),
                 flames = designFlames,
                 moving = state.voiceActive,

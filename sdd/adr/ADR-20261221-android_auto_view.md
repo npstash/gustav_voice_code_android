@@ -47,7 +47,7 @@ The content channel (ADL 20261214-13) was made for a receiver outside the app, e
 3. A new module `car` holds the car view. It depends on `core`, `theme` and `background`, and not on `ui`, `transport` or `app`. The module `app` holds the service class and gives the state, the action function and the sound to the module `car`, as it does for `AppUi`.
 4. The app declares the category point of interest, with the permissions `androidx.car.app.MAP_TEMPLATES` and `androidx.car.app.ACCESS_SURFACE`, and the minimum Car API level 7.
 5. The car view has one screen with a `MapWithContentTemplate`:
-   - The `Surface` shows the conversation, drawn with Compose: the background with the tone and the flames, the state lines, and the newest entries in a large type. It draws only in the visible area that the host gives.
+   - The `Surface` shows the conversation, drawn with Compose: the background that the user selected for the phone, with the tone, the state lines with the chat of the agent, and the newest entries in a large type. It draws only in the visible area that the host gives.
    - The content template is a list with three rows: the connection with the actions Connect and Disconnect, a toggle for the microphone, and a toggle for the voice. The titles of the rows never change, so that each change is a refresh.
 6. A scroll on the `Surface` moves the entries. The car view needs no other touch on the `Surface`: each action is in the template, which works with each input of a car.
 7. The car view has no text input, no view Commands and no view Settings.
@@ -84,5 +84,5 @@ Ways that were not selected:
 - Each person in the car can connect to the agent and see the conversation on the car screen without the lock of the phone.
 - A connection can stay for the full time of a drive with the car view on the screen. When the car view goes away, held limits can end the voice and the connection at once.
 - `core` gets the car rules of the unlock and of the time limits. REQ-031 to REQ-034 change with the acceptance of this ADR.
-- Open for the owner: the flames move on the car screen. A setting can stop them.
+- The setting Background of the phone applies to the car view too: with Flames, the car screen shows a moving picture during a drive.
 - Not verified: a real car screen, the AGSL shader of the flames in a `VirtualDisplay`, and the visible area on a wide or a portrait car screen.

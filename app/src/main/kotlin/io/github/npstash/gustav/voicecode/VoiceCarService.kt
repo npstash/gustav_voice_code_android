@@ -21,6 +21,7 @@ class VoiceCarService : CarAppService() {
         val core: AppCore = (application as VoiceCodeApp).graph.core
         return carSession(
             conversation = core.conversation.state,
+            settings = core.settings.state,
             onConversation = core.conversation::onAction,
             sound = core::sound,
             onVisible = core.access::setCarVisible,

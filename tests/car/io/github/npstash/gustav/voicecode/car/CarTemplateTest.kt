@@ -21,6 +21,7 @@ import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
 import io.github.npstash.gustav.voicecode.core.view.ConversationEntry
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
+import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -118,6 +119,7 @@ class CarTemplateTest {
     fun theSessionGivesTheScreenAndTheSurfaceCallback() {
         val session: Session = carSession(
             conversation = conversation,
+            settings = MutableStateFlow(value = SettingsState()),
             onConversation = { actions += it },
             sound = { SoundLevel.Silence },
             onVisible = {},
@@ -131,6 +133,7 @@ class CarTemplateTest {
         val shown: MutableList<Boolean> = mutableListOf()
         val session: Session = carSession(
             conversation = conversation,
+            settings = MutableStateFlow(value = SettingsState()),
             onConversation = { actions += it },
             sound = { SoundLevel.Silence },
             onVisible = { shown += it },

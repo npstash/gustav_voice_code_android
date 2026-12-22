@@ -14,6 +14,7 @@ import androidx.car.app.testing.TestCarContext
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.npstash.gustav.voicecode.background.BackgroundStyle
 import io.github.npstash.gustav.voicecode.core.model.AgentChat
 import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
@@ -22,6 +23,7 @@ import io.github.npstash.gustav.voicecode.core.model.EntryKind
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustav.voicecode.core.view.ConversationEntry
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
+import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,9 +61,14 @@ class CarViewTest {
         canSend = true,
     )
 
-    private fun show(state: ConversationState, visibleArea: IntRect?, entries: LazyListState = LazyListState()) {
+    private fun show(
+        state: ConversationState,
+        visibleArea: IntRect?,
+        entries: LazyListState = LazyListState(),
+        background: BackgroundStyle = BackgroundStyle.Flames,
+    ) {
         rule.setContent {
-            CarConversationView(state = state, sound = { SoundLevel.Silence }, visibleArea = visibleArea, entries = entries)
+            CarConversationView(state = state, background = background, sound = { SoundLevel.Silence }, visibleArea = visibleArea, entries = entries)
         }
     }
 
@@ -107,10 +114,11 @@ class CarViewTest {
         val surface: CarSurface = CarSurface(
             carContext = TestCarContext.createCarContext(ApplicationProvider.getApplicationContext()),
             conversation = MutableStateFlow(value = state.value),
+            settings = MutableStateFlow(value = SettingsState()),
             sound = { SoundLevel.Silence },
         )
         rule.setContent {
-            CarConversationView(state = state.value, sound = { SoundLevel.Silence }, visibleArea = null, entries = surface.entries)
+            CarConversationView(state = state.value, background = BackgroundStyle.Flames, sound = { SoundLevel.Silence }, visibleArea = null, entries = surface.entries)
         }
         rule.onNodeWithText(text = "Reply number 30").assertIsDisplayed()
         rule.runOnIdle { state.value = state.value.copy(entries = many + ConversationEntry(id = 31, kind = EntryKind.Reply, text = "Reply number 31")) }
@@ -124,6 +132,13 @@ class CarViewTest {
         rule.waitForIdle()
         assertEquals(expected = 0, actual = surface.entries.firstVisibleItemIndex)
         rule.onNodeWithText(text = "Reply number 31").assertIsDisplayed()
+    }
+
+    @Test
+    fun theBackgroundPlainShowsOnlyTheColourOfTheState() {
+        show(state = connected, visibleArea = null, background = BackgroundStyle.Plain)
+        rule.onNodeWithText(text = "All tests of the module car pass.").assertIsDisplayed()
+        picture(name = "car_conversation_plain")
     }
 
     @Test

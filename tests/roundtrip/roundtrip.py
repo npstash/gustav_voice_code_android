@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 from livekit import api, rtc
-from maya_auth import CredentialStoreFactory
+from maya_creds import CredentialStoreFactory
 
 RATE: int = 48000
 FRAME: int = RATE // 100

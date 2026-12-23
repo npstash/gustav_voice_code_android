@@ -654,11 +654,10 @@ class ScreensTest {
                 ),
             ),
         )
-        rule.onNodeWithText(text = "keep **these** marks").assertIsDisplayed()
-        rule.onNodeWithText(text = "Use bold and code.").assertIsDisplayed()
-        rule.onNodeWithText(text = "two").assertIsDisplayed()
-        rule.onNodeWithText(text = "See the docs.").assertIsDisplayed()
-        rule.onNodeWithText(text = "A notice").assertIsDisplayed()
+        // The frame of the conversation is small: each text comes into sight before its check.
+        for (text in listOf("keep **these** marks", "Use bold and code.", "two", "See the docs.", "A notice")) {
+            rule.onNodeWithText(text = text).performScrollTo().assertIsDisplayed()
+        }
         rule.onAllNodesWithText(text = "**bold**", substring = true).assertCountEquals(expectedSize = 0)
         picture(name = "conversation_markdown")
         rule.onAllNodesWithContentDescription(label = "Copy")[0].performClick()

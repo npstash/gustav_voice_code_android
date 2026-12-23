@@ -4,6 +4,7 @@ import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,27 +34,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -98,10 +101,18 @@ internal fun ConversationScreen(
     landscape: Boolean,
 ) {
     val onSend: (String) -> Unit = { text -> onAction(ConversationAction.SendTyped(text = text)) }
+    val input: CommandInput = rememberCommandInput()
+    val focusManager: FocusManager = LocalFocusManager.current
+    // The view holds the focus while the command field has none: a key of a hardware keyboard then reaches it.
+    LaunchedEffect(Unit) { input.screen.requestFocus() }
+    val keys: Modifier = Modifier
+        .onPreviewKeyEvent { event -> input.onKey(event = event, canSend = state.canSend, onSend = onSend, focusManager = focusManager) }
+        .focusRequester(focusRequester = input.screen)
+        .focusable()
     if (landscape) {
         // From left to right: the status and the conversation, the device lists, and the buttons.
         Row(
-            modifier = Modifier.fillMaxSize().imePadding().padding(paddingValues = Design.Landscape.padding),
+            modifier = keys.fillMaxSize().imePadding().padding(paddingValues = Design.Landscape.padding),
             horizontalArrangement = Arrangement.spacedBy(Design.Landscape.gap),
         ) {
             Column(
@@ -110,7 +121,7 @@ internal fun ConversationScreen(
             ) {
                 StatusLines(state = state)
                 Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
-                TypedCommandRow(canSend = state.canSend, onSend = onSend)
+                TypedCommandRow(input = input, canSend = state.canSend, onSend = onSend)
             }
             DeviceColumn(state = devices, onAction = onDevices, modifier = Modifier.width(Design.Landscape.deviceColumnWidth).fillMaxHeight())
             ButtonColumn(state = state, onAction = onAction, modifier = Modifier.width(Design.Landscape.buttonColumnWidth))
@@ -118,14 +129,14 @@ internal fun ConversationScreen(
         return
     }
     Column(
-        modifier = Modifier.fillMaxSize().imePadding().padding(paddingValues = Design.Screen.padding),
+        modifier = keys.fillMaxSize().imePadding().padding(paddingValues = Design.Screen.padding),
         verticalArrangement = Arrangement.spacedBy(Design.Screen.gap),
     ) {
         StatusLines(state = state)
         ButtonRow(state = state, onAction = onAction)
         DeviceLists(state = devices, onAction = onDevices)
         Entries(state = state, onAction = onAction, modifier = Modifier.weight(1f).fillMaxWidth())
-        TypedCommandRow(canSend = state.canSend, onSend = onSend)
+        TypedCommandRow(input = input, canSend = state.canSend, onSend = onSend)
     }
 }
 
@@ -220,6 +231,9 @@ private fun Entries(state: ConversationState, onAction: (ConversationAction) -> 
     }
 }
 
+/** A reply and a notice of the service are Markdown. */
+private fun isMarkdown(kind: EntryKind): Boolean = kind == EntryKind.Reply || kind == EntryKind.Notice
+
 private fun bubbleKind(kind: EntryKind): Design.BubbleKind = when (kind) {
     EntryKind.Spoken -> Design.BubbleKind.Spoken
     EntryKind.Typed -> Design.BubbleKind.Typed
@@ -249,7 +263,11 @@ private fun EntryRow(entry: ConversationEntry, state: ConversationState, onActio
                         .joinToString(separator = " · "),
                     style = look.header,
                 )
-                Text(text = entry.text, style = look.text)
+                if (isMarkdown(kind = entry.kind)) {
+                    MarkdownText(text = entry.text, style = look.text, modifier = Modifier)
+                } else {
+                    Text(text = entry.text, style = look.text)
+                }
                 val original: String? = entry.original
                 if (original != null && original != entry.text) {
                     Text(
@@ -292,7 +310,9 @@ private fun EntryActions(entry: ConversationEntry, state: ConversationState, onA
     val scope: CoroutineScope = rememberCoroutineScope()
     val icons: @Composable () -> Unit = {
         SmallIcon(icon = AudioIcons.copy, description = "Copy", enabled = true) {
-            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Voice Code", entry.text))) }
+            // The clipboard gets the text without the marks of Markdown.
+            val text: String = if (isMarkdown(kind = entry.kind)) plainText(markdown = entry.text) else entry.text
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Voice Code", text))) }
         }
         val id: Long? = entry.id
         if (id != null && entry.hasReplay) {
@@ -332,16 +352,20 @@ private fun deliveryCaption(delivery: EntryDelivery): String? = when (delivery.s
 }
 
 @Composable
-private fun TypedCommandRow(canSend: Boolean, onSend: (String) -> Unit) {
-    var text: String by rememberSaveable { mutableStateOf("") }
+private fun TypedCommandRow(input: CommandInput, canSend: Boolean, onSend: (String) -> Unit) {
+    val text: String = input.value.text
     val field: BoxLook = Design.CommandField.look
     val shape: RoundedCornerShape = RoundedCornerShape(size = field.radius)
     val placeholder: TextStyle = Design.CommandField.placeholder
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Design.Screen.commandBarGap)) {
         BasicTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
+            value = input.value,
+            onValueChange = { value: TextFieldValue -> input.value = value },
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester = input.field)
+                .onFocusChanged { focus -> input.fieldFocused = focus.isFocused },
+            onTextLayout = { layout -> input.layout = layout },
             textStyle = placeholder.copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             maxLines = 4,
@@ -362,11 +386,7 @@ private fun TypedCommandRow(canSend: Boolean, onSend: (String) -> Unit) {
             },
         )
         FilledIconButton(
-            onClick = {
-                // Without a connection the text stays in the field.
-                onSend(text)
-                text = ""
-            },
+            onClick = { input.send(canSend = canSend, onSend = onSend) },
             enabled = canSend && text.isNotBlank(),
             modifier = Modifier.size(Design.SendButton.size),
             colors = IconButtonDefaults.filledIconButtonColors(

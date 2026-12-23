@@ -39,6 +39,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)
     implementation(libs.activity.compose)
+    implementation(libs.markdown.renderer.m3)
+    implementation(libs.markdown)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

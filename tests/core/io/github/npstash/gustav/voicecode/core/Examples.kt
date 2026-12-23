@@ -24,9 +24,26 @@ object Examples {
         id: Int? = seq,
         load: Int = 1,
         original: String? = null,
+        spokenText: String? = null,
+        spokenWords: List<String>? = null,
     ): String =
         """{"type": "entry", "seq": $seq, "time": "$TIME", "load": $load, "id": $id, "kind": "$kind", "text": ${quote(text)},
-            "original": ${quote(original)}, "language": "en", "notice_kind": null, "agent": "claude", "history": $history}"""
+            "original": ${quote(original)}, "language": "en", "notice_kind": null, "agent": "claude", "history": $history,
+            "spoken_text": ${quote(spokenText)}, "spoken_words": ${list(spokenWords)}}"""
+
+    /** One word of the spoken text of a reply, in the schema of the service. */
+    fun word(start: Int, end: Int, startMs: Int, endMs: Int): String =
+        """{"start": $start, "end": $end, "start_ms": $startMs, "end_ms": $endMs}"""
+
+    /** The words of the spoken text "The text": both words, with their times. */
+    val WORDS: List<String> = listOf(
+        word(start = 0, end = 3, startMs = 0, endMs = 180),
+        word(start = 4, end = 8, startMs = 180, endMs = 520),
+    )
+
+    fun speechTiming(seq: Int, entry: Int, words: List<String> = WORDS, load: Int = 1): String =
+        """{"type": "speech_timing", "seq": $seq, "time": "$TIME", "load": $load, "entry": $entry,
+            "words": ${list(words)}}"""
 
     fun historyEnd(seq: Int, count: Int, load: Int = 1): String =
         """{"type": "history_end", "seq": $seq, "time": "$TIME", "load": $load, "count": $count}"""
@@ -47,6 +64,9 @@ object Examples {
             {"number": 0, "label": "Back", "current": null, "note": null, "input": "none"},
             {"number": 1, "label": "codex", "current": null, "note": null, "input": "none"},
             {"number": 2, "label": "Model", "current": "default", "note": "Applies to a new chat", "input": "text"}]}"""
+
+    private fun list(items: List<String>?): String =
+        items?.joinToString(separator = ", ", prefix = "[", postfix = "]") ?: "null"
 
     private fun quote(text: String?): String =
         if (text == null) "null" else "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""

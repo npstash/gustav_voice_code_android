@@ -137,6 +137,20 @@ data class Choice(
     val input: ChoiceInput,
 )
 
+/**
+ * One spoken word of a reply: its characters in the spoken text, and its time from the start of the speech
+ * of the reply.
+ */
+@Serializable
+data class SpokenWord(
+    /** The position of the first character of the word in the spoken text. */
+    val start: Int,
+    /** The position after the last character of the word in the spoken text. */
+    val end: Int,
+    @SerialName("start_ms") val startMs: Int,
+    @SerialName("end_ms") val endMs: Int,
+)
+
 /** One item of the content channel: a content item of the service, or the connection item of the app. */
 @Serializable
 sealed interface ContentItem {
@@ -185,6 +199,26 @@ data class EntryItem(
     @SerialName("notice_kind") val noticeKind: String? = null,
     val agent: String,
     val history: Boolean,
+    /** The text that the service speaks for a reply, or null: an entry of an earlier service, or not a reply. */
+    @SerialName("spoken_text") val spokenText: String? = null,
+    /** The words of the spoken text with their times, or null if the service does not send them. */
+    @SerialName("spoken_words") val spokenWords: List<SpokenWord>? = null,
+) : ContentItem {
+    @Transient
+    override var source: String? = null
+        internal set
+}
+
+/** The times of the words of one sentence of a reply. It comes before the sentence plays. */
+@Serializable
+@SerialName("speech_timing")
+data class SpeechTimingItem(
+    override val seq: Long,
+    override val time: String,
+    override val load: Int,
+    /** The ID of the conversation entry of the reply. */
+    val entry: Long,
+    val words: List<SpokenWord>,
 ) : ContentItem {
     @Transient
     override var source: String? = null

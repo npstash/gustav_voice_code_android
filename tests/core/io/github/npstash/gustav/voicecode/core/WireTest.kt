@@ -16,6 +16,8 @@ import io.github.npstash.gustav.voicecode.core.model.EntryKind
 import io.github.npstash.gustav.voicecode.core.model.HistoryEndItem
 import io.github.npstash.gustav.voicecode.core.model.Hello
 import io.github.npstash.gustav.voicecode.core.model.Parsed
+import io.github.npstash.gustav.voicecode.core.model.SpeechTimingItem
+import io.github.npstash.gustav.voicecode.core.model.SpokenWord
 import io.github.npstash.gustav.voicecode.core.model.StateItem
 import io.github.npstash.gustav.voicecode.core.model.Wire
 import kotlin.reflect.KClass
@@ -34,6 +36,11 @@ class WireTest {
         ContentCase(json = Examples.state(seq = 1, status = "Reads files"), type = StateItem::class, required = "muted"),
         ContentCase(json = Examples.entry(seq = 2, kind = "spoken"), type = EntryItem::class, required = "kind"),
         ContentCase(json = Examples.historyEnd(seq = 3, count = 2), type = HistoryEndItem::class, required = "count"),
+        ContentCase(
+            json = Examples.speechTiming(seq = 8, entry = 2),
+            type = SpeechTimingItem::class,
+            required = "words",
+        ),
         ContentCase(
             json = Examples.delivery(seq = 4, request = "r-1", result = "failed", reason = "busy"),
             type = DeliveryItem::class,
@@ -100,6 +107,62 @@ class WireTest {
         )
         // A receiver of the content channel gets the text of the service, with the field that the app ignores.
         assertEquals(expected = json, actual = item.toJson())
+    }
+
+    @Test
+    fun anEntryWithTheSpokenTextAndTheWordsGivesThemAndAnEntryWithoutThemGivesNull() {
+        val words: List<SpokenWord> = listOf(
+            SpokenWord(start = 0, end = 3, startMs = 0, endMs = 180),
+            SpokenWord(start = 4, end = 8, startMs = 180, endMs = 520),
+        )
+        val full: Parsed<ContentItem> =
+            Wire.parseContent(text = Examples.entry(seq = 2, spokenText = "The text", spokenWords = Examples.WORDS))
+        assertIs<Parsed.Item<ContentItem>>(full)
+        val fullItem: ContentItem = full.item
+        assertIs<EntryItem>(fullItem)
+        assertEquals(expected = "The text", actual = fullItem.spokenText)
+        assertEquals(expected = words, actual = fullItem.spokenWords)
+
+        // A live entry has the text and no words yet; an entry of an earlier service has none of the two fields.
+        val textOnly: Parsed<ContentItem> =
+            Wire.parseContent(text = Examples.entry(seq = 3, spokenText = "The text"))
+        assertTrue(actual = textOnly is Parsed.Item && (textOnly.item as EntryItem).spokenWords == null)
+        val old: String =
+            without(json = without(json = Examples.entry(seq = 4), field = "spoken_text"), field = "spoken_words")
+        val oldParsed: Parsed<ContentItem> = Wire.parseContent(text = old)
+        assertIs<Parsed.Item<ContentItem>>(oldParsed)
+        val oldItem: ContentItem = oldParsed.item
+        assertIs<EntryItem>(oldItem)
+        assertEquals(expected = null, actual = oldItem.spokenText)
+        assertEquals(expected = null, actual = oldItem.spokenWords)
+        // The app writes the two fields as null for such an entry.
+        assertEquals(
+            expected = parse(text = Examples.entry(seq = 4)),
+            actual = parse(text = Wire.encodeContent(item = oldItem)),
+        )
+    }
+
+    @Test
+    fun aSpeechTimingItemGivesItsEntryAndItsWords() {
+        val parsed: Parsed<ContentItem> = Wire.parseContent(text = Examples.speechTiming(seq = 5, entry = 2))
+        assertIs<Parsed.Item<ContentItem>>(parsed)
+        val item: ContentItem = parsed.item
+        assertIs<SpeechTimingItem>(item)
+        assertEquals(expected = 2L, actual = item.entry)
+        assertEquals(
+            expected = listOf(
+                SpokenWord(start = 0, end = 3, startMs = 0, endMs = 180),
+                SpokenWord(start = 4, end = 8, startMs = 180, endMs = 520),
+            ),
+            actual = item.words,
+        )
+        val empty: Parsed<ContentItem> =
+            Wire.parseContent(text = Examples.speechTiming(seq = 6, entry = 2, words = emptyList()))
+        assertTrue(actual = empty is Parsed.Item && (empty.item as SpeechTimingItem).words.isEmpty())
+        val noEntry: String = without(json = Examples.speechTiming(seq = 7, entry = 2), field = "entry")
+        assertIs<Parsed.Invalid>(Wire.parseContent(text = noEntry))
+        val wrongWord: String = Examples.speechTiming(seq = 8, entry = 2, words = listOf("""{"start": 0, "end": 3}"""))
+        assertIs<Parsed.Invalid>(Wire.parseContent(text = wrongWord))
     }
 
     @Test

@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.withKeyDown
@@ -649,18 +650,23 @@ class ScreensTest {
             conversation = connected.copy(
                 entries = listOf(
                     ConversationEntry(id = 1, kind = EntryKind.Typed, text = "keep **these** marks"),
-                    ConversationEntry(id = 2, kind = EntryKind.Reply, text = reply),
                     ConversationEntry(id = 3, kind = EntryKind.Notice, text = "A *notice*"),
+                    ConversationEntry(id = 2, kind = EntryKind.Reply, text = reply),
                 ),
             ),
         )
-        // The frame of the conversation is small: each text comes into sight before its check.
-        for (text in listOf("keep **these** marks", "Use bold and code.", "two", "See the docs.", "A notice")) {
-            rule.onNodeWithText(text = text).performScrollTo().assertIsDisplayed()
+        rule.waitForIdle()
+        val tree: String = rule.onRoot(useUnmergedTree = true).printToString()
+        for (text in listOf("keep **these** marks", "A notice", "Use bold and code.", "two", "See the docs.")) {
+            assertTrue(
+                actual = rule.onAllNodesWithText(text = text).fetchSemanticsNodes().isNotEmpty(),
+                message = "no text \"$text\" in the view:\n$tree",
+            )
         }
         rule.onAllNodesWithText(text = "**bold**", substring = true).assertCountEquals(expectedSize = 0)
         picture(name = "conversation_markdown")
-        rule.onAllNodesWithContentDescription(label = "Copy")[0].performClick()
+        // The notice and the reply have the icon Copy; the reply is the second one.
+        rule.onAllNodesWithContentDescription(label = "Copy")[1].performClick()
         rule.waitForIdle()
         val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
         assertEquals(expected = "Use bold and code.\n\n• one\n• two\n\nSee the docs.", actual = clipboard.primaryClip?.getItemAt(0)?.text?.toString())

@@ -657,9 +657,10 @@ class ScreensTest {
         )
         rule.waitForIdle()
         val tree: String = rule.onRoot(useUnmergedTree = true).printToString()
-        for (text in listOf("keep **these** marks", "A notice", "Use bold and code.", "two", "See the docs.")) {
+        // The renderer puts a space at each side of inline code for its background: the test looks for the parts.
+        for (text in listOf("keep **these** marks", "A notice", "Use bold and ", " code ", "two", "See the docs.")) {
             assertTrue(
-                actual = rule.onAllNodesWithText(text = text).fetchSemanticsNodes().isNotEmpty(),
+                actual = rule.onAllNodesWithText(text = text, substring = true).fetchSemanticsNodes().isNotEmpty(),
                 message = "no text \"$text\" in the view:\n$tree",
             )
         }

@@ -1038,7 +1038,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | Command | Use |
 | --- | --- |
 | `run.sh setup` | Downloads the JDK and the Android command-line tools into `.local_assets/toolchain/`, with a SHA-256 check. Installs the platform, the build tools and the platform tools with `sdkmanager`. It does not accept a licence: it copies the accepted licence files from the folder ANDROID_LICENSES_DIR. Each other command that builds runs it first. |
-| `run.sh test` | The static analysis, the tests on the JVM, the checks of the module dependencies, the check of a second UI module, and the type check, the tests and the check of the design tool. CI runs it. |
+| `run.sh test` | The static analysis, the tests on the JVM, the checks of the module dependencies, the check of a second UI module, and the type check, the tests and the check of the design tool. It measures the line coverage of the tests and writes the reports into `.local_assets/coverage/`: the modules of the app in `html/` and `coverage.xml`, the design tool in `design/`. CI runs it. |
 | `run.sh lint` | The static analysis only. |
 | `run.sh build` | Runs `run.sh design-import`, then the debug build with the Gradle wrapper: `.local_assets/build/app/outputs/apk/debug/app-debug.apk`. |
 | `run.sh design-import` | Reads `figma/design.fig`, stops with the list of the missing layers, prints a warning for each layer that the app does not read, and writes `theme/tokens.json`. It makes the Python runtime of the design tool in `.local_assets/design/`. |
@@ -1102,6 +1102,7 @@ Test phases of `run.sh test`:
 | kotlinx.serialization 1.9.0 | App, `core` | JSON of the items and of the configuration |
 | JUnit 4.13.2, kotlin-test, kotlinx-coroutines-test | `core`, `transport`, `ui` | Tests on the JVM |
 | AndroidX Test JUnit 1.3.0 | `ui` | The runner of the tests that draw the views |
+| Kover 0.9.11 | each module of the app | The line coverage of the tests on the JVM |
 | Robolectric 4.16 with its Android runtime `android-all-instrumented`, Roborazzi 1.82.0, Compose UI test | `ui` | Tests that draw the views on the JVM. The build resolves the Android runtime as a dependency: a test opens no connection |
 
 - The file `gradle/libs.versions.toml` pins each version.
@@ -1110,7 +1111,7 @@ Test phases of `run.sh test`:
 - The app allows only HTTPS and WSS. It has no cleartext traffic.
 - The manifest turns off the backup of Android for the app, and its data extraction rules exclude each domain from the cloud backup and from the device transfer: the local file holds the password.
 - The foreground service holds a partial wake lock while it runs: the connection continues with the screen off, on battery too (QAS-004). It holds it during the timed tries to join again too: without it the processor sleeps with the screen off, and the next try does not start. It releases it while the app makes no timed try (flow 7.3).
-- The design tool reads and writes the design file with the Python package `zstandard` 0.26.0; mypy 1.20.2 and pytest 9.0.2 check and test it. It runs only at the build, not in the app.
+- The design tool reads and writes the design file with the Python package `zstandard` 0.26.0; mypy 1.20.2 and pytest 9.0.2 check and test it, and pytest-cov 7.0.0 measures the line coverage of its tests. It runs only at the build, not in the app.
 - The measuring program of the audio round trip uses the LiveKit Python SDK `livekit` 1.3.0, `livekit-api` 2.0.1 and `numpy` 2.5.4; mypy 1.20.2 checks it.
 - The Gradle task `manifestCheck` of `moduleChecks` checks these items in the merged manifest. Of the permissions it checks `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE` and `WAKE_LOCK` by name, and that `CAMERA` is not there.
 - `run.sh` checks the SHA-256 of `gradle/wrapper/gradle-wrapper.jar` before each call of Gradle, against the value that Gradle publishes for the version.

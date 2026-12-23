@@ -1,3 +1,4 @@
+import kotlinx.kover.gradle.plugin.dsl.KoverProjectExtension
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
@@ -9,6 +10,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.kover)
 }
 
 val defaultUiModule: String = ":ui"
@@ -55,7 +57,55 @@ val moduleRules: Map<String, ModuleRule> = mapOf(
     ),
 )
 
+// The line coverage of the tests. Each module of the app gives the classes of one build variant to the report.
+val coverageVariant: String = "coverage"
+val coverageModules: Map<String, String> = mapOf(
+    ":core" to "jvm",
+    ":theme" to "debug",
+    ":background" to "debug",
+    ":ui" to "debug",
+    ":transport" to "debug",
+    ":app" to "debug",
+)
+
+dependencies {
+    coverageModules.keys.forEach { kover(project(it)) }
+}
+
+kover {
+    currentProject {
+        createVariant(coverageVariant) {}
+    }
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig")
+            }
+        }
+        variant(coverageVariant) {
+            html {
+                htmlDir.set(localAssets.dir("coverage/html"))
+            }
+            xml {
+                xmlFile.set(localAssets.file("coverage/coverage.xml"))
+            }
+        }
+    }
+}
+
 subprojects {
+    val moduleVariant: String? = coverageModules[path]
+    if (moduleVariant != null) {
+        apply(plugin = "org.jetbrains.kotlinx.kover")
+        extensions.configure<KoverProjectExtension> {
+            currentProject {
+                createVariant(coverageVariant) {
+                    add(moduleVariant)
+                }
+            }
+        }
+    }
+
     // Each build output goes into the folder for generated files. A build with a second UI module has its own folder.
     val buildName: String = if (path == ":app" && uiModule != defaultUiModule) "app-${uiModule.removePrefix(":")}" else name
     layout.buildDirectory.set(localAssets.dir("build/$buildName"))
@@ -111,6 +161,11 @@ tasks.register("staticAnalysis") {
 tasks.register("unitTests") {
     description = "Runs each test that needs no device."
     dependsOn(":core:test", ":transport:testDebugUnitTest", ":background:testDebugUnitTest", ":ui:testDebugUnitTest")
+}
+
+tasks.register("coverage") {
+    description = "Writes the line coverage of the tests into .local_assets/coverage/: html/index.html and coverage.xml."
+    dependsOn("koverHtmlReportCoverage", "koverXmlReportCoverage")
 }
 
 tasks.register("moduleChecks") {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Launcher of the build tools. It makes the toolchain in .local_assets/ and uses it. It installs nothing globally.
 #   run.sh setup              make the toolchain: JDK, Android command-line tools, platform, build tools
-#   run.sh test [gradle args] the static analysis, the JVM tests and the module checks; CI runs it
+#   run.sh test [gradle args] the static analysis, the JVM tests with their line coverage and the module checks; CI runs it
 #   run.sh lint               the static analysis only
 #   run.sh build              read the design (design-import), then the debug build; prints the path of the APK
 #   run.sh design-import      read figma/design.fig, check it, and write theme/tokens.json
@@ -175,15 +175,20 @@ case "$command" in
     test)
         setup
         status=0
-        gradle --continue staticAnalysis unitTests moduleChecks "$@" || status=$?
+        gradle --continue staticAnalysis unitTests coverage moduleChecks "$@" || status=$?
         gradle --continue secondUiCheck -PuiModule=:ui_minimal "$@" || status=$?
         # The static analysis of the measuring program of the audio round trip.
         setup_roundtrip || status=$?
         (cd "$dir" && "$roundtrip_python" -m mypy --config-file tests/roundtrip/mypy.ini) || status=$?
+        # The line coverage of the JVM tests is in .local_assets/coverage/, of the tests of the design tool in
+        # .local_assets/coverage/design/: html/index.html and a report for programs.
+        mkdir -p "$assets/coverage/design"
         # The design tool: its static analysis, its tests, and the check that theme/tokens.json agrees with the design.
         setup_design || status=$?
         (cd "$dir" && "$design_python" -m mypy --config-file design/mypy.ini) || status=$?
-        (cd "$dir" && PYTHONPYCACHEPREFIX="$assets/design/pycache" "$design_python" -m pytest -c design/pytest.ini --rootdir "$dir" tests/design) || status=$?
+        (cd "$dir" && PYTHONPYCACHEPREFIX="$assets/design/pycache" COVERAGE_FILE="$assets/coverage/design/.coverage" "$design_python" -m pytest -c design/pytest.ini --rootdir "$dir" tests/design \
+            --cov="$dir/design/src" --cov-report=term --cov-report="html:$assets/coverage/design/html" \
+            --cov-report="json:$assets/coverage/design/coverage.json") || status=$?
         design import --check || status=$?
         exit "$status" ;;
     lint)

@@ -300,3 +300,5 @@
 - 20261221-03 Nestor 558b7480278b The app uses the landscape layout whenever the window is wider than high; the layout adapts to the size of the screen
 - 20261221-04 Nestor 558b7480278b The design file has a second frame screen/ConversationLandscape and a component NavRail; the app reads the gaps, the paddings, the column widths, the bar width and the area of the background in landscape from them
 - 20261221-05 Nestor 558b7480278b In landscape, each view has the bar of the views at the left side; the content of Commands and Settings does not change
+- 20261223-01 Nestor 4125008e84a1 The view Conversation shows a reply and a notice as Markdown with the library multiplatform-markdown-renderer; a link opens in the browser; Copy gives the text without the marks
+- 20261223-02 Nestor 4125008e84a1 In the view Conversation a key of a hardware keyboard that types text moves the focus into the command field; Enter sends, Shift+Enter starts a new line, the arrows move the cursor in the text, Tab and Esc leave the field; the keyboard on the screen keeps Enter for a new line

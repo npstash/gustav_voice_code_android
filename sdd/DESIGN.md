@@ -1096,6 +1096,7 @@ Test phases of `run.sh test`:
 | `io.livekit:livekit-android` 2.32.0 | App | Room, tracks, text streams, RPC, audio devices. It brings WebRTC `io.github.webrtc-sdk:android-prefixed` 150.7871.10 and audioswitch from JitPack |
 | Jetpack Compose (BOM 2025.10.01), Material 3, Material icons core | App, `ui`, `theme`, `background` | The UI; the icons that the core set has not are vector paths in `ui` |
 | AndroidX Activity Compose 1.11.0 | App, `ui` | The activity with Compose, the back button |
+| Multiplatform Markdown Renderer `com.mikepenz:multiplatform-markdown-renderer-m3` 0.38.1, JetBrains Markdown `org.jetbrains:markdown` 0.7.3 | `ui` | The text of a reply and of a notice as Markdown; the text without the marks for Copy (REQ-017, REQ-028) |
 | kotlinx.coroutines 1.10.2 | App, `core` | Flows and coroutines |
 | kotlinx.serialization 1.9.0 | App, `core` | JSON of the items and of the configuration |
 | JUnit 4.13.2, kotlin-test, kotlinx-coroutines-test | `core`, `transport`, `ui` | Tests on the JVM |

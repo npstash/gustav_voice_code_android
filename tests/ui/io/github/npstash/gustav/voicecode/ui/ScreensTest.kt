@@ -7,15 +7,22 @@ import android.graphics.BitmapFactory
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -24,11 +31,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -448,7 +459,7 @@ class ScreensTest {
         rule.onNodeWithText(text = "Login timeout (s)").assertExists()
         rule.onNodeWithText(text = "Must be from 1 to 300").assertExists()
         rule.onNodeWithText(text = "The local file cannot be read: config.json: open failed: EACCES (Permission denied)").assertExists()
-        assertEquals(expected = emptyList(), actual = actions)
+        assertEquals(expected = emptyList<String>(), actual = actions)
     }
 
     @Test
@@ -609,5 +620,98 @@ class ScreensTest {
     @Test
     fun theStatusAreaHasThreeLinesAlsoAtALargeFontScale() {
         checkStatusArea(fontScale = 2f)
+    }
+
+    private fun commandField(): SemanticsNodeInteraction = rule.onNode(matcher = hasSetTextAction())
+
+    private fun commandText(): String = commandField().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun commandSelection(): TextRange = commandField().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    /** Sends the key presses of [keys] in one batch, as a hardware keyboard does. */
+    @OptIn(ExperimentalTestApi::class)
+    private fun press(vararg keys: Key, shift: Boolean = false) {
+        rule.onRoot().performKeyInput {
+            if (shift) {
+                withKeyDown(key = Key.ShiftLeft) { keys.forEach { pressKey(key = it) } }
+            } else {
+                keys.forEach { pressKey(key = it) }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun aReplyAndANoticeShowMarkdownAndCopyGivesTheTextWithoutTheMarks() {
+        val reply = "Use **bold** and `code`.\n\n- one\n- two\n\nSee [the docs](https://example.org)."
+        show(
+            view = AppView.Conversation,
+            conversation = connected.copy(
+                entries = listOf(
+                    ConversationEntry(id = 1, kind = EntryKind.Typed, text = "keep **these** marks"),
+                    ConversationEntry(id = 2, kind = EntryKind.Reply, text = reply),
+                    ConversationEntry(id = 3, kind = EntryKind.Notice, text = "A *notice*"),
+                ),
+            ),
+        )
+        rule.onNodeWithText(text = "keep **these** marks").assertIsDisplayed()
+        rule.onNodeWithText(text = "Use bold and code.").assertIsDisplayed()
+        rule.onNodeWithText(text = "two").assertIsDisplayed()
+        rule.onNodeWithText(text = "See the docs.").assertIsDisplayed()
+        rule.onNodeWithText(text = "A notice").assertIsDisplayed()
+        rule.onAllNodesWithText(text = "**bold**", substring = true).assertCountEquals(expectedSize = 0)
+        picture(name = "conversation_markdown")
+        rule.onAllNodesWithContentDescription(label = "Copy")[0].performClick()
+        rule.waitForIdle()
+        val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+        assertEquals(expected = "Use bold and code.\n\n• one\n• two\n\nSee the docs.", actual = clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    fun aKeyOfAHardwareKeyboardGoesIntoTheCommandFieldAndEnterSendsTheText() {
+        show(view = AppView.Conversation)
+        commandField().assertIsNotFocused()
+        press(Key.A)
+        commandField().assertIsFocused()
+        press(Key.B)
+        assertEquals(expected = "ab", actual = commandText())
+        press(Key.Enter, shift = true)
+        press(Key.C)
+        assertEquals(expected = "ab\nc", actual = commandText())
+        press(Key.Enter)
+        assertEquals(expected = listOf(ConversationAction.SendTyped(text = "ab\nc").toString()), actual = actions)
+        assertEquals(expected = "", actual = commandText())
+    }
+
+    @Test
+    fun withoutAConnectionEnterKeepsTheText() {
+        show(view = AppView.Conversation, conversation = connected.copy(canSend = false))
+        press(Key.A)
+        press(Key.Enter)
+        assertEquals(expected = "a", actual = commandText())
+        assertEquals(expected = emptyList<String>(), actual = actions)
+    }
+
+    @Test
+    fun inTheCommandFieldTheArrowsMoveTheCursorAndEscLeavesTheField() {
+        show(view = AppView.Conversation)
+        press(Key.X)
+        press(Key.Y)
+        press(Key.DirectionLeft)
+        assertEquals(expected = TextRange(index = 1), actual = commandSelection())
+        // The first line is also the last one: up goes to the start, down to the end.
+        press(Key.DirectionUp)
+        assertEquals(expected = TextRange(index = 0), actual = commandSelection())
+        press(Key.DirectionDown)
+        assertEquals(expected = TextRange(index = 2), actual = commandSelection())
+        press(Key.DirectionLeft, shift = true)
+        assertEquals(expected = TextRange(start = 2, end = 1), actual = commandSelection())
+        commandField().assertIsFocused()
+        press(Key.DirectionRight)
+        press(Key.Escape)
+        commandField().assertIsNotFocused()
+        press(Key.Z)
+        commandField().assertIsFocused()
+        assertEquals(expected = "xyz", actual = commandText())
     }
 }

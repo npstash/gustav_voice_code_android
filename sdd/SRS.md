@@ -167,7 +167,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-017 — Conversation entries
 
-- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall keep the last CHAT_ENTRIES_MAX (500) entries. An entry of the history looks as a new entry.
+- **Basic Flow:** The app shall show each conversation entry in the view Conversation, in its order: the spoken commands as transcriptions, the typed commands, the replies and the notices. It shall keep the last CHAT_ENTRIES_MAX (500) entries. An entry of the history looks as a new entry. The app shall show the text of a reply and of a notice as Markdown, e.g. headers, lists, code and tables. A link in it opens in the browser. The text of a spoken and of a typed command shows as written.
 - **Alternative Flow:** The entries of the history come after a connect → the app replaces the entries of the view with them, then adds each new entry.
 
 #### REQ-018 — Typed command
@@ -176,11 +176,25 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:** The app shall send the text as a typed command (service REQ-177). It shall show the result of the delivery at the entry only for a command that waits, and for a command that failed, with the reason. A command that the service accepted has no caption.
 - **Alternative Flow:** No connection → the app does not send the text and keeps it in the field.
 
+#### REQ-036 — Hardware keyboard
+
+- **Trigger:** The user presses a key of a hardware keyboard in the view Conversation (UI-01).
+- **Basic Flow:**
+  1. A key that types text, Enter or Backspace, while the command field has no focus → the app shall move the focus into the command field. The field shall get the key.
+  2. Enter in the command field → the app shall send the text (REQ-018). Shift+Enter shall start a new line.
+  3. An arrow key in the command field shall move the cursor in the text, not the focus. Up in the first line moves it to the start of the text. Down in the last line moves it to the end. Shift extends the selection; Ctrl moves by words.
+  4. Tab and Esc shall move the focus out of the command field.
+- **Alternative Flow:**
+  - No connection, or no text → Enter does nothing, and the text stays in the field.
+  - A key of the keyboard on the screen → the field keeps its usual behaviour: Enter starts a new line.
+  - Another key while the command field has no focus, e.g. an arrow key → the key keeps its usual behaviour.
+  - The views Commands and Settings → the keys keep their usual behaviour.
+
 #### REQ-028 — Copy and replay
 
 - **Trigger:** The user selects the icon Copy or the icon Replay at a reply or a notice, also at one of the history (UI-01).
 - **Basic Flow:**
-  1. Copy → the app shall put the text of the entry into the clipboard of the phone.
+  1. Copy → the app shall put the text of the entry into the clipboard of the phone, without the marks of Markdown (REQ-017). A list item starts with a bullet or its number.
   2. Replay → the app shall tell the service to speak the entry again (service REQ-193). The replay takes its turn in the queue of the speech. While it plays or waits, the app shall show the icon Stop at the entry.
 - **Alternative Flow:**
   - The user selects Stop → the replay ends at once.
@@ -271,12 +285,13 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
-- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the tone of the state (REQ-029). That the app waits for the network, when it makes no timed try to connect (REQ-004). The note that the voice went off without replies (REQ-032).
+- **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom; the replies and the notices as Markdown (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the tone of the state (REQ-029). That the app waits for the network, when it makes no timed try to connect (REQ-004). The note that the voice went off without replies (REQ-032).
 - **Actions:**
   - Connection button: Connect → the unlock (REQ-031), login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184); Disconnect → the connection ends (REQ-002).
   - Microphone → mute or unmute (REQ-007; service REQ-175).
   - Voice → the audio in both directions goes off or on (REQ-007).
   - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
+  - The keys of a hardware keyboard → the focus, the send, a new line and the cursor of the command field (REQ-036).
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.

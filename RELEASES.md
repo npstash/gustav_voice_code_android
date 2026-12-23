@@ -1,5 +1,14 @@
 # Releases
 
+## 0.5.0 — 2026-12-23 — 770eca238d6b
+
+### Functional changes
+- A key of a hardware keyboard in the view Conversation moves the focus into the command field. Enter sends the command, Shift+Enter starts a new line, the arrow keys move the cursor in the text, and Tab and Esc leave the field (REQ-036).
+- Copy at a reply or a notice puts the text without the Markdown marks into the clipboard (REQ-028).
+
+### UI changes
+- A reply and a notice show their Markdown: headers, bold and italic text, lists, code, tables and links. A link opens in the browser (REQ-017).
+
 ## 0.4.2 — 2026-12-21 — 5e751832bf1e
 
 ### UI changes

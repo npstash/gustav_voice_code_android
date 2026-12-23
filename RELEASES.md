@@ -1,5 +1,10 @@
 # Releases
 
+## 0.5.1 — 2026-12-23 — c14e9e837157
+
+### Functional changes
+- The app accepts the spoken text and the word times of a reply, and the new item `speech_timing` of the service, and gives them to each receiver of the content channel (REQ-022). No view shows them.
+
 ## 0.5.0 — 2026-12-23 — 770eca238d6b
 
 ### Functional changes

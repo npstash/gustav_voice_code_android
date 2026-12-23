@@ -1013,8 +1013,9 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 ### 8.3 Content items as received
 
 - The content items are JSON objects. The design of the project gustav_voice_code, section 8.9, gives their schemas. Each text stream holds one item.
-- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `history_end`, `delivery`, `catalog` and `command_output`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type, an item that does not agree with its schema and an item `app.connection` from the service are dropped with a WARNING in the logcat.
+- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `speech_timing`, `history_end`, `delivery`, `catalog` and `command_output`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type, an item that does not agree with its schema and an item `app.connection` from the service are dropped with a WARNING in the logcat.
 - Each item of the service has the field `load` (section 5.1.2). An item without it is not valid.
+- The model reads the spoken text and the spoken words of an `entry`, and the item `speech_timing` with the words of one sentence of a reply. An `entry` without these fields is valid. No view uses them: a receiver of the content channel gets them (REQ-022).
 - The content channel also carries the item `app.connection` of the app. It has the envelope fields of the service (`type`, `load`, `seq`, `time`) and these fields:
 
 | Field | Type | Content |

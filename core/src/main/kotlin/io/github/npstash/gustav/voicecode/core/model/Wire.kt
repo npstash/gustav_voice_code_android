@@ -24,7 +24,16 @@ data class ContentPlace(val load: Int, val seq: Long)
 /** Reads and writes the messages of the service as JSON. */
 object Wire {
     private val contentTypes: Set<String> =
-        setOf("state", "entry", "history_end", "delivery", "catalog", "command_output", "app.connection")
+        setOf(
+            "state",
+            "entry",
+            "speech_timing",
+            "history_end",
+            "delivery",
+            "catalog",
+            "command_output",
+            "app.connection",
+        )
 
     private val json: Json = Json {
         ignoreUnknownKeys = true
@@ -82,6 +91,7 @@ object Wire {
         when (item) {
             is StateItem -> item.source = text
             is EntryItem -> item.source = text
+            is SpeechTimingItem -> item.source = text
             is HistoryEndItem -> item.source = text
             is DeliveryItem -> item.source = text
             is CatalogItem -> item.source = text

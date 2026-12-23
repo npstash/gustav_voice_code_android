@@ -15,6 +15,7 @@ import io.github.npstash.gustav.voicecode.core.model.EntryItem
 import io.github.npstash.gustav.voicecode.core.model.EntryKind
 import io.github.npstash.gustav.voicecode.core.model.HistoryEndItem
 import io.github.npstash.gustav.voicecode.core.model.Hello
+import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.Parsed
 import io.github.npstash.gustav.voicecode.core.model.SpeechTimingItem
 import io.github.npstash.gustav.voicecode.core.model.SpokenWord
@@ -283,5 +284,16 @@ class WireTest {
         assertEquals(expected = null, actual = Wire.parseLoginResult(text = """{"url": "wss://livekit.example.org"}"""))
         val error = Wire.parseLoginError(text = """{"error": "blocked", "message": "Blocked", "retry_after_s": 1700}""")
         assertEquals(expected = 1700L, actual = error?.retryAfterS)
+    }
+
+    @Test
+    fun theLoginRequestHasTheUserAndThePasswordAndItsTextHasNoPassword() {
+        val request = LoginRequest(user = "tester", password = "example-password")
+        assertEquals(
+            expected = Json.parseToJsonElement("""{"user": "tester", "password": "example-password"}"""),
+            actual = Json.parseToJsonElement(Wire.loginRequest(request = request)),
+        )
+        assertTrue(actual = "tester" in request.toString())
+        assertTrue(actual = "example-password" !in request.toString())
     }
 }

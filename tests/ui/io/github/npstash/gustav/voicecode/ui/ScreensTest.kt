@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -22,8 +23,11 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -719,5 +723,62 @@ class ScreensTest {
         press(key = Key.Z)
         commandField().assertIsFocused()
         assertEquals(expected = "xyz", actual = commandText())
+    }
+
+    @Test
+    fun settingsSendTheChoiceOfTheDialogAndTheReset() {
+        val sent: MutableList<SettingsAction> = mutableListOf()
+        rule.setContent {
+            AppUi(
+                navigation = NavigationState(view = AppView.Settings),
+                conversation = connected,
+                commands = commands,
+                devices = devices,
+                settings = settings.copy(
+                    values = settings.values +
+                        SettingValue(key = ConfigKey.Background, value = "flames", source = ValueSource.Default, isSet = true),
+                ),
+                sound = { SoundLevel.Silence },
+                onNavigation = {},
+                onConversation = {},
+                onCommands = {},
+                onDevices = {},
+                onSettings = { sent += it },
+            )
+        }
+        // The cards have the order of the values: the login timeout is the fourth one, the background the sixth one.
+        // A key with fixed values has a list in place of the field.
+        val choices: SemanticsMatcher = isSelectable() and hasAnyAncestor(matcher = isDialog())
+        rule.onAllNodesWithText(text = "Change")[5].performScrollTo().performClick()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onAllNodes(matcher = choices).assertCountEquals(expectedSize = 2)
+        // Cancel sends nothing.
+        rule.onAllNodes(matcher = choices)[1].performClick()
+        rule.onNodeWithText(text = "Cancel").performClick()
+        rule.onNodeWithText(text = "Set").assertDoesNotExist()
+        rule.onAllNodesWithText(text = "Change")[5].performScrollTo().performClick()
+        rule.onAllNodes(matcher = choices)[1].performClick()
+        rule.onNodeWithText(text = "Set").performClick()
+        rule.onNodeWithText(text = "Set").assertDoesNotExist()
+        // Only a local value can be reset.
+        rule.onAllNodesWithText(text = "Reset")[4].performScrollTo().assertIsNotEnabled()
+        rule.onAllNodesWithText(text = "Reset")[3].performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(
+            expected = listOf(
+                SettingsAction.Set(key = ConfigKey.Background, value = "plain"),
+                SettingsAction.Reset(key = ConfigKey.LoginTimeoutS),
+            ),
+            actual = sent,
+        )
+    }
+
+    @Test
+    fun theStatusLineShowsThePhaseOfTheConversation() {
+        show(
+            view = AppView.Conversation,
+            conversation = connected.copy(conversationState = ConversationPhase.Listening, agentState = AgentState.Idle),
+        )
+        rule.onNodeWithText(text = "claude · idle · Listening · Fix the tests · voice_code", substring = true).assertIsDisplayed()
     }
 }

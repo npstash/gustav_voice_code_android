@@ -69,11 +69,6 @@ data class Replay(
     val active: Boolean,
 )
 
-@Serializable
-data class Accepted(
-    val request: String? = null,
-)
-
 /** The RPC error codes of the LiveKit SDK that the app handles. */
 object RpcErrorCode {
     /** The service is in the room and did not register its methods yet. */
@@ -89,5 +84,4 @@ object ServiceErrorCode {
     const val UNKNOWN_COMMAND: Int = 2005
     const val UNKNOWN_ENTRY: Int = 2006
     const val SPEECH_OFF: Int = 2007
-    val all: IntRange = BAD_REQUEST..SPEECH_OFF
 }

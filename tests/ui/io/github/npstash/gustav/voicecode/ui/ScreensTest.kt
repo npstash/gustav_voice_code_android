@@ -628,14 +628,14 @@ class ScreensTest {
 
     private fun commandSelection(): TextRange = commandField().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
 
-    /** Sends the key presses of [keys] in one batch, as a hardware keyboard does. */
+    /** Presses [key], with Shift if [shift], as a hardware keyboard does. */
     @OptIn(ExperimentalTestApi::class)
-    private fun press(vararg keys: Key, shift: Boolean = false) {
+    private fun press(key: Key, shift: Boolean = false) {
         rule.onRoot().performKeyInput {
             if (shift) {
-                withKeyDown(key = Key.ShiftLeft) { keys.forEach { pressKey(key = it) } }
+                withKeyDown(key = Key.ShiftLeft) { pressKey(key = key) }
             } else {
-                keys.forEach { pressKey(key = it) }
+                pressKey(key = key)
             }
         }
         rule.waitForIdle()
@@ -671,14 +671,14 @@ class ScreensTest {
     fun aKeyOfAHardwareKeyboardGoesIntoTheCommandFieldAndEnterSendsTheText() {
         show(view = AppView.Conversation)
         commandField().assertIsNotFocused()
-        press(Key.A)
+        press(key = Key.A)
         commandField().assertIsFocused()
-        press(Key.B)
+        press(key = Key.B)
         assertEquals(expected = "ab", actual = commandText())
-        press(Key.Enter, shift = true)
-        press(Key.C)
+        press(key = Key.Enter, shift = true)
+        press(key = Key.C)
         assertEquals(expected = "ab\nc", actual = commandText())
-        press(Key.Enter)
+        press(key = Key.Enter)
         assertEquals(expected = listOf(ConversationAction.SendTyped(text = "ab\nc").toString()), actual = actions)
         assertEquals(expected = "", actual = commandText())
     }
@@ -686,8 +686,8 @@ class ScreensTest {
     @Test
     fun withoutAConnectionEnterKeepsTheText() {
         show(view = AppView.Conversation, conversation = connected.copy(canSend = false))
-        press(Key.A)
-        press(Key.Enter)
+        press(key = Key.A)
+        press(key = Key.Enter)
         assertEquals(expected = "a", actual = commandText())
         assertEquals(expected = emptyList<String>(), actual = actions)
     }
@@ -695,22 +695,22 @@ class ScreensTest {
     @Test
     fun inTheCommandFieldTheArrowsMoveTheCursorAndEscLeavesTheField() {
         show(view = AppView.Conversation)
-        press(Key.X)
-        press(Key.Y)
-        press(Key.DirectionLeft)
+        press(key = Key.X)
+        press(key = Key.Y)
+        press(key = Key.DirectionLeft)
         assertEquals(expected = TextRange(index = 1), actual = commandSelection())
         // The first line is also the last one: up goes to the start, down to the end.
-        press(Key.DirectionUp)
+        press(key = Key.DirectionUp)
         assertEquals(expected = TextRange(index = 0), actual = commandSelection())
-        press(Key.DirectionDown)
+        press(key = Key.DirectionDown)
         assertEquals(expected = TextRange(index = 2), actual = commandSelection())
-        press(Key.DirectionLeft, shift = true)
+        press(key = Key.DirectionLeft, shift = true)
         assertEquals(expected = TextRange(start = 2, end = 1), actual = commandSelection())
         commandField().assertIsFocused()
-        press(Key.DirectionRight)
-        press(Key.Escape)
+        press(key = Key.DirectionRight)
+        press(key = Key.Escape)
         commandField().assertIsNotFocused()
-        press(Key.Z)
+        press(key = Key.Z)
         commandField().assertIsFocused()
         assertEquals(expected = "xyz", actual = commandText())
     }

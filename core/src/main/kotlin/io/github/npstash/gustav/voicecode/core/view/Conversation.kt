@@ -88,7 +88,7 @@ data class ConversationState(
     val replay: Long? = null,
     val replayFailure: ReplayFailure? = null,
     val canSend: Boolean = false,
-    /** The load of the content: the load of the last item `Connected`. */
+    /** The load of the content: the load of the last change `Connected`. */
     val load: Int = 0,
 ) {
     /** The app connects or is connected: the user can change the settings of the audio. */

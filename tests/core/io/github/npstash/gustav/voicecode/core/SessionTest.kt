@@ -138,7 +138,7 @@ class SessionTest {
         assertEquals(expected = Json.parseToJsonElement("""{"protocol": 1, "app_version": "0.0.0-test"}"""), actual = hello)
         assertEquals(expected = listOf("start", "update:Connected"), actual = setup.app.foreground.calls)
 
-        // The start items follow the item Connected, in their order.
+        // The start items follow the change Connected, in their order.
         setup.app.link.content(json = Examples.catalog(seq = 1))
         setup.app.link.content(json = Examples.state(seq = 2))
         setup.app.link.content(json = Examples.entry(seq = 3, history = true))

@@ -4,7 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** The state of the connection of the app. */
-@Serializable
 enum class ConnectionState {
     Disconnected,
     Connecting,
@@ -250,7 +249,7 @@ data class CommandOutputItem(
     val choices: List<Choice>,
 ) : ContentItem
 
-/** One change of the connection state. `load` is the load of the last Welcome, or 0 before the first one. */
+/** One change of the connection state. `load` is the load of the last Welcome, or 0 while the session has no load. */
 data class ConnectionChange(
     val load: Int = 0,
     val connection: ConnectionState,

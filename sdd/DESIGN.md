@@ -480,7 +480,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `canReplay` | Equal to `voiceActive` |
 | `tone`, `soundSource` | Made from the other fields: the colour of the background and the sound that moves it (REQ-029) |
 | `canSend` | A typed command can go out now |
-| `load` | The load of the content: the load of the last item `Connected` |
+| `load` | The load of the content: the load of the last change `Connected` |
 
 | Action | Effect |
 | --- | --- |
@@ -499,7 +499,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `administrator` | The user gets the global commands |
 | `commands` | The commands of the catalog: ID, number, title |
 | `output` | The output of the last command: the command, its lines, its choices with their labels, current values, notes and inputs; or null |
-| `load` | The load of the content: the load of the last item `Connected` |
+| `load` | The load of the content: the load of the last change `Connected` |
 | `running` | The `request` of a command that waits for its output, or null |
 | `error` | The message of the service for a call that it refused, or null |
 

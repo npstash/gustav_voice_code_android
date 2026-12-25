@@ -46,7 +46,7 @@ data class CommandsState(
     val running: String? = null,
     /** The message of the service for a call that it refused. */
     val error: String? = null,
-    /** The load of the content: the load of the last item `Connected`. */
+    /** The load of the content: the load of the last change `Connected`. */
     val load: Int = 0,
 )
 

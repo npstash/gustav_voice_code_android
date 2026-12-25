@@ -30,7 +30,6 @@ import io.github.npstash.gustav.voicecode.core.view.DevicesLogic
 import io.github.npstash.gustav.voicecode.core.view.NavigationLogic
 import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -149,8 +148,6 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
 internal fun guarded(log: AppLog, taker: String, step: () -> Unit) {
     try {
         step()
-    } catch (error: CancellationException) {
-        throw error
     } catch (error: Exception) {
         log.warning(message = "$taker failed on an item of the session: $error")
     }

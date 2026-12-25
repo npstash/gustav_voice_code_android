@@ -224,7 +224,7 @@ class Session(
     /** The number of loads in sequence whose first item did not come. */
     private var emptyLoads: Int = 0
 
-    /** The load of the last item `Connected`. */
+    /** The load of the last change `Connected`. */
     private var shownLoad: Int? = null
 
     /** The SDK connects again: its event after that gives the next Hello. */

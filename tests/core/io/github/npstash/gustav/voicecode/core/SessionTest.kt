@@ -1,9 +1,8 @@
 package io.github.npstash.gustav.voicecode.core
 
-import io.github.npstash.gustav.voicecode.core.channel.ContentChannel
-import io.github.npstash.gustav.voicecode.core.channel.ContentReceiver
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
-import io.github.npstash.gustav.voicecode.core.model.ConnectionItem
+import io.github.npstash.gustav.voicecode.core.config.Configuration
+import io.github.npstash.gustav.voicecode.core.model.ConnectionChange
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
@@ -18,6 +17,7 @@ import io.github.npstash.gustav.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustav.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustav.voicecode.core.session.CallResult
 import io.github.npstash.gustav.voicecode.core.session.ConnectStart
+import io.github.npstash.gustav.voicecode.core.session.Session
 import io.github.npstash.gustav.voicecode.core.session.SessionState
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
@@ -32,7 +32,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -43,41 +42,82 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 class SessionTest {
-    private class Setup(scope: TestScope) {
-        val app: TestApp = TestApp(scope = scope)
-        val receiver: ListReceiver = ListReceiver()
+    /** One thing that the session gave: a content item or a change of the connection state. */
+    private sealed interface Given {
+        /** The `seq` of a content item, or null for a change of the connection state. */
+        val seq: Long?
+        val load: Int
 
-        init {
-            app.core.contentChannel.register(receiver = receiver)
+        data class Content(val item: ContentItem) : Given {
+            override val seq: Long
+                get() = item.seq
+            override val load: Int
+                get() = item.load
+        }
+
+        data class Connection(val change: ConnectionChange) : Given {
+            override val seq: Long?
+                get() = null
+            override val load: Int
+                get() = change.load
+        }
+    }
+
+    /**
+     * The session of the app with a fake of each port. With [items], the session is alone and the setup keeps
+     * what the session gives: no view logic gets it.
+     */
+    private class Setup(scope: TestScope, items: Boolean = false) {
+        val app: TestApp = TestApp(scope = scope)
+
+        /** What the session gave, in its order. */
+        val given: MutableList<Given> = mutableListOf()
+        val session: Session = if (items) {
+            Session(
+                link = app.link,
+                configuration = Configuration(store = app.configStore),
+                giveContent = { item -> given += Given.Content(item = item) },
+                giveConnection = { change -> given += Given.Connection(change = change) },
+                foreground = app.foreground,
+                permissions = app.permissions,
+                gate = app.gate,
+                network = app.network,
+                clock = app.clock,
+                log = app.log,
+                scope = scope.backgroundScope,
+                appVersion = "0.0.0-test",
+            )
+        } else {
+            app.core.session
         }
 
         val state: SessionState
-            get() = app.core.session.state.value
+            get() = session.state.value
 
-        /** The connection states that the channel got, in their order. */
+        /** The connection states that the session gave, in their order. */
         val connections: List<ConnectionState>
-            get() = receiver.items.filterIsInstance<ConnectionItem>().map { it.connection }
+            get() = given.filterIsInstance<Given.Connection>().map { it.change.connection }
 
         val content: List<ContentItem>
-            get() = receiver.items.filter { it !is ConnectionItem }
+            get() = given.filterIsInstance<Given.Content>().map { it.item }
     }
 
-    private fun TestScope.connected(): Setup {
-        val setup = Setup(scope = this)
-        assertEquals(expected = ConnectStart.Started, actual = setup.app.core.session.connect())
+    private fun TestScope.connected(items: Boolean = false): Setup {
+        val setup = Setup(scope = this, items = items)
+        assertEquals(expected = ConnectStart.Started, actual = setup.session.connect())
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
         // Each Connect starts with the voice off: the tests of the audio switch it on.
-        setup.app.core.session.setVoice(on = true)
+        setup.session.setVoice(on = true)
         runCurrent()
         return setup
     }
 
     @Test
     fun aConnectCallsLoginJoinAndHelloInThisOrder() = runTest {
-        val setup = Setup(scope = this)
-        assertEquals(expected = ConnectStart.Started, actual = setup.app.core.session.connect())
-        assertEquals(expected = ConnectStart.Active, actual = setup.app.core.session.connect())
+        val setup = Setup(scope = this, items = true)
+        assertEquals(expected = ConnectStart.Started, actual = setup.session.connect())
+        assertEquals(expected = ConnectStart.Active, actual = setup.session.connect())
         runCurrent()
 
         // Each Connect starts with the voice off: the track stays muted, and the attributes before the Hello hold
@@ -98,18 +138,17 @@ class SessionTest {
         assertEquals(expected = Json.parseToJsonElement("""{"protocol": 1, "app_version": "0.0.0-test"}"""), actual = hello)
         assertEquals(expected = listOf("start", "update:Connected"), actual = setup.app.foreground.calls)
 
-        // The start items follow the item Connected, in their order.
+        // The start items follow the change Connected, in their order.
         setup.app.link.content(json = Examples.catalog(seq = 1))
         setup.app.link.content(json = Examples.state(seq = 2))
         setup.app.link.content(json = Examples.entry(seq = 3, history = true))
         setup.app.link.content(json = Examples.historyEnd(seq = 4, count = 1))
         runCurrent()
         assertEquals(expected = listOf(ConnectionState.Connecting, ConnectionState.Connected), actual = setup.connections)
-        val connected: ConnectionItem = setup.receiver.items.filterIsInstance<ConnectionItem>().last()
+        val connected: ConnectionChange = setup.given.filterIsInstance<Given.Connection>().last().change
         assertEquals(expected = "tester", actual = connected.user)
         assertEquals(expected = true, actual = connected.administrator)
-        assertEquals(expected = "1970-01-01T00:00:00.000Z", actual = connected.time)
-        assertEquals(expected = listOf(1L, 2L, 3L, 4L), actual = setup.receiver.items.drop(2).map { it.seq })
+        assertEquals(expected = listOf<Long?>(1L, 2L, 3L, 4L), actual = setup.given.drop(2).map { it.seq })
         assertEquals(expected = emptyList(), actual = setup.app.log.warnings)
     }
 
@@ -125,7 +164,7 @@ class SessionTest {
         for ((outcome, message) in cases) {
             val setup = Setup(scope = this)
             setup.app.link.loginAnswers += outcome
-            setup.app.core.session.connect()
+            setup.session.connect()
             runCurrent()
             assertEquals(expected = ConnectionState.Failed, actual = setup.state.connection)
             assertEquals(expected = message, actual = setup.state.message)
@@ -144,7 +183,7 @@ class SessionTest {
         // No answer: the login ends after LOGIN_TIMEOUT.
         setup.app.link.loginAnswers += null
         setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no route to the host")
-        setup.app.core.session.connect()
+        setup.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
         assertEquals(expected = "The service is not available: HTTP 503", actual = setup.state.message)
@@ -160,7 +199,7 @@ class SessionTest {
 
         // The second login has no answer for LOGIN_TIMEOUT (10 s). The third one starts 10 s later: the wait grows.
         // A Connect of the user during a login does not shorten the wait after it.
-        assertEquals(expected = ConnectStart.Active, actual = setup.app.core.session.connect())
+        assertEquals(expected = ConnectStart.Active, actual = setup.session.connect())
         advanceTimeBy(delayTime = 10.seconds)
         runCurrent()
         assertEquals(expected = "The service did not answer in 10 s", actual = setup.state.message)
@@ -186,7 +225,7 @@ class SessionTest {
 
     @Test
     fun aLostConnectionGivesALoginAndAJoinWithGrowingWaitsUntilOneWorks() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         setup.app.link.content(json = Examples.state(seq = 1))
         runCurrent()
         // The connection lasts longer than REJOIN_INTERVAL: the first try comes at once.
@@ -243,15 +282,15 @@ class SessionTest {
 
     @Test
     fun disconnectStopsTheTries() = runTest {
-        val setup = Setup(scope = this)
+        val setup = Setup(scope = this, items = true)
         repeat(times = 3) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "HTTP 503") }
-        setup.app.core.session.connect()
+        setup.session.connect()
         runCurrent()
         advanceTimeBy(delayTime = 5.seconds)
         runCurrent()
         assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
 
-        setup.app.core.session.disconnect()
+        setup.session.disconnect()
         runCurrent()
         advanceTimeBy(delayTime = 60.seconds)
         runCurrent()
@@ -263,14 +302,14 @@ class SessionTest {
 
         // A new connect works after the disconnect.
         setup.app.link.loginAnswers.clear()
-        assertEquals(expected = ConnectStart.Started, actual = setup.app.core.session.connect())
+        assertEquals(expected = ConnectStart.Started, actual = setup.session.connect())
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
     }
 
     @Test
     fun afterAReconnectOfTheSdkTheAppSendsHelloAgain() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         setup.app.link.content(json = Examples.catalog(seq = 1))
         setup.app.link.content(json = Examples.state(seq = 2))
         runCurrent()
@@ -315,7 +354,7 @@ class SessionTest {
                 null
             }
         }
-        val first: CallResult = setup.app.core.session.sendTyped(request = "r-1", text = "a command")
+        val first: CallResult = setup.session.sendTyped(request = "r-1", text = "a command")
         assertEquals(expected = CallResult.Done, actual = first)
         assertEquals(
             expected = listOf(
@@ -327,14 +366,14 @@ class SessionTest {
         setup.app.link.rpcAnswer = { call ->
             if (call.method == RpcMethod.Typed) RpcOutcome.Error(code = 2002, message = "No Hello") else null
         }
-        val second: CallResult = setup.app.core.session.sendTyped(request = "r-2", text = "a command")
+        val second: CallResult = setup.session.sendTyped(request = "r-2", text = "a command")
         assertEquals(expected = CallResult.Failed(message = "No Hello"), actual = second)
         assertEquals(expected = 2, actual = setup.app.link.rpc(method = RpcMethod.Typed).size - 2)
     }
 
     @Test
     fun aSecondDeviceGivesReplacedWithoutARejoin() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.DuplicateIdentity))
         runCurrent()
         assertEquals(expected = ConnectionState.Replaced, actual = setup.state.connection)
@@ -348,8 +387,8 @@ class SessionTest {
     }
 
     @Test
-    fun contentItemsThatComeOutOfOrderGoToTheChannelInTheOrderOfSeq() = runTest {
-        val setup: Setup = connected()
+    fun contentItemsThatComeOutOfOrderAreGivenInTheOrderOfSeq() = runTest {
+        val setup: Setup = connected(items = true)
         val random = Random(seed = 7)
         var seq = 1
         // Bursts of items: the carrier gives each burst in a random order.
@@ -389,7 +428,7 @@ class SessionTest {
 
     @Test
     fun aRealGapInSeqIsAcceptedAfterTheOrderWaitWithAWarning() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         for (seq in listOf(1, 2, 5, 6)) {
             setup.app.link.content(json = Examples.entry(seq = seq))
         }
@@ -410,12 +449,10 @@ class SessionTest {
         setup.app.link.content(json = Examples.entry(seq = 6))
         setup.app.link.content(json = """{"type": "later_type", "seq": 7, "time": "${Examples.TIME}"}""")
         setup.app.link.content(json = """{"type": "entry", "seq": 7}""")
-        setup.app.link.content(json = """{"type": "app.connection", "seq": 0, "time": "${Examples.TIME}",
-            "connection": "Disconnected"}""")
         setup.app.link.content(json = Examples.entry(seq = 7))
         runCurrent()
         assertEquals(expected = listOf(1L, 2L, 5L, 6L, 7L), actual = setup.content.map { it.seq })
-        assertEquals(expected = 6, actual = setup.app.log.warnings.size)
+        assertEquals(expected = 5, actual = setup.app.log.warnings.size)
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
     }
 
@@ -423,7 +460,7 @@ class SessionTest {
     fun aRefusedHelloGivesFailedAndAnotherErrorGivesANewTry() = runTest {
         val setup = Setup(scope = this)
         setup.app.link.rpcAnswer = { RpcOutcome.Error(code = 2003, message = "The protocol version is not supported") }
-        setup.app.core.session.connect()
+        setup.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Failed, actual = setup.state.connection)
         assertEquals(expected = "The protocol version is not supported", actual = setup.state.message)
@@ -436,7 +473,7 @@ class SessionTest {
             answers += 1
             if (answers == 1) RpcOutcome.Error(code = 1502, message = "The service is not in the room") else null
         }
-        retry.app.core.session.connect()
+        retry.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = retry.state.connection)
         advanceTimeBy(delayTime = 5.seconds)
@@ -457,7 +494,7 @@ class SessionTest {
                 null
             }
         }
-        soon.app.core.session.connect()
+        soon.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Connecting, actual = soon.state.connection)
         assertEquals(expected = 1, actual = soon.app.link.count(call = "call:voice_code.hello"))
@@ -470,7 +507,7 @@ class SessionTest {
         // After HELLO_TRIES (3) tries the app leaves the room and logs in again.
         val never = Setup(scope = this)
         never.app.link.rpcAnswer = { RpcOutcome.Error(code = 2001, message = "The app is not in the room") }
-        never.app.core.session.connect()
+        never.session.connect()
         advanceTimeBy(delayTime = 2100.milliseconds)
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = never.state.connection)
@@ -487,11 +524,11 @@ class SessionTest {
         val login = Setup(scope = this)
         login.app.link.loginAnswers +=
             LoginOutcome.NotPossible(message = "The address of the service is not an https:// address")
-        login.app.core.session.connect()
+        login.session.connect()
         runCurrent()
         val room = Setup(scope = this)
         room.app.link.joinOutcome = JoinOutcome.NotPossible(message = "The address of the room is not a wss:// address")
-        room.app.core.session.connect()
+        room.session.connect()
         runCurrent()
         advanceTimeBy(delayTime = 60.seconds)
         runCurrent()
@@ -508,7 +545,7 @@ class SessionTest {
     fun aForegroundServiceThatDoesNotStartGivesFailed() = runTest {
         val refused = Setup(scope = this)
         refused.app.foreground.startWorks = false
-        refused.app.core.session.connect()
+        refused.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Failed, actual = refused.state.connection)
         assertEquals(expected = "The foreground service did not start", actual = refused.state.message)
@@ -516,7 +553,7 @@ class SessionTest {
 
         // The system ends the service later: the app tells the session.
         val later: Setup = connected()
-        later.app.core.session.fail(message = "The foreground service did not start: not allowed")
+        later.session.fail(message = "The foreground service did not start: not allowed")
         runCurrent()
         assertEquals(expected = ConnectionState.Failed, actual = later.state.connection)
         assertEquals(expected = "The foreground service did not start: not allowed", actual = later.state.message)
@@ -530,7 +567,7 @@ class SessionTest {
     fun aRejoinKeepsTheMicrophoneSwitchOfTheUser() = runTest {
         val setup: Setup = connected()
         setup.app.link.content(json = Examples.catalog(seq = 1))
-        setup.app.core.session.setMic(on = false)
+        setup.session.setMic(on = false)
         runCurrent()
         // The first value is from the connect with the voice off.
         assertEquals(expected = listOf(true, false, true), actual = setup.app.link.muted)
@@ -551,41 +588,13 @@ class SessionTest {
         assertEquals(expected = true, actual = setup.app.link.muted.last())
 
         // A Connect of the user keeps the microphone switch, and sets the voice off.
-        setup.app.core.session.disconnect()
+        setup.session.disconnect()
         runCurrent()
-        setup.app.core.session.connect()
+        setup.session.connect()
         runCurrent()
         assertFalse(actual = setup.state.micOn)
         assertFalse(actual = setup.state.voiceOn)
         assertEquals(expected = true, actual = setup.app.link.muted.last())
-    }
-
-    @Test
-    fun aFullQueueOfTheContentChannelRemovesTheSlowReceiver() = runTest {
-        val log = ListLog()
-        val channel = ContentChannel(scope = backgroundScope, log = log, queueMax = 20)
-        val normal = ListReceiver()
-        val slowItems: MutableList<ContentItem> = mutableListOf()
-        channel.register(receiver = normal)
-        channel.register(
-            receiver = ContentReceiver { item ->
-                delay(duration = 1.seconds)
-                slowItems += item
-            },
-        )
-        runCurrent()
-        repeat(times = 5) { burst ->
-            repeat(times = 10) { number ->
-                channel.publish(item = ConnectionItem(time = "t-$burst-$number", connection = ConnectionState.Reconnecting))
-            }
-            runCurrent()
-        }
-        advanceTimeBy(delayTime = 120.seconds)
-        runCurrent()
-        assertEquals(expected = 50, actual = normal.items.size)
-        // The slow receiver had one item in work and 20 in its queue when the next item came.
-        assertTrue(actual = slowItems.size < 50)
-        assertEquals(expected = 1, actual = log.warnings.count { "too slow" in it })
     }
 
     @Test
@@ -594,7 +603,7 @@ class SessionTest {
         missing.app.configStore.local = """{"user": "tester"}"""
         assertEquals(
             expected = ConnectStart.Missing(keys = listOf(ConfigKey.ServiceUrl, ConfigKey.Password)),
-            actual = missing.app.core.session.connect(),
+            actual = missing.session.connect(),
         )
         runCurrent()
         assertEquals(expected = emptyList(), actual = missing.app.link.calls)
@@ -602,7 +611,7 @@ class SessionTest {
 
         val refused = Setup(scope = this)
         refused.app.permissions.answer = PermissionAnswer(recordAudio = false, notifications = true, bluetooth = true)
-        refused.app.core.session.connect()
+        refused.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Failed, actual = refused.state.connection)
         assertEquals(expected = "No permission to record audio", actual = refused.state.message)
@@ -611,7 +620,7 @@ class SessionTest {
 
         val partly = Setup(scope = this)
         partly.app.permissions.answer = PermissionAnswer(recordAudio = true, notifications = false, bluetooth = false)
-        partly.app.core.session.connect()
+        partly.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = partly.state.connection)
         assertEquals(expected = "No permission for notifications and Bluetooth devices", actual = partly.state.message)
@@ -619,18 +628,18 @@ class SessionTest {
 
     @Test
     fun noLogLineHasThePasswordOrTheToken() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         runCurrent()
         val lines: List<String> = setup.app.log.warnings + setup.app.log.infos +
-            setup.receiver.items.map { it.toString() } + listOf(setup.state.toString())
+            setup.given.map { it.toString() } + listOf(setup.state.toString())
         assertTrue(actual = lines.isNotEmpty())
         assertTrue(actual = lines.none { "example-password" in it || "example-token" in it })
     }
 
     @Test
     fun anItemOfTheLoadBeforeIsDroppedAndDoesNotBreakTheNewLoad() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         setup.app.link.content(json = Examples.catalog(seq = 1))
         setup.app.link.content(json = Examples.state(seq = 2))
         setup.app.link.content(json = Examples.historyEnd(seq = 3, count = 0))
@@ -652,17 +661,17 @@ class SessionTest {
         setup.app.link.content(json = Examples.state(seq = 5, state = "Working", load = 2))
         runCurrent()
 
-        val after: List<ContentItem> = setup.receiver.items.dropWhile { it !is ConnectionItem || it.load != 2 }
-        assertEquals(expected = listOf(0L, 1L, 2L, 3L, 4L, 5L), actual = after.map { it.seq })
+        val after: List<Given> = setup.given.dropWhile { it !is Given.Connection || it.load != 2 }
+        assertEquals(expected = listOf(null, 1L, 2L, 3L, 4L, 5L), actual = after.map { it.seq })
         assertTrue(actual = after.all { it.load == 2 })
         assertEquals(expected = emptyList(), actual = setup.app.log.warnings)
         assertEquals(expected = 1, actual = setup.app.log.debugs.size)
-        assertTrue(actual = setup.receiver.items.none { it is EntryItem && it.text == "stale" })
+        assertTrue(actual = setup.content.none { it is EntryItem && it.text == "stale" })
     }
 
     @Test
     fun theItemsOfTheNewLoadThatComeBeforeTheWelcomeAreKept() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         setup.app.link.content(json = Examples.catalog(seq = 1))
         runCurrent()
         // The service lost the Hello: it refuses a call. The answer to the new Hello needs 500 ms.
@@ -677,8 +686,8 @@ class SessionTest {
         }
         setup.app.link.helloTime = 500.milliseconds
         // Two calls get the refusal at the same time: only one Hello goes out.
-        val first = async { setup.app.core.session.sendTyped(request = "r-1", text = "one") }
-        val second = async { setup.app.core.session.sendTyped(request = "r-2", text = "two") }
+        val first = async { setup.session.sendTyped(request = "r-1", text = "one") }
+        val second = async { setup.session.sendTyped(request = "r-2", text = "two") }
         runCurrent()
         // The start items of the new load come before the answer Welcome; an item of the old load comes too.
         setup.app.link.content(json = Examples.state(seq = 2, load = 2))
@@ -693,9 +702,9 @@ class SessionTest {
         assertEquals(expected = CallResult.Done, actual = first.await())
         assertEquals(expected = CallResult.Done, actual = second.await())
         assertEquals(expected = 2, actual = setup.app.link.count(call = "call:voice_code.hello"))
-        val after: List<ContentItem> = setup.receiver.items.dropWhile { it !is ConnectionItem || it.load != 2 }
-        assertEquals(expected = listOf(0L, 1L, 2L), actual = after.map { it.seq })
-        assertTrue(actual = setup.receiver.items.none { it is EntryItem && it.text == "another load" })
+        val after: List<Given> = setup.given.dropWhile { it !is Given.Connection || it.load != 2 }
+        assertEquals(expected = listOf(null, 1L, 2L), actual = after.map { it.seq })
+        assertTrue(actual = setup.content.none { it is EntryItem && it.text == "another load" })
         assertEquals(expected = 1, actual = setup.app.log.debugs.size)
     }
 
@@ -707,8 +716,8 @@ class SessionTest {
         runCurrent()
         // No audio goes out while the connection is not sure. The first value is from the connect with the voice off.
         assertEquals(expected = listOf(true, false, true), actual = setup.app.link.muted)
-        setup.app.core.session.setMic(on = true)
-        setup.app.core.session.setMic(on = false)
+        setup.session.setMic(on = true)
+        setup.session.setMic(on = false)
         runCurrent()
         assertEquals(expected = listOf(true, false, true, true, true), actual = setup.app.link.muted)
 
@@ -716,7 +725,7 @@ class SessionTest {
         setup.app.link.emit(event = LinkEvent.Reconnected)
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
-        setup.app.core.session.setMic(on = true)
+        setup.session.setMic(on = true)
         runCurrent()
         assertEquals(expected = true, actual = setup.app.link.muted.last())
         advanceTimeBy(delayTime = 600.milliseconds)
@@ -888,13 +897,13 @@ class SessionTest {
 
     @Test
     fun aHelloOfACallThatEndsAfterTheConnectionChangesNothing() = runTest {
-        val left: Setup = connected()
+        val left: Setup = connected(items = true)
         left.app.link.content(json = Examples.catalog(seq = 1))
         runCurrent()
         refuseOneCommand(setup = left)
-        val call = async { left.app.core.session.sendTyped(request = "r-1", text = "one") }
+        val call = async { left.session.sendTyped(request = "r-1", text = "one") }
         advanceTimeBy(delayTime = 100.milliseconds)
-        left.app.core.session.disconnect()
+        left.session.disconnect()
         advanceTimeBy(delayTime = 1.seconds)
         runCurrent()
         assertEquals(expected = ConnectionState.Disconnected, actual = left.state.connection)
@@ -904,11 +913,11 @@ class SessionTest {
         assertEquals(expected = 1, actual = left.app.link.count(call = "call:voice_code.typed"))
 
         // The connection is lost: the state stays Reconnecting until the next login.
-        val lost: Setup = connected()
+        val lost: Setup = connected(items = true)
         lost.app.link.content(json = Examples.catalog(seq = 1))
         runCurrent()
         refuseOneCommand(setup = lost)
-        val second = async { lost.app.core.session.sendTyped(request = "r-1", text = "one") }
+        val second = async { lost.session.sendTyped(request = "r-1", text = "one") }
         advanceTimeBy(delayTime = 100.milliseconds)
         lost.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
         advanceTimeBy(delayTime = 1.seconds)
@@ -924,7 +933,7 @@ class SessionTest {
         setup.app.link.content(json = Examples.catalog(seq = 1))
         runCurrent()
         refuseOneCommand(setup = setup)
-        val call = async { setup.app.core.session.sendTyped(request = "r-1", text = "one") }
+        val call = async { setup.session.sendTyped(request = "r-1", text = "one") }
         advanceTimeBy(delayTime = 100.milliseconds)
         setup.app.link.emit(event = LinkEvent.Reconnecting)
         advanceTimeBy(delayTime = 1.seconds)
@@ -941,11 +950,11 @@ class SessionTest {
 
     @Test
     fun theItemsThatWaitForAHelloEndWithTheirConnection() = runTest {
-        val setup: Setup = connected()
+        val setup: Setup = connected(items = true)
         setup.app.link.content(json = Examples.catalog(seq = 1))
         advanceTimeBy(delayTime = 10.seconds)
         refuseOneCommand(setup = setup)
-        val call = async { setup.app.core.session.sendTyped(request = "r-1", text = "one") }
+        val call = async { setup.session.sendTyped(request = "r-1", text = "one") }
         runCurrent()
         // This item waits for the answer of the Hello. Then the connection ends.
         setup.app.link.content(json = Examples.entry(seq = 1, text = "of the old connection", load = 3))
@@ -954,7 +963,7 @@ class SessionTest {
         runCurrent()
         assertTrue(actual = call.await() is CallResult.Failed)
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
-        assertEquals(expected = 3, actual = setup.app.core.session.load)
+        assertEquals(expected = 3, actual = setup.session.load)
         assertEquals(expected = emptyList(), actual = setup.content.filterIsInstance<EntryItem>())
         assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
     }
@@ -966,7 +975,7 @@ class SessionTest {
             """{"type": "entry", "seq": 1, "load": 1}""",
         )
         for (first in firstItems) {
-            val setup: Setup = connected()
+            val setup: Setup = connected(items = true)
             setup.app.link.content(json = first)
             setup.app.link.content(json = Examples.state(seq = 2))
             runCurrent()
@@ -1076,7 +1085,7 @@ class SessionTest {
         // The note about a refused permission is of the state Connected: it stays.
         val noted = Setup(scope = this)
         noted.app.permissions.answer = PermissionAnswer(recordAudio = true, notifications = true, bluetooth = false)
-        noted.app.core.session.connect()
+        noted.session.connect()
         runCurrent()
         assertEquals(expected = "No permission for Bluetooth devices", actual = noted.state.message)
         noted.app.link.content(json = Examples.catalog(seq = 1))
@@ -1093,7 +1102,7 @@ class SessionTest {
         // Three logins fail.
         val login = Setup(scope = this)
         repeat(times = 3) { login.app.link.loginAnswers += LoginOutcome.Unavailable(message = "HTTP 503") }
-        login.app.core.session.connect()
+        login.session.connect()
         advanceTimeBy(delayTime = 16.seconds)
         assertEquals(expected = 3, actual = login.app.link.count(call = "login"))
         assertEquals(expected = 0, actual = login.app.link.count(call = "startAudio"))
@@ -1103,7 +1112,7 @@ class SessionTest {
         // Three joins fail.
         val join = Setup(scope = this)
         join.app.link.joinOutcome = JoinOutcome.Failed(message = "no answer")
-        join.app.core.session.connect()
+        join.session.connect()
         advanceTimeBy(delayTime = 16.seconds)
         assertEquals(expected = 3, actual = join.app.link.count(call = "join"))
         assertEquals(expected = 0, actual = join.app.link.count(call = "startAudio"))
@@ -1120,7 +1129,7 @@ class SessionTest {
                 null
             }
         }
-        hello.app.core.session.connect()
+        hello.session.connect()
         advanceTimeBy(delayTime = 16.seconds)
         assertEquals(expected = 3, actual = hello.app.link.count(call = "call:voice_code.hello"))
         assertEquals(expected = 3, actual = hello.app.link.count(call = "leave"))
@@ -1140,7 +1149,7 @@ class SessionTest {
         // The audio does not start: the app leaves the room and tries again.
         val audio = Setup(scope = this)
         audio.app.link.audioOutcome = JoinOutcome.Failed(message = "no publication")
-        audio.app.core.session.connect()
+        audio.session.connect()
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = audio.state.connection)
         assertEquals(expected = "The audio did not start: no publication", actual = audio.state.message)
@@ -1171,7 +1180,7 @@ class SessionTest {
         assertEquals(expected = 0, actual = back.app.link.count(call = "stopAudio"))
         assertTrue(actual = back.app.link.audioOn)
         // Disconnect switches the audio off.
-        back.app.core.session.disconnect()
+        back.session.disconnect()
         runCurrent()
         assertEquals(expected = 1, actual = back.app.link.count(call = "stopAudio"))
 
@@ -1197,7 +1206,7 @@ class SessionTest {
         val times: MutableList<Long> = mutableListOf()
         fun logins(): Int = setup.app.link.count(call = "login")
         repeat(times = 6) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "HTTP 503") }
-        setup.app.core.session.connect()
+        setup.session.connect()
         var seen = 0
         repeat(times = 127) {
             runCurrent()
@@ -1235,7 +1244,7 @@ class SessionTest {
         fun logins(): Int = setup.app.link.count(call = "login")
         repeat(times = 4) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
         setup.app.link.loginAnswers += null
-        setup.app.core.session.connect()
+        setup.session.connect()
         advanceTimeBy(delayTime = 6.seconds)
         // The app waits 10 s for the third login.
         assertEquals(expected = 2, actual = logins())
@@ -1248,7 +1257,7 @@ class SessionTest {
         // The user selects Connect during the next wait: no login comes. A change of the network gives it at once.
         advanceTimeBy(delayTime = 2.seconds)
         assertEquals(expected = 3, actual = logins())
-        assertEquals(expected = ConnectStart.Active, actual = setup.app.core.session.connect())
+        assertEquals(expected = ConnectStart.Active, actual = setup.session.connect())
         runCurrent()
         assertEquals(expected = 3, actual = logins())
         setup.app.network.change()
@@ -1259,7 +1268,7 @@ class SessionTest {
         // this time: the Connect starts nothing, and the change of the network gives the next login with no wait.
         advanceTimeBy(delayTime = 31.seconds)
         assertEquals(expected = 5, actual = logins())
-        setup.app.core.session.connect()
+        setup.session.connect()
         advanceTimeBy(delayTime = 3.seconds)
         setup.app.network.change()
         advanceTimeBy(delayTime = 5.seconds)
@@ -1271,7 +1280,7 @@ class SessionTest {
         // During a connection, a change of the network and a Connect start no login.
         setup.app.link.content(json = Examples.catalog(seq = 1))
         setup.app.network.change()
-        setup.app.core.session.connect()
+        setup.session.connect()
         advanceTimeBy(delayTime = 1.minutes)
         assertEquals(expected = 6, actual = logins())
     }
@@ -1281,14 +1290,14 @@ class SessionTest {
         val setup = Setup(scope = this)
         fun logins(): Int = setup.app.link.count(call = "login")
         repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
-        setup.app.core.session.connect()
+        setup.session.connect()
         advanceTimeBy(delayTime = 4.minutes + 50.seconds)
-        setup.app.core.session.disconnect()
+        setup.session.disconnect()
         runCurrent()
         assertEquals(expected = ConnectionState.Disconnected, actual = setup.state.connection)
         // The new connect has REJOIN_TIME_MAX (5 min) again: the tries come at 0, 5, 15, 35 s, then each 30 s.
         val before: Int = logins()
-        setup.app.core.session.connect()
+        setup.session.connect()
         advanceTimeBy(delayTime = 5.minutes - 1.seconds)
         assertEquals(expected = 12, actual = logins() - before)
         assertFalse(actual = setup.app.foreground.calls.contains("idle:true"))
@@ -1301,10 +1310,10 @@ class SessionTest {
         val setup = Setup(scope = this)
         fun logins(): Int = setup.app.link.count(call = "login")
         repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
-        setup.app.core.session.connect()
+        setup.session.connect()
         runCurrent()
         // With the voice on, the time limit of the voice off (REQ-033) does not end the tries.
-        setup.app.core.session.setVoice(on = true)
+        setup.session.setVoice(on = true)
         // REJOIN_TIME_MAX (5 min): the tries come at 0, 5, 15, 35 s, then each 30 s, until 4 min 35 s.
         advanceTimeBy(delayTime = 5.minutes - 1.seconds)
         assertEquals(expected = 12, actual = logins())
@@ -1363,7 +1372,7 @@ class SessionTest {
         assertEquals(expected = stopped, actual = logins())
 
         // Disconnect during the idle time ends the foreground service.
-        setup.app.core.session.disconnect()
+        setup.session.disconnect()
         runCurrent()
         assertFalse(actual = setup.app.foreground.running)
         assertEquals(expected = ConnectionState.Disconnected, actual = setup.state.connection)
@@ -1406,12 +1415,12 @@ class SessionTest {
         assertFalse(actual = settings.state.value.pendingConnect)
 
         // Without a connection, the next Hello takes the values.
-        setup.app.core.session.disconnect()
+        setup.session.disconnect()
         runCurrent()
         val before: Int = link.attributes.size
         settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "on"))
         assertEquals(expected = before, actual = link.attributes.size)
-        setup.app.core.session.connect()
+        setup.session.connect()
         runCurrent()
         assertEquals(expected = "true", actual = link.attributes[before][AppAttribute.GUARD_ENABLED])
     }
@@ -1467,8 +1476,8 @@ class SessionTest {
         runCurrent()
         link.calls.clear()
         link.attributes.clear()
-        setup.app.core.session.setVoice(on = false)
-        setup.app.core.session.setVoice(on = false)
+        setup.session.setVoice(on = false)
+        setup.session.setVoice(on = false)
         runCurrent()
         // The connection stays. The service drops its speech, the microphone is muted and the audio is off.
         assertEquals(expected = setOf("mute:true", "voice:false", "attributes"), actual = link.calls.toSet())
@@ -1476,15 +1485,15 @@ class SessionTest {
         assertEquals(expected = listOf("true"), actual = holds())
         assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
         // The setting of the microphone changes nothing now.
-        setup.app.core.session.setMic(on = false)
-        setup.app.core.session.setMic(on = true)
+        setup.session.setMic(on = false)
+        setup.session.setMic(on = true)
         runCurrent()
         assertEquals(expected = true, actual = link.muted.last())
 
         // A call starts and ends: the voice stays off, and the hold stays.
         setup.app.gate.open.value = false
         runCurrent()
-        setup.app.core.session.setVoice(on = true)
+        setup.session.setVoice(on = true)
         setup.app.gate.open.value = true
         runCurrent()
         assertFalse(actual = setup.state.voiceOn)
@@ -1509,7 +1518,7 @@ class SessionTest {
             }
         }
         val before: Int = holds().size
-        setup.app.core.session.setVoice(on = true)
+        setup.session.setVoice(on = true)
         runCurrent()
         assertEquals(expected = before + 1, actual = holds().size)
         assertEquals(expected = "false", actual = holds().last())
@@ -1517,9 +1526,9 @@ class SessionTest {
         assertEquals(expected = false, actual = link.muted.last())
 
         // A Connect of the user starts with the voice off, also after a connection with the voice on.
-        setup.app.core.session.disconnect()
+        setup.session.disconnect()
         runCurrent()
-        setup.app.core.session.connect()
+        setup.session.connect()
         runCurrent()
         assertFalse(actual = setup.state.voiceOn)
         assertEquals(expected = false, actual = link.voiceOn)
@@ -1531,13 +1540,13 @@ class SessionTest {
         val link = setup.app.link
         fun holds(): List<String?> = link.holds()
         link.content(json = Examples.catalog(seq = 1))
-        setup.app.core.session.setVoice(on = false)
+        setup.session.setVoice(on = false)
         runCurrent()
         link.reportsSpeechTrack = false
         link.attributes.clear()
 
         // The voice goes on: the hold waits for the track `speech`.
-        setup.app.core.session.setVoice(on = true)
+        setup.session.setVoice(on = true)
         runCurrent()
         assertEquals(expected = emptyList(), actual = holds())
         link.emit(event = LinkEvent.ServiceTrack(playing = true))
@@ -1545,10 +1554,10 @@ class SessionTest {
         assertEquals(expected = listOf("false"), actual = holds())
 
         // Without the track, the hold ends after SPEECH_TRACK_WAIT.
-        setup.app.core.session.setVoice(on = false)
+        setup.session.setVoice(on = false)
         link.emit(event = LinkEvent.ServiceTrack(playing = false))
         runCurrent()
-        setup.app.core.session.setVoice(on = true)
+        setup.session.setVoice(on = true)
         advanceTimeBy(delayTime = SPEECH_TRACK_WAIT - 100.milliseconds)
         assertEquals(expected = 2, actual = holds().size)
         advanceTimeBy(delayTime = 200.milliseconds)

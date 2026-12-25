@@ -312,3 +312,7 @@
 - 20261224-06 Opus-5.6 15c1b9615875 An activity below the lock screen does not count as visible
 - 20261224-07 Nestor 15c1b9615875 The projection view uses the Gustav Android Auto SDK; the build uses no other library for the projection interface
 - 20261224-08 Nestor 15c1b9615875 The app verifies the signing certificate of Android Auto before it shows the car view; it trusts the first release certificate as the current signer or as a part of the proven signing history
+- 20261225-01 Nestor f743a913f3d6 Each further display of the app is a second UI on the view states of core, also a view for smart glasses; it is no receiver of content items
+- 20261225-02 Nestor f743a913f3d6 The app has no content channel and no interface for a receiver outside the app; the session gives each content item, in the order of seq, and each change of the connection state directly to the view logics Conversation and Commands; the app writes no content item as JSON
+- 20261225-03 Nestor f743a913f3d6 An error of one view logic on one item or on one change of the connection state gives a WARNING; the other view logic still gets it, and each view logic gets the next ones
+- 20261225-04 Nestor f743a913f3d6 A change of the connection state is not a content item: it has no seq, no time and no type name

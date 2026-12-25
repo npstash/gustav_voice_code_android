@@ -4,7 +4,7 @@ import io.github.npstash.gustav.voicecode.core.access.active
 import io.github.npstash.gustav.voicecode.core.config.Configuration
 import io.github.npstash.gustav.voicecode.core.model.AgentChat
 import io.github.npstash.gustav.voicecode.core.model.AgentState
-import io.github.npstash.gustav.voicecode.core.model.ConnectionItem
+import io.github.npstash.gustav.voicecode.core.model.ConnectionChange
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
@@ -88,7 +88,7 @@ data class ConversationState(
     val replay: Long? = null,
     val replayFailure: ReplayFailure? = null,
     val canSend: Boolean = false,
-    /** The load of the content: the load of the last item `Connected`. */
+    /** The load of the content: the load of the last change `Connected`. */
     val load: Int = 0,
 ) {
     /** The app connects or is connected: the user can change the settings of the audio. */
@@ -191,9 +191,14 @@ class ConversationLogic(
         scope.launch { notices.collect { text -> mutableState.update { it.copy(notice = text) } } }
     }
 
-    /** Gets one item of the content channel. */
+    /** Gets one content item of the service. */
     fun receive(item: ContentItem) {
         mutableState.update { reduce(state = it, item = item) }
+    }
+
+    /** Gets one change of the connection state. */
+    fun connectionChanged(change: ConnectionChange) {
+        mutableState.update { onConnection(state = it, change = change) }
     }
 
     private fun connect() {
@@ -287,9 +292,6 @@ class ConversationLogic(
     }
 
     private fun reduce(state: ConversationState, item: ContentItem): ConversationState {
-        if (item is ConnectionItem) {
-            return onConnection(state = state, item = item)
-        }
         val start: ConversationState = state
         return when (item) {
             is StateItem -> start.copy(
@@ -307,28 +309,28 @@ class ConversationLogic(
         }
     }
 
-    private fun onConnection(state: ConversationState, item: ConnectionItem): ConversationState {
-        val connected: Boolean = item.connection == ConnectionState.Connected
-        val keepsContent: Boolean = connected || item.connection == ConnectionState.Reconnecting
-        if (item.connection == ConnectionState.Connecting) {
+    private fun onConnection(state: ConversationState, change: ConnectionChange): ConversationState {
+        val connected: Boolean = change.connection == ConnectionState.Connected
+        val keepsContent: Boolean = connected || change.connection == ConnectionState.Reconnecting
+        if (change.connection == ConnectionState.Connecting) {
             entriesMax = configuration.load().config.chatEntriesMax
         }
-        // The answer Welcome starts a load: the item Connected has a new load, and the content starts again.
-        val newLoad: Boolean = connected && item.load != state.load
+        // The answer Welcome starts a load: the state Connected has a new load, and the content starts again.
+        val newLoad: Boolean = connected && change.load != state.load
         val base: ConversationState = when {
             !keepsContent -> clearContent(state = state)
             newLoad -> {
                 // A typed command without its result stays, so that the user sees a failure of it.
-                val kept: Set<String> = calls.keptIn(load = item.load)
+                val kept: Set<String> = calls.keptIn(load = change.load)
                 clearContent(state = state).copy(entries = state.entries.filter { it.local && it.request in kept })
             }
             else -> state
         }
         return base.copy(
-            connection = item.connection,
-            connectionMessage = item.message,
+            connection = change.connection,
+            connectionMessage = change.message,
             canSend = connected,
-            load = item.load,
+            load = change.load,
         )
     }
 

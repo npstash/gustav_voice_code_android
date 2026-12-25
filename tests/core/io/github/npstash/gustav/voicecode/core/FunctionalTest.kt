@@ -1,8 +1,6 @@
 package io.github.npstash.gustav.voicecode.core
 
-import io.github.npstash.gustav.voicecode.core.channel.toJson
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
-import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.ports.PermissionAnswer
 import io.github.npstash.gustav.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
@@ -135,36 +133,6 @@ class FunctionalTest {
         assertEquals(expected = 4, actual = entries.size)
         assertEquals(expected = DeliveryStage.Accepted, actual = entries[2].delivery?.stage)
         assertEquals(expected = "All tests pass", actual = entries[3].text)
-    }
-
-    @Test
-    fun aSecondReceiverGetsTheItemsOfTheScreenInTheSameOrder() = runTest {
-        val app = TestApp(scope = this)
-        val first = ListReceiver()
-        app.core.contentChannel.register(receiver = first)
-        connect(app = app)
-        startItems(app = app)
-        runCurrent()
-
-        // The second receiver registers during the connection.
-        val second = ListReceiver()
-        app.core.contentChannel.register(receiver = second)
-        app.link.content(json = Examples.entry(seq = 6, text = "A new reply"))
-        app.link.content(json = Examples.state(seq = 7, state = "Speaking"))
-        runCurrent()
-
-        val expected: List<ContentItem> = first.items.dropWhile { it.seq == 0L && first.items.indexOf(it) == 0 }
-        assertEquals(expected = 8, actual = second.items.size)
-        assertEquals(expected = expected, actual = second.items)
-        assertEquals(expected = "app.connection", actual = json(text = second.items.first().toJson()).jsonObject.getValue("type").toString().trim('"'))
-        assertEquals(
-            expected = json(text = Examples.entry(seq = 6, text = "A new reply")),
-            actual = json(text = second.items[6].toJson()),
-        )
-        assertEquals(
-            expected = app.core.conversation.state.value.entries.map { it.text },
-            actual = listOf("What is the date", "It is Monday", "A new reply"),
-        )
     }
 
     @Test

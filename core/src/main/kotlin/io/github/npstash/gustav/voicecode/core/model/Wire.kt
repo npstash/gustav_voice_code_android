@@ -32,7 +32,6 @@ object Wire {
             "delivery",
             "catalog",
             "command_output",
-            "app.connection",
         )
 
     private val json: Json = Json {
@@ -42,7 +41,7 @@ object Wire {
         classDiscriminator = "type"
     }
 
-    /** Parses a content item of the service. The item keeps the text, so that a receiver can get it unchanged. */
+    /** Parses a content item of the service. */
     fun parseContent(text: String): Parsed<ContentItem> {
         val element: JsonElement = try {
             json.parseToJsonElement(text)
@@ -66,7 +65,6 @@ object Wire {
         } catch (error: IllegalArgumentException) {
             return Parsed.Invalid(reason = firstLine(error))
         }
-        keepSource(item = item, text = text)
         return Parsed.Item(item = item)
     }
 
@@ -86,25 +84,6 @@ object Wire {
 
     private fun number(element: JsonObject, key: String): String? =
         (element[key] as? JsonPrimitive)?.takeIf { !it.isString }?.content
-
-    private fun keepSource(item: ContentItem, text: String) {
-        when (item) {
-            is StateItem -> item.source = text
-            is EntryItem -> item.source = text
-            is SpeechTimingItem -> item.source = text
-            is HistoryEndItem -> item.source = text
-            is DeliveryItem -> item.source = text
-            is CatalogItem -> item.source = text
-            is CommandOutputItem -> item.source = text
-            is ConnectionItem -> Unit
-        }
-    }
-
-    /** The JSON of the item: the text of the service if the item came from it, else the text that the app writes. */
-    fun content(item: ContentItem): String = item.source ?: encodeContent(item = item)
-
-    /** The JSON that the app writes for the item. A value that the app does not know is written as `unknown`. */
-    fun encodeContent(item: ContentItem): String = json.encodeToString(ContentItem.serializer(), item)
 
     fun loginRequest(request: LoginRequest): String = json.encodeToString(LoginRequest.serializer(), request)
 

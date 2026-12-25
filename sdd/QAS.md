@@ -66,18 +66,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Related ADR:** —. Decision: the states and the actions are in `core`; the drawing is in `ui`.
 - **Verification (test):** the Gradle tasks `secondUiCheck` and `moduleChecks` of `run.sh test`, with the test UI module `tests/ui_minimal`.
 
-## QAS-007 — A second receiver of the content channel
-
-- **Quality attribute:** Modifiability
-- **Source of stimulus:** A developer
-- **Stimulus:** Registers a second receiver at the content channel, e.g. a sender to a wireless display.
-- **Environment:** A connection with entries, states and command outputs.
-- **Artifact:** The content channel in `core`
-- **Response:** The second receiver gets each content item that the views get.
-- **Response measure:** Items of the views that the second receiver gets = 100 %, in the same order.
-- **Related ADR:** —. Decision: the content items are the unit of the channel.
-- **Verification (test):** `ContentChannelTest.twoReceiversGetEachItemInTheSameOrder`.
-
 ## QAS-008 — Tests of the logic
 
 - **Quality attribute:** Testability
@@ -99,7 +87,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 | QAS-004 | Availability | 0 interruptions in SCREEN_OFF_TIME (30 min) | — | manual |
 | QAS-005 | Performance | 0 echo utterances | — | manual |
 | QAS-006 | Modifiability | 0 changed files in `core` and `transport` | — | automatic |
-| QAS-007 | Modifiability | 100 % of the items, in the same order | — | automatic |
 | QAS-008 | Testability | 0 tests that need a device, an emulator or the network | — | automatic |
 
 ## Default values

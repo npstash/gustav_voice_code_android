@@ -9,7 +9,7 @@
 
 The content channel is a part of `core`. The session gives it each content item of the service and each change of the connection state. The channel gives each item to each receiver that is registered. It was made so that the content of the views can go to a receiver outside the app, e.g. a sender to a wireless display.
 
-The state on 2026-12-25, version 0.5.1:
+The state on 2026-12-25, version 0.6.0:
 
 - The channel has one receiver: the receiver of the screen. It gives each item to the view logics Conversation and Commands. No other code registers a receiver. Nothing sends the JSON of an item to another device.
 - These parts exist only for a second receiver: the queue of each receiver, the removal of a slow or failed receiver, the essential receiver, the items that a late receiver gets first (CHANNEL_REPLAY_MAX), the JSON of an item for a receiver, and the original text of the service that each item keeps for it.
@@ -120,7 +120,7 @@ Code and tests that change with the implementation:
 - Section 6.2.2 Views: state and actions.
 - Sections 7.1, 7.2 and 7.6.
 - Section 8.3 Content items as received.
-- ADR-20261221-android_auto_view: the same pattern for the car view. It is not on the default branch yet.
+- ADR-20261221-android_auto_view: the same pattern for the car view. It is on the default branch. The module `car_projection` of version 0.6.0 does not use the channel.
 
 ## Related Quality Attributes
 

@@ -135,6 +135,10 @@ class Node:
         return None
 
     @property
+    def has_fill_list(self) -> bool:
+        return isinstance(self.raw.get("fillPaints"), list)
+
+    @property
     def axis(self) -> Axis | None:
         mode: str | None = self.text(key="stackMode")
         if mode == "HORIZONTAL":

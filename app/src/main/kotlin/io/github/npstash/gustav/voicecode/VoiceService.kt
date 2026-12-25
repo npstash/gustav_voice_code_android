@@ -1,5 +1,6 @@
 package io.github.npstash.gustav.voicecode
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
@@ -89,7 +91,7 @@ private fun notification(context: Context, state: ConnectionState, content: Noti
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val builder: Notification.Builder = Notification.Builder(context, CHANNEL_ID)
-        .setContentTitle(context.getString(R.string.app_name))
+        .setContentTitle(context.applicationInfo.loadLabel(context.packageManager))
         .setContentText(
             if (content.idle) context.getString(R.string.state_idle) else stateText(context = context, state = state),
         )
@@ -129,7 +131,7 @@ private fun notification(context: Context, state: ConnectionState, content: Noti
 }
 
 /**
- * The foreground service of the type microphone. It keeps the process, the connection and the audio
+ * The foreground service of the types microphone and phone call. It keeps the process, the connection and the audio
  * while the app is connected or reconnecting, also with the screen off.
  */
 class VoiceService : Service() {
@@ -141,17 +143,9 @@ class VoiceService : Service() {
             intent?.getStringExtra(EXTRA_STATE)?.let { name -> ConnectionState.entries.firstOrNull { it.name == name } }
                 ?: graph().core.session.state.value.connection
         // Each start of a foreground service must show its notification, also a start that ends the service.
-        try {
-            startForeground(
-                NOTIFICATION_ID,
-                notification(context = this, state = state, content = graph().foreground.content),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } catch (error: IllegalStateException) {
-            refused(error = error)
-            return START_NOT_STICKY
-        } catch (error: SecurityException) {
-            refused(error = error)
+        val refusal: RuntimeException? = show(state = state)
+        if (refusal != null) {
+            refused(error = refusal)
             return START_NOT_STICKY
         }
         when (intent?.action) {
@@ -174,6 +168,32 @@ class VoiceService : Service() {
 
     private fun graph(): AppGraph = (application as VoiceCodeApp).graph
 
+    /** Shows the notification. Gives the reason if the system allows no type of the service. */
+    private fun show(state: ConnectionState): RuntimeException? {
+        val shown: Notification = notification(context = this, state = state, content = graph().foreground.content)
+        return try {
+            startForeground(NOTIFICATION_ID, shown, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            graph().foreground.onMicrophone(allowed = true)
+            null
+        } catch (error: SecurityException) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                return error
+            }
+            // The app is not visible, e.g. the user connects from the car. Android gives the microphone while the car shows the app.
+            graph().foreground.onMicrophone(allowed = false)
+            try {
+                startForeground(NOTIFICATION_ID, shown, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+                null
+            } catch (error: IllegalStateException) {
+                error
+            } catch (error: SecurityException) {
+                error
+            }
+        } catch (error: IllegalStateException) {
+            error
+        }
+    }
+
     /** The system did not allow the foreground service: the connection ends with the reason. */
     private fun refused(error: RuntimeException) {
         graph().core.session.fail(message = "The foreground service did not start: ${error.javaClass.simpleName}")
@@ -189,6 +209,7 @@ class ServiceForegroundControl(
 ) : ForegroundControl {
     private var started: Boolean = false
     private var shown: ConnectionState = ConnectionState.Connecting
+    private var microphone: Boolean = true
 
     var content: NotificationContent = NotificationContent()
         private set
@@ -197,6 +218,29 @@ class ServiceForegroundControl(
     fun showAudioActions(actions: AudioActions) {
         content = content.copy(audio = actions)
         update(state = shown)
+    }
+
+    /** The system gave the microphone to the service, or refused it because the app is not visible. */
+    fun onMicrophone(allowed: Boolean) {
+        if (allowed != microphone) {
+            log.info(message = "The foreground service ${if (allowed) "has" else "does not have"} the microphone")
+        }
+        microphone = allowed
+    }
+
+    /**
+     * The phone or the car shows the app. On the phone, the system allows the type microphone from now. In the car, the
+     * start makes the system give the microphone again that the app has only while the car shows it.
+     */
+    fun askForMicrophone() {
+        if (!started || microphone) {
+            return
+        }
+        try {
+            context.startService(intent(action = ACTION_SHOW, state = shown))
+        } catch (error: IllegalStateException) {
+            log.warning(message = "The foreground service did not ask for the microphone: $error")
+        }
     }
 
     /** The service stays, so that a change of the network and the notification can start a try. */

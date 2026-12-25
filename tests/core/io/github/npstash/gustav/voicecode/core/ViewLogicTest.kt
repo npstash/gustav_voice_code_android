@@ -691,6 +691,20 @@ class ViewLogicTest {
     }
 
     @Test
+    fun theButtonOfTheCarThatEndsTheCallSwitchesOnlyTheVoiceOff() = runTest {
+        val app: TestApp = connected()
+        val conversation = app.core.conversation
+        app.audioDevices.hangUps.emit(Unit)
+        runCurrent()
+        assertEquals(expected = listOf(true, false), actual = listOf(conversation.state.value.micOn, conversation.state.value.voiceOn))
+        assertEquals(expected = ConnectionState.Connected, actual = app.core.session.state.value.connection)
+        assertTrue(actual = conversation.state.value.canSetVoice)
+        conversation.onAction(ConversationAction.SetVoice(on = true))
+        runCurrent()
+        assertTrue(actual = conversation.state.value.voiceActive)
+    }
+
+    @Test
     fun aReplyCanBeSpokenAgainAndStopped() = runTest {
         val app: TestApp = connected()
         val conversation = app.core.conversation

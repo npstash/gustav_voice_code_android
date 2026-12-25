@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 private const val LOG_TAG: String = "VoiceCode"
@@ -86,6 +87,10 @@ class AppGraph(context: Context) {
                 .distinctUntilChanged()
                 .collect { actions -> foreground.showAudioActions(actions = actions) }
         }
+        scope.launch {
+            // One start for each time that the phone or the car shows the app.
+            merge(core.access.visible, core.access.carVisible).collect { visible -> if (visible) foreground.askForMicrophone() }
+        }
         val loaded: LoadedConfig = core.configuration.load()
         log.info(message = "Version ${BuildConfig.VERSION_NAME}. Configuration: ${loaded.config}")
         for (problem in loaded.problems) {
@@ -101,5 +106,6 @@ class VoiceCodeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(context = this)
+        connectProjection(core = graph.core)
     }
 }

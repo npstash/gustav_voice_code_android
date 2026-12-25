@@ -128,6 +128,9 @@ data class ConversationState(
 sealed interface ConversationAction {
     data object Connect : ConversationAction
 
+    /** A Connect of a view that needs no unlock, e.g. the car view. The phone screen asks for the lock later. */
+    data object ConnectWithoutUnlock : ConversationAction
+
     data object Disconnect : ConversationAction
 
     data class SetMic(val on: Boolean) : ConversationAction
@@ -148,6 +151,7 @@ class ConversationLogic(
     private val navigation: NavigationLogic,
     private val settings: SettingsLogic,
     private val unlock: suspend () -> Boolean,
+    private val startedWithoutUnlock: () -> Unit,
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
@@ -173,6 +177,7 @@ class ConversationLogic(
     fun onAction(action: ConversationAction) {
         when (action) {
             is ConversationAction.Connect -> connect()
+            is ConversationAction.ConnectWithoutUnlock -> connectWithoutUnlock()
             is ConversationAction.Disconnect -> session.disconnect()
             is ConversationAction.SetMic -> session.setMic(on = action.on)
             is ConversationAction.SendTyped -> sendTyped(text = action.text.trim())
@@ -207,8 +212,16 @@ class ConversationLogic(
         }
     }
 
-    private fun start() {
-        when (val start: ConnectStart = session.connect()) {
+    private fun connectWithoutUnlock() {
+        settings.reload()
+        if (start() is ConnectStart.Started) {
+            startedWithoutUnlock()
+        }
+    }
+
+    private fun start(): ConnectStart {
+        val start: ConnectStart = session.connect()
+        when (start) {
             is ConnectStart.Missing -> {
                 settings.showMissing(keys = start.keys)
                 navigation.onAction(NavigationAction.Open(view = AppView.Settings))
@@ -216,6 +229,7 @@ class ConversationLogic(
             is ConnectStart.Started -> settings.connectStarted()
             is ConnectStart.Active -> Unit
         }
+        return start
     }
 
     private fun sendTyped(text: String) {

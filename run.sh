@@ -6,6 +6,8 @@
 #   run.sh build              read the design (design-import), then the debug build; prints the path of the APK
 #   run.sh design-import      read figma/design.fig, check it, and write theme/tokens.json
 #   run.sh design-seed SOURCE write figma/design.fig from SOURCE, an earlier Figma file with the icons
+#   run.sh release --vault NAME --system NAME   build the APK of a release from the commit, signed with the release
+#                             key in the vault system; on a branch, the version has the branch and the commit
 #   run.sh install            install the debug build on the attached device
 #   run.sh grant              grant the runtime permissions of the app on the device
 #   run.sh start | stop       start the launcher activity | force the stop of the app
@@ -37,6 +39,9 @@ cmdline_url="https://dl.google.com/android/repository/commandlinetools-linux-131
 cmdline_sha256="7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee"
 # The checksum that Gradle publishes for the wrapper file of the version 8.14.3.
 wrapper_sha256="7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172"
+# The library file of the Gustav Android Auto SDK that a release holds.
+sdk_version="0.1.0"
+sdk_sha256="f407f9538987b16a54086ea2a646b2cfe00dbe1d2aec602d1da485fa1bea952d"
 sdk_packages=("platforms;android-36" "build-tools;36.1.0" "platform-tools")
 
 if [[ -f "$assets/local.env" ]]; then
@@ -195,6 +200,32 @@ case "$command" in
         setup
         gradle :app:assembleDebug "$@"
         echo "$apk" ;;
+    release)
+        # The version names the commit: a change that is not in the commit must not go into the APK.
+        if [[ -n "$(git -C "$dir" status --porcelain)" ]]; then
+            echo "The work tree has changes that are not in a commit. Commit them first." >&2
+            exit 1
+        fi
+        branch="$(git -C "$dir" symbolic-ref --short HEAD)"
+        suffix=""
+        if [[ "$branch" != "main" ]]; then
+            suffix="-${branch//\//-}-$(git -C "$dir" rev-parse --short=12 HEAD)"
+        fi
+        # A release has the car view: it needs the library file of the SDK, in the version of this commit.
+        if ! echo "$sdk_sha256  $assets/aauto/gustav-aauto-sdk.aar" | sha256sum --check --quiet 2>/dev/null; then
+            echo "The library file .local_assets/aauto/gustav-aauto-sdk.aar is missing or is not the version $sdk_version of the SDK." >&2
+            exit 1
+        fi
+        setup
+        gradle :app:assembleDebug "-PversionSuffix=$suffix"
+        version="$("$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")"
+        mkdir -p "$assets/release"
+        signed="$assets/release/gustav_voice_code_android-$version.apk"
+        setup_roundtrip
+        "$roundtrip_python" "$dir/utils/sign_apk.py" "$@" --apksigner "$ANDROID_HOME/build-tools/36.1.0/apksigner" \
+            --temporary "$assets/tmp" "$apk" "$signed"
+        "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$signed" | grep "certificate SHA-256"
+        echo "$signed" ;;
     gradle)
         setup
         gradle "$@" ;;
@@ -311,5 +342,5 @@ for key, value in values.items():
         adb exec-out screencap -p >"$assets/device/$name.png"
         echo "$assets/device/$name.png" ;;
     *)
-        sed -n '2,23p' "${BASH_SOURCE[0]}" ;;
+        sed -n '2,25p' "${BASH_SOURCE[0]}" ;;
 esac

@@ -31,6 +31,7 @@ import io.github.npstash.gustav.voicecode.core.view.NavigationLogic
 import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** The implementations of the ports that the logic of the app needs from outside. */
 class CorePorts(
@@ -97,12 +98,14 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         navigation = navigation,
         settings = settings,
         unlock = access::unlock,
+        startedWithoutUnlock = access::connectStartedWithoutUnlock,
         scope = scope,
     )
     private val sessionLimits: SessionLimits = SessionLimits(
         session = session,
         conversation = conversation.state,
         visible = access.visible,
+        carVisible = access.carVisible,
         configuration = configuration,
         clock = ports.clock,
         log = ports.log,
@@ -121,6 +124,8 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
 
     init {
         DisconnectAlerts(session = session, alert = ports.disconnectAlert, log = ports.log, scope = scope)
+        // The button of the car ends only the audio: the connection stays.
+        scope.launch { ports.audioDevices.hangUps.collect { session.setVoice(on = false) } }
         conversation.showNotices(notices = sessionLimits.notice)
         // The views of the phone are one receiver of the content channel: the receiver of the screen.
         contentChannel.register(

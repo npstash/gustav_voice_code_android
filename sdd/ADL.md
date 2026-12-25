@@ -302,3 +302,13 @@
 - 20261221-05 Nestor 558b7480278b In landscape, each view has the bar of the views at the left side; the content of Commands and Settings does not change
 - 20261223-01 Nestor 4125008e84a1 The view Conversation shows a reply and a notice as Markdown with the library multiplatform-markdown-renderer; a link opens in the browser; Copy gives the text without the marks
 - 20261223-02 Nestor 4125008e84a1 In the view Conversation a key of a hardware keyboard that types text moves the focus into the command field; Enter sends, Shift+Enter starts a new line, the arrows move the cursor in the text, Tab and Esc leave the field; the keyboard on the screen keeps Enter for a new line
+- 20261223-03 Nestor 6bbbaf909d47 The releases are on the public repository of the app, signed with one RSA key of 4096 bits from the vault of the owner; this replaces the debug key of 20261214-19
+- 20261223-04 Nestor 6bbbaf909d47 The APK of a branch release can be debuggable
+- 20261224-01 Nestor ce220954a281 The app uses each Bluetooth headset and each car through a call in the call system of Android, not only while hearing aids are connected; the voice link in the way of a voice assistant is removed completely; this replaces 20261217-24
+- 20261224-02 Nestor ce220954a281 The button of the car or of the headset that ends the call switches the voice off; the connection stays
+- 20261224-03 Nestor ce220954a281 During another call the app pauses the microphone and the speech, and goes on by itself after it
+- 20261224-04 Opus-5.6 ce220954a281 After a Connect from the car view, the foreground service has the type phoneCall until the phone shows the app
+- 20261224-05 Opus-5.6 ce220954a281 The app ends its own call when another call starts, and makes a new call after it
+- 20261224-06 Opus-5.6 ce220954a281 An activity below the lock screen does not count as visible
+- 20261224-07 Nestor 93ed86b8beae The projection view uses the Gustav Android Auto SDK; the build uses no other library for the projection interface
+- 20261224-08 Nestor 93ed86b8beae The app verifies the signing certificate of Android Auto before it shows the car view; it trusts the first release certificate as the current signer or as a part of the proven signing history

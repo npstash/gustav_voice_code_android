@@ -81,7 +81,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-006 — Background operation
 
 - **Pre-condition:** The app is connected or reconnecting.
-- **Basic Flow:** The app shall keep the connection and the audio in a foreground service of the type `microphone`. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the actions Disconnect, "Mute" or "Unmute" for the microphone, and "Voice off" or "Voice on" (REQ-007). It shows no action "Voice on" during a call.
+- **Basic Flow:** The app shall keep the connection and the audio in a foreground service. The connection shall continue with the screen off and with another app in the foreground. The notification of the service shows the state of the connection and the actions Disconnect, "Mute" or "Unmute" for the microphone, and "Voice off" or "Voice on" (REQ-007). It shows no action "Voice on" during a call.
+- **Alternative Flow:** The user connects from the car view, and the phone does not show the app → the app shall connect. Android then gives the microphone only while the car shows the app. After the phone showed the app one time during the connection, the microphone works also without the car view.
 
 #### REQ-032 — Voice off without replies
 
@@ -140,7 +141,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The user selects an output device or a microphone in the lists of the view Conversation (UI-01).
 - **Basic Flow:** The app shall use the selected output device. The output list shall have this order: Automatic, each connected Bluetooth device, hearing aids, a wired headset, the speaker of the phone. It shall not have the earpiece. The input list shall have Automatic and the microphone of the phone.
 - A headset, a car and a wired headset shall always use their own microphone with their sound: the input list then shows Automatic with the name of the device, and the microphone of the phone cannot be selected. With hearing aids and with the speaker, the app shall use the microphone of the phone.
-- While hearing aids are connected, Android offers no other Bluetooth device for calls and opens no voice link of a headset for a call. Then the app shall still show each connected headset and car, and open its voice link in the way of a voice assistant.
+- While hearing aids are connected, Android offers no other Bluetooth device to an app. Then the app shall still show each connected headset and car, and use it.
+- The app shall use each headset and each car through a call in the call system of Android. The car or the headset then shows a call with the name of the app. The app shall write no entry into the call log of the phone.
 - In the view Settings, the user can switch each output device off, except the speaker of the phone: the app does not show it and does not use it. The app shall keep each output device that it saw, also when it is not connected. The user can remove a device that is not connected; it comes back when it connects again.
 - **Alternative Flow:** The user selects no device → the app uses the automatic order: Bluetooth, then hearing aids, then a wired headset, then the speaker.
 - **Exception Flow:**
@@ -148,6 +150,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - A Bluetooth device stays connected and loses its voice link while no call is active, e.g. the user moved a headset to another host → the app shall use the next device of the automatic order and show the device that it uses, and mark the Bluetooth device with "no voice link". It shall make no try to open the link by itself.
   - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; or the user selects the device, or Automatic if it is the first device of the order.
   - The user wants to move the Bluetooth device in use to another host → the user switches the voice off (REQ-007), or selects another device: the voice link closes at once.
+  - The user ends the call with the button of the car or of the headset → the app shall switch the voice off as REQ-007 says. The connection stays. The user can switch the voice on again.
   - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall ask one more time by itself (START_RESTORE_WAITS), then leave the device alone and mark it with "no voice link".
   - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The settings of the user do not change. The app shall tell the service the start and the end of the call (service REQ-191): the service drops the speech of this time. The texts show in the view, and the app does not speak them after the call.
   - Another app takes the audio focus with no end, e.g. a music player → this is no call: the microphone stays on. The app shall not take the focus back at a rejoin or at the end of a call: the music of the user goes on. The app asks for the audio focus only when it switches the audio on (REQ-001).

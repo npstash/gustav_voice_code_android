@@ -26,7 +26,7 @@ The app is the Android front end of Voice Code. The user speaks to a coding agen
 
 ## 3. System context (C4 level 1)
 
-System boundary: the app is inside the system. Voice Code, Caddy, the LiveKit server, the STUN servers, the Android system and the audio devices are outside.
+System boundary: the app is inside the system. Voice Code, Caddy, the LiveKit server, the STUN servers, the Android system, Android Auto and the audio devices are outside.
 
 ```mermaid
 flowchart TD
@@ -38,8 +38,11 @@ flowchart TD
     LK["LiveKit server<br/><i>external system</i>"]
     ST["STUN servers<br/><i>external system, public</i>"]
     DEV["Audio devices<br/><i>speaker, earpiece, wired headset, Bluetooth, car</i>"]
+    AA["Android Auto<br/><i>external system, app of the phone with the car screen</i>"]
 
     U -->|speaks, listens, touches| S
+    U -->|touches the car screen| AA
+    AA -->|binds the car service, shows the car view| S
     O -->|installs the APK, puts config.json, adb| S
     S -->|login, HTTPS| CA
     CA -->|login, HTTP| VC
@@ -58,6 +61,7 @@ flowchart TD
 - **LiveKit server:** Carries the audio and the data of the room.
 - **STUN servers:** The LiveKit SDK finds the public address of the phone with them.
 - **Audio devices:** The input and the output of the audio, selected in call mode.
+- **Android Auto:** Shows the car view of the app on the car screen, and gives it the touches of the user (section 6.1).
 
 ## 4. Containers (C4 level 2)
 
@@ -67,13 +71,16 @@ flowchart TD
     CA["Caddy<br/><i>external system</i>"]
     VC["Voice Code, livekit_bot<br/><i>external system</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
+    AA["Android Auto<br/><i>external system</i>"]
     subgraph S["Voice Code Android app"]
-        APP["App<br/><i>Kotlin, Jetpack Compose, LiveKit Android SDK</i><br/>modules core, theme, ui, transport, app"]
+        APP["App<br/><i>Kotlin, Jetpack Compose, LiveKit Android SDK</i><br/>modules core, theme, background, ui, transport, car_projection, app"]
         CF[("config.json<br/><i>local configuration file</i>")]
         DF[("Default values<br/><i>file inside the APK</i>")]
     end
 
     U -->|touches, speaks, listens| APP
+    U -->|touches the car screen| AA
+    AA -->|binds the car service, shows the car view| APP
     APP -->|POST /v1/login, HTTPS| CA
     CA -->|POST /v1/login, HTTP| VC
     APP -->|signalling, WSS| CA
@@ -86,7 +93,7 @@ flowchart TD
 
 | Container | Technology | Responsibility |
 | --- | --- | --- |
-| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the connection and the audio. |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the car view, the connection and the audio. |
 | `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
 | Default values | JSON file in the APK | The default value of each key (section 8.1). |
 
@@ -97,7 +104,7 @@ flowchart TD
 
 ### 5.1 App
 
-The app has six Gradle modules. The data goes in one direction: `transport` gives events to `core`; `core` makes the states; `ui` draws the states and gives the actions of the user back to `core`.
+The app has six Gradle modules, and the module `car_projection` when the build has the library file of the Gustav Android Auto SDK (section 9). The data goes in one direction: `transport` gives events to `core`; `core` makes the states; `ui` draws the states and gives the actions of the user back to `core`.
 
 ```mermaid
 flowchart TD
@@ -113,6 +120,10 @@ flowchart TD
         ENT["entry<br/><i>AppUi</i>"]
         SCR["screens<br/><i>one for each view</i>"]
         NAV["navigation"]
+    end
+    subgraph CPM["module car_projection, only with the library file of the SDK"]
+        CSV["car service<br/><i>Android Auto binds to it</i>"]
+        CSC["car screen<br/><i>the view Conversation on the car screen</i>"]
     end
     subgraph THM["module theme"]
         TOK["design tokens<br/><i>tokens.json from the design file</i>"]
@@ -171,6 +182,11 @@ flowchart TD
     ACC -->|stop, voice off| SES
     ACC --> PORTS
     PAC -.->|implements DeviceLock, DisconnectAlert, AppExit| PORTS
+    WIR -->|states, action functions and sound| CSC
+    CSV -->|names the screen| CSC
+    CSC -->|draws the view Conversation| ENT
+    CSC -->|actions, Connect without unlock| VL
+    CSC -->|visibility of the car view| ACC
 ```
 
 Module dependencies:
@@ -182,7 +198,8 @@ Module dependencies:
 | `background` | Compose | each other module, LiveKit |
 | `ui` | `core`, `theme`, `background`, Compose, AndroidX Activity | `transport`, `app`, LiveKit |
 | `transport` | `core`, Android, LiveKit Android SDK | `ui`, `theme`, `app` |
-| `app` | `core`, `transport` and the UI module; `theme` only through the UI module | — |
+| `car_projection` | `core`, `ui`, Compose, the Gustav Android Auto SDK; `theme` and `background` only through `ui` | `transport`, `app`, LiveKit |
+| `app` | `core`, `transport` and the UI module; `theme` only through the UI module; `car_projection` and the Gustav Android Auto SDK when the build has the car view | — |
 
 - The Gradle task `moduleChecks` checks this table in each run of the tests (section 9).
 - The logic of `core` runs on one thread: the main thread of the app. `AppCore` of `core` makes the session and the view logics from the implementations of the ports.
@@ -196,7 +213,7 @@ Module `core` (a Kotlin JVM module):
 | model | The content items as Kotlin types. The design of the project gustav_voice_code, section 8.9, gives their schemas. Parses each item. |
 | view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get each content item and each change of the connection state from the session. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
-| access | The unlock with the lock of the phone: at the first start of the screen in the process and at Connect, valid for UNLOCK_VALID_TIME (30 min), again after UNLOCK_RENEW_TIME (12 h) while the app is connected and visible. A failed unlock stops the session and closes the screen (REQ-031). The visibility of the app, from the activity. The time limits of a connection: the voice off without a new conversation entry, the disconnect after the voice off and after the time in the background (REQ-032 to REQ-034). Each running time starts again from zero at a change of its value. The disconnect alert for each end of the connection without a Disconnect of the user: the sound with the voice on and no call, else the notification (REQ-035). |
+| access | The unlock with the lock of the phone: at the first start of the screen in the process and at Connect, valid for UNLOCK_VALID_TIME (30 min), again after UNLOCK_RENEW_TIME (12 h) while the app is connected and visible. A Connect of the car view needs no unlock: the access asks when the phone screen comes to the front during this connection (section 6.2.3). A failed unlock stops the session and closes the screen (REQ-031). The visibility of the app, from the activity. The visibility of the car view, from the car screen. The time limits of a connection: the voice off without a new conversation entry, the disconnect after the voice off and after the time in the background (REQ-032 to REQ-034). Each running time starts again from zero at a change of its value. A time limit has no effect while the car view is visible (section 6.2.3). The disconnect alert for each end of the connection without a Disconnect of the user: the sound with the voice on and no call, else the notification (REQ-035). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The implementation is the call gate: closed during a call of the system (REQ-009, REQ-010). |
 
 Module `transport` (an Android library module):
@@ -231,13 +248,20 @@ Module `ui`:
 | --- | --- |
 | screens | One composable function for each view. It takes the state of the view and a function for its actions, and draws the state. It holds no logic of the app: no network, no audio, no configuration file. The view Conversation draws the background of the module `background` behind its content; the view Settings also draws the device settings. |
 | navigation | The bar with the views Conversation, Commands and Settings. It draws the navigation state of `core` and sends its actions. |
-| entry | One composable function `AppUi`: the root of the UI. It takes the states of all views and the action functions. The module `app` calls only this function. |
+| entry | Two composable functions. `AppUi` is the root of the UI: it takes the states of all views and the action functions. The module `app` calls only this function. `ConversationUi` is the view Conversation alone, without the bar of the views, for a screen with no other view. The module `car_projection` calls only this function. |
+
+Module `car_projection` (an Android library module, in the build only with the library file of the Gustav Android Auto SDK):
+
+| Part | Responsibility |
+| --- | --- |
+| car service | The exported service that Android Auto binds to (section 6.1). It names the car screen, and lets the SDK verify the signing certificate of Android Auto before the car view shows. When the service ends, the car view is not visible. |
+| car screen | The car view (REQ-037): it draws `ConversationUi` of the module `ui` on the area that Android Auto gives, from the states of its source, and sends the actions to its source (section 6.2.3). It sends `ConnectWithoutUnlock` in place of `Connect`. It tells its source when the car view is visible. It holds no logic of the app. |
 
 Module `app` (the Android application module):
 
 | Part | Responsibility |
 | --- | --- |
-| wiring | `AppGraph`: makes one object of each part for the process and gives the implementations of the ports to `AppCore`. The Gradle property `uiModule` selects the UI module: one dependency of the module. |
+| wiring | `AppGraph`: makes one object of each part for the process and gives the implementations of the ports to `AppCore`. The Gradle property `uiModule` selects the UI module: one dependency of the module. In a build with the car view, it gives the module `car_projection` its source at the start of the app (section 6.2.3). |
 | foreground service | `VoiceService`: a foreground service of the type `microphone`, or `phoneCall` while Android refuses the first type (section 5.1.6). It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (flow 7.3). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
 | notification | The notification of the foreground service: the state of the connection, and the actions Disconnect, "Mute" or "Unmute", and "Voice off" or "Voice on" (REQ-006). The action "Voice on" is not there during a call. While the app makes no timed try: the text "No connection. Waits for the network" (REQ-004). |
 | activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. Its first start in the process starts the unlock. Its start makes the app visible. Its stop makes the app invisible only while the screen is on and not locked (REQ-034). |
@@ -250,6 +274,7 @@ Module `app` (the Android application module):
 - The module `ui` only draws states and sends actions. A second UI module, e.g. `ui_figma`, implements `AppUi` with the same parameters. It can draw new screens, show more or fewer fields, and group the views in another way.
 - New logic for a new UI is a new view logic in `core` with its own state and actions. The old UI module does not use it. The module `transport` does not change (QAS-006).
 - The module `app` selects the UI module with one Gradle dependency: the Gradle property `uiModule` (`:ui`).
+- The car view is a second UI on the states and the actions of `core`. It draws the view Conversation of the module `ui`: a build with another UI module has no car view.
 - The test module `tests/ui_minimal` is a second UI module. The tests build the module `app` with it (QAS-006).
 - The design file is the only place of the look of the views: the colours, the text styles, the sizes, the gaps, the paddings, the corners and the outlines. The design tool writes `tokens.json` from it; the code does not change. The code keeps which parts a view has and their order.
 
@@ -428,6 +453,19 @@ Section 11 gives the limits of these rules.
 
 **App: Android.** The app gives the launcher activity, the foreground service with its notification, and the permissions in section 9. No data of the app leaves the device with the backup or the device transfer of Android.
 
+**App: Android Auto.** The app gives Android Auto the car view (REQ-037). The module `car_projection` has this interface, with the Gustav Android Auto SDK. A build without the car view does not have it.
+
+| Operation | Description |
+| --- | --- |
+| Discovery | The manifest has the application meta-data `com.google.android.gms.car.application` with an XML descriptor. The descriptor names the uses `service` and `projection`. Android Auto then has the app in its launcher. |
+| Bind | Android Auto binds to the exported car service, from its own app. The service has the action `android.intent.action.MAIN` with the categories `com.google.android.gms.car.category.CATEGORY_PROJECTION` and `CATEGORY_PROJECTION_OEM`. The bind starts the process of the app if it does not run. It starts no activity: the app does not come to the front on the phone. |
+| Check of the caller | Before the car view shows, the app verifies the signing certificate of the Android Auto app. It trusts the first release certificate of Android Auto, as the current signer or as a part of the proven signing history. A caller that fails the check gets no car view. |
+| Car screen | The app draws the car view in its own process, on the area that Android Auto gives it. Android Auto gives the touches of the user and the state of the screen. The car view is visible from the state started until the screen stops, the screen ends or the car service ends. |
+
+- The app needs no lock of the phone for this interface (REQ-031). Section 6.2.3 gives the rules.
+- The audio of the app does not use Android Auto: it uses the audio devices of the phone (section 5.1.5).
+- The manifest entries of this interface are in section 9.2.
+
 ### 6.2 Component interfaces
 
 #### 6.2.1 Ports of core
@@ -485,6 +523,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | Action | Effect |
 | --- | --- |
 | `Connect` | REQ-001; while the app waits for the next login, the login comes at once (REQ-004) |
+| `ConnectWithoutUnlock` | As `Connect`, with no request for the lock. The car view sends it in place of `Connect` (section 6.2.3, REQ-031) |
 | `Disconnect` | REQ-002 |
 | `SetMic(on)` | REQ-007 |
 | `SendTyped(text)` | REQ-018 |
@@ -553,6 +592,34 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Back` | Shows the view Conversation |
 
 - A Connect with a missing value opens the view Settings (REQ-001).
+
+#### 6.2.3 Source of the car view
+
+The module `app` gives the car view one source. The car view uses `core` only through it.
+
+| Item of the source | Content |
+| --- | --- |
+| States | The states of Conversation, of Settings and of the audio devices (section 6.2.2) |
+| Sound | The function that gives the latest sound, for the background (REQ-029) |
+| Actions | The action functions of Conversation and of the audio devices |
+| Visible | The car view calls it with true when it is on the car screen, and with false when it goes away. It goes to the access of `core` |
+
+The unlock (REQ-031, flow 7.12):
+
+- No action of the source asks for the lock. The car view sends `ConnectWithoutUnlock` in place of `Connect`. Each other action is the same as on the phone.
+- An action of the car view is no unlock: it does not start UNLOCK_VALID_TIME (30 min) and UNLOCK_RENEW_TIME (12 h).
+- After `ConnectWithoutUnlock` starts a connection, the access asks for the lock one time, when the phone screen comes to the front during this connection. A phone without a lock, or an unlock of the last UNLOCK_VALID_TIME (30 min), approves the connection with no prompt. After the approval, the connection is as one that started on the phone.
+- A failed unlock ends the connection and closes the screen, as flow 7.11 shows.
+- The first start of the phone screen in the process asks for the lock, also during such a connection: the user gets one prompt.
+- The value Visible of the car view does not change the visibility of the app: only the phone screen counts for the renewal after UNLOCK_RENEW_TIME (12 h) and for the background (REQ-034).
+
+The time limits (REQ-032 to REQ-034, flow 7.12):
+
+- Each time runs as without the car view, with the values of the configuration. The car view does not stop a time and does not start it again.
+- A time that ends while Visible is true has no effect. The access holds the effect, and applies it when Visible goes to false.
+- A held effect goes away when its time starts again from zero or stops, e.g. after a new conversation entry or when the voice goes on.
+- The time of REQ-033 runs only while the setting of the voice is off. While the access holds the voice off of REQ-032, the voice is on and this time does not run.
+- The access applies the held effects of one moment in one order: the voice off first, then one stop of the session. The reason of the stop is the reason of the limit whose time ended first; of two equal times, the reason of the voice off. The stop gives one disconnect alert (REQ-035).
 
 ## 7. Key flows
 
@@ -944,6 +1011,47 @@ sequenceDiagram
 - The renewal after UNLOCK_RENEW_TIME (12 h) waits while the app is invisible or not connected. A prompt that shows when the app goes to the background ends, and the app asks again when it comes to the front.
 - Each time limit stops while its condition does not hold, and starts again from zero.
 
+### 7.12 The car view: unlock and time limits
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant AA as Android Auto
+    participant CSV as Car service
+    participant CSC as Car screen
+    participant VL as View logic Conversation
+    participant ACC as Access of core
+    participant PAC as Access of the phone
+    participant SES as Session
+    U->>AA: selects the app in the launcher of the car
+    AA->>CSV: bind
+    CSV->>CSV: verifies the signing certificate of Android Auto
+    CSV->>CSC: makes the car screen
+    CSC-->>AA: the view Conversation
+    AA->>CSC: the screen started
+    CSC->>ACC: the car view is visible
+    U->>AA: touches Connect on the car screen
+    AA->>CSC: the touch
+    CSC->>VL: ConnectWithoutUnlock
+    VL->>SES: connect, with no unlock (flow 7.1)
+    VL->>ACC: the connection started without an unlock
+    Note over ACC,SES: a time limit ends (REQ-032 to REQ-034) and the access holds its effect
+    opt the phone screen comes to the front
+        alt the phone has no lock, or the last unlock is younger than UNLOCK_VALID_TIME
+            Note over ACC: the connection is approved with no prompt
+        else
+            ACC->>PAC: ask for the lock, through DeviceLock
+            PAC-->>ACC: unlocked or failed (flow 7.11)
+        end
+    end
+    AA->>CSC: the screen stopped
+    CSC->>ACC: the car view is not visible
+    ACC->>SES: the held effects, the voice off, then one stop with the reason
+```
+
+- Section 6.2.3 gives the rules of the unlock and of the time limits.
+- The session starts the foreground service at this Connect as section 5.1.6 says.
+
 ## 8. Data model
 
 ### 8.1 Configuration files
@@ -1018,7 +1126,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `run.sh build` | Runs `run.sh design-import`, then the debug build with the Gradle wrapper: `.local_assets/build/app/outputs/apk/debug/app-debug.apk`. |
 | `run.sh design-import` | Reads `figma/design.fig`, stops with the list of the missing layers, prints a warning for each layer that the app does not read, and writes `theme/tokens.json`. It makes the Python runtime of the design tool in `.local_assets/design/`. |
 | `run.sh design-seed SOURCE` | Writes a new `figma/design.fig` with the pages, the components and the screen of the app. SOURCE is an earlier Figma file with the icons. |
-| `run.sh release --vault NAME --system NAME` | Makes the APK of a release in `.local_assets/release/`, signed with the release key from the vault. It stops if the work tree has changes that are not in a commit. On a branch that is not `main`, the version is `<x.y.z>-<branch>-<commit>`. It publishes nothing. |
+| `run.sh release --vault NAME --system NAME` | Makes the APK of a release in `.local_assets/release/`, signed with the release key from the vault. It stops if the work tree has changes that are not in a commit, or if the library file of the Gustav Android Auto SDK is missing or is not the version of the commit: a release has the car view. On a branch that is not `main`, the version is `<x.y.z>-<branch>-<commit>`. It publishes nothing. |
 | `run.sh install` | `adb install -r` of the debug build. |
 | `run.sh grant` | Gives the app the permissions to record audio, to show notifications and to connect to Bluetooth devices, with adb. |
 | `run.sh start`, `run.sh stop` | Starts the launcher activity. Stops the app. |
@@ -1033,6 +1141,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 - `run.sh` reads the variables ADB (the adb program), ANDROID_SERIAL (the device) and ANDROID_LICENSES_DIR from the environment, or from the file `.local_assets/local.env`.
 - The build output, the Gradle home, the home of the Android tools and the temporary files are in `.local_assets/`.
 - On a GitHub runner, `run.sh` uses the JDK 17 and the Android SDK of the runner.
+- The car view is in the build only when the library file of the Gustav Android Auto SDK is at `.local_assets/aauto/gustav-aauto-sdk.aar`, and the UI module is `ui`. The repository does not have the file. Without it, the build has no module `car_projection`, and the app has no car view.
 - A release of a branch is a pre-release on GitHub with the tag `gustav_voice_code_android-v<x.y.z>-<branch>-<commit>`. The workflow `remove-branch-releases.yml` can remove all of them, with their tags, when a new minor or major version is released. It is disabled.
 
 Test phases of `run.sh test`:
@@ -1075,6 +1184,7 @@ Test phases of `run.sh test`:
 | Jetpack Compose (BOM 2025.10.01), Material 3, Material icons core | App, `ui`, `theme`, `background` | The UI; the icons that the core set has not are vector paths in `ui` |
 | AndroidX Activity Compose 1.11.0 | App, `ui` | The activity with Compose, the back button |
 | Multiplatform Markdown Renderer `com.mikepenz:multiplatform-markdown-renderer-m3` 0.38.1, JetBrains Markdown `org.jetbrains:markdown` 0.7.3 | `ui` | The text of a reply and of a notice as Markdown; the text without the marks for Copy (REQ-017, REQ-028) |
+| Gustav Android Auto SDK 0.1.0, as a library file (section 9) | App, `car_projection` | The interface to Android Auto: the car service, the car screen and the check of the signing certificate. The build uses no other library for this interface |
 | kotlinx.coroutines 1.10.2 | App, `core` | Flows and coroutines |
 | kotlinx.serialization 1.9.0 | App, `core` | JSON of the items and of the configuration |
 | JUnit 4.13.2, kotlin-test, kotlinx-coroutines-test | `core`, `transport`, `ui` | Tests on the JVM |
@@ -1091,12 +1201,14 @@ Test phases of `run.sh test`:
 - The design tool reads and writes the design file with the Python package `zstandard` 0.26.0; mypy 1.20.2 and pytest 9.0.2 check and test it, and pytest-cov 7.0.0 measures the line coverage of its tests. It runs only at the build, not in the app.
 - The measuring program of the audio round trip uses the LiveKit Python SDK `livekit` 1.3.0, `livekit-api` 2.0.1 and `numpy` 2.5.4; mypy 1.20.2 checks it.
 - The Gradle task `manifestCheck` of `moduleChecks` checks these items in the merged manifest. Of the permissions it checks `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_PHONE_CALL`, `MANAGE_OWN_CALLS` and `WAKE_LOCK` by name, and that `CAMERA` is not there.
+- In a build with the car view, the manifest has the exported car service of `car_projection`, and the meta-data `com.google.android.gms.car.application` with a descriptor that names the uses `service` and `projection` (section 6.1). It has the package visibility entries that the Gustav Android Auto SDK merges in: the packages `com.google.android.projection.gearhead` and `com.google.android.projection.bumblebee`, and the intent with the action `android.intent.action.MAIN` and the category `android.intent.category.CAR_DOCK`. The car service asks the caller for no permission: the app verifies the signing certificate of the caller (section 6.1). `manifestCheck` does not check these items.
+- In a build without the car view, the manifest has the meta-data with an empty descriptor, and no car service.
 - `run.sh` checks the SHA-256 of `gradle/wrapper/gradle-wrapper.jar` before each call of Gradle, against the value that Gradle publishes for the version.
 - The release key is an RSA key of 4096 bits. The owner keeps it in a vault. An update of the installed app needs the same key.
 
 ## 10. Architecture decisions
 
-The decisions are in the [ADL](ADL.md). The project has no ADR yet.
+The decisions are in the [ADL](ADL.md). The project has one ADR: [ADR-20261221-android_auto_view](adr/ADR-20261221-android_auto_view.md).
 
 ## 11. Open issues
 
@@ -1168,6 +1280,10 @@ Not verified on a device (version 0.3.0):
 - A phone call that rings during the call of the app: if Android reports it before the user takes it.
 - The battery use of the background "Flames", and the look of the flames during speech for a long time.
 - That the noise gate of the phone, which gives exact silence between words, cuts the start of a quiet word.
+
+Not verified (version 0.6.0):
+
+- The car view on the screen of a real car. The tests used the Desktop Head Unit.
 
 Not verified on a device (version 0.2.0):
 

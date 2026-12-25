@@ -49,11 +49,14 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-031 — Unlock
 
-- **Trigger:** The app starts, or the user selects Connect.
+- **Trigger:** The phone screen shows the app for the first time after the start of the app, or the user selects Connect on the phone screen.
 - **Basic Flow:** The app shall ask for the lock of the phone: a biometric, the PIN, the pattern or the password. A successful unlock is valid for UNLOCK_VALID_TIME (30 min). While it is valid, the app asks for no unlock. The app shall not keep the unlock over a restart.
 - **Alternative Flow:**
   - The phone has no lock → the app asks for nothing.
-  - UNLOCK_RENEW_TIME (12 h) passed since the last unlock, and the app is connected → the app asks for the lock when it is in the foreground or comes to the foreground.
+  - UNLOCK_RENEW_TIME (12 h) passed since the last unlock, and the app is connected → the app asks for the lock when it is in the foreground or comes to the foreground. Only the phone screen counts as the foreground: the car view does not.
+  - Android Auto shows the car view (REQ-037) → the app shall ask for no lock.
+  - The user selects Connect or another action in the car view → the app shall ask for no lock. An action of the car view is no unlock.
+  - The app comes to the front on the phone screen during a connection that started from the car view, and no unlock of the last UNLOCK_VALID_TIME (30 min) is valid → the app shall ask for the lock. After a successful unlock, the connection is as a connection that started on the phone screen.
 - **Exception Flow:** The unlock fails → the app disconnects as REQ-002 says, plays the disconnect sound (REQ-035), and closes.
 
 ### 1.2 Loss of the connection
@@ -91,18 +94,30 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Alternative Flow:**
   - The agent works, a reply or a replay is spoken or waits, or a call is active (REQ-010) → the time stops. At the end, it starts again from zero.
   - The user switches the voice on → the time starts from zero.
+  - The time ends while the car view is visible (REQ-037) → the voice stays on. The app shall switch the voice off when the car view is no longer visible.
+  - The time starts again from zero before the car view goes away, e.g. after a new conversation entry → the ended time has no effect.
+  - The car view does not stop the time and does not start it again.
 
 #### REQ-033 — Disconnect after the voice is off
 
 - **Pre-condition:** The app is connected or reconnecting.
 - **Basic Flow:** The setting of the voice is off for VOICE_OFF_TIMEOUT (15 min) → the app shall disconnect as REQ-002 says and play the disconnect sound (REQ-035). The time starts at the Connect of the user and at each switch of the voice to off, by the user or by REQ-032.
-- **Alternative Flow:** A call does not change the time. Only the setting of the voice counts.
+- **Alternative Flow:**
+  - A call does not change the time. Only the setting of the voice counts.
+  - The time ends while the car view is visible (REQ-037) → the app stays connected. The app shall disconnect when the car view is no longer visible.
+  - The voice goes on before the car view goes away → the ended time has no effect.
+  - REQ-032 keeps the voice on while the car view is visible → the time does not run. It starts when the voice goes off.
+  - More than one ended time of REQ-032, REQ-033 and REQ-034 takes effect in the same moment → the voice shall go off first. Then the app shall disconnect one time, with one disconnect sound or one notification (REQ-035). The reason is the reason of the time that ended first.
 
 #### REQ-034 — Time in the background
 
 - **Pre-condition:** The app is connected or reconnecting.
 - **Basic Flow:** The app is in the background for BACKGROUND_TIME_MAX (60 min) → the app shall disconnect as REQ-002 says and play the disconnect sound (REQ-035). The app is in the background while another app or the Home screen is in front of it. The screen off or locked with the app in front is not the background.
-- **Alternative Flow:** The app comes to the front → the time stops. It starts again from zero at the next move to the background.
+- **Alternative Flow:**
+  - The app comes to the front → the time stops. It starts again from zero at the next move to the background.
+  - Only the phone screen tells if the app is in the background. The car view is not the front.
+  - The time ends while the car view is visible (REQ-037) → the app stays connected. The app shall disconnect when the car view is no longer visible. REQ-033 gives the order of more than one ended time.
+  - The app comes to the front on the phone screen before the car view goes away → the ended time has no effect.
 
 #### REQ-035 — Disconnect sound
 
@@ -233,6 +248,20 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - The view starts empty at each connect.
 - Only an administrator at the service gets the global commands (service REQ-167).
 
+#### REQ-037 — Car view
+
+- **Pre-condition:** The phone is connected to a car with Android Auto.
+- **Trigger:** The user selects the app in the launcher of Android Auto on the car screen.
+- **Basic Flow:**
+  1. The app shall show the view Conversation (UI-01) on the car screen. This is the car view.
+  2. The car view shall show the same content as the view Conversation of the phone: the state lines, the conversation entries, the device lists and the background that the user selected (REQ-017, REQ-019, REQ-029).
+  3. The car view shall have the controls of the connection, the microphone, the voice and the audio devices. Each control shall work as on the phone screen (REQ-001, REQ-002, REQ-007, REQ-010).
+  4. The car view shall fill the area that Android Auto gives the app. It shall have no bar of the views.
+- **Alternative Flow:**
+  - The app does not run → Android Auto starts it. The app does not come to the front on the phone screen.
+  - The car view needs no unlock (REQ-031).
+  - While the car view is visible, the time limits have no effect (REQ-032, REQ-033, REQ-034). The car view is visible while it is on the car screen.
+
 ## 4. Configuration
 
 #### REQ-024 — Default and local values
@@ -286,7 +315,7 @@ The views follow the principles of the user interface of the SRS of the project 
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app, in the look of the design file (see "Design file"). At the top a status area with the height of three status lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The state of the agent has a bright colour for each state: idle, working, stopped, and another state or no connection. Each colour is readable on each tone of the background. The second line shows the latest action of the agent. The last line shows an error and the note of REQ-032. The error stays in one line: a long error scrolls in its line. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. The button Connection shows a ring while the app connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use. Below them the frame of the conversation, with the newest entry at the bottom. A reply and a notice have the icons Copy and Replay beside the text. At the bottom the command field and the button Send. The animated background fills the area of the slot of the background. When the window is wider than high, the view has columns, from left to right: the bar of the views, then the status area, the frame of the conversation and the command field one below the other, then the input list above the output list, then the buttons Connection, Mic and Voice one below the other. Each device list takes half of the height of its column and scrolls to the device in use. The frame of the conversation takes the remaining width. The sizes adapt to the size of the screen.
+- **Realization:** The first screen of the app, in the look of the design file (see "Design file"). At the top a status area with the height of three status lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The state of the agent has a bright colour for each state: idle, working, stopped, and another state or no connection. Each colour is readable on each tone of the background. The second line shows the latest action of the agent. The last line shows an error and the note of REQ-032. The error stays in one line: a long error scrolls in its line. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. The button Connection shows a ring while the app connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use. Below them the frame of the conversation, with the newest entry at the bottom. A reply and a notice have the icons Copy and Replay beside the text. At the bottom the command field and the button Send. The animated background fills the area of the slot of the background. When the window is wider than high, the view has columns, from left to right: the bar of the views, then the status area, the frame of the conversation and the command field one below the other, then the input list above the output list, then the buttons Connection, Mic and Voice one below the other. Each device list takes half of the height of its column and scrolls to the device in use. The frame of the conversation takes the remaining width. The sizes adapt to the size of the screen. Android Auto shows the same view on the car screen, without the bar of the views (REQ-037).
 
 ### UI-02 — Commands
 

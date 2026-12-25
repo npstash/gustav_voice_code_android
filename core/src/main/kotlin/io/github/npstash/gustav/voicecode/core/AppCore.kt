@@ -3,10 +3,10 @@ package io.github.npstash.gustav.voicecode.core
 import io.github.npstash.gustav.voicecode.core.access.AccessLogic
 import io.github.npstash.gustav.voicecode.core.access.DisconnectAlerts
 import io.github.npstash.gustav.voicecode.core.access.SessionLimits
-import io.github.npstash.gustav.voicecode.core.channel.ContentChannel
-import io.github.npstash.gustav.voicecode.core.channel.ContentReceiver
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
 import io.github.npstash.gustav.voicecode.core.config.Configuration
+import io.github.npstash.gustav.voicecode.core.model.ConnectionChange
+import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.EntryItem
 import io.github.npstash.gustav.voicecode.core.ports.AppExit
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
@@ -30,6 +30,7 @@ import io.github.npstash.gustav.voicecode.core.view.DevicesLogic
 import io.github.npstash.gustav.voicecode.core.view.NavigationLogic
 import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -51,16 +52,16 @@ class CorePorts(
 )
 
 /**
- * The logic of the app: the session, the content channel and the logic of each view.
+ * The logic of the app: the session and the logic of each view.
  * All of it runs in the scope, on one thread.
  */
 class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     val configuration: Configuration = Configuration(store = ports.configStore)
-    val contentChannel: ContentChannel = ContentChannel(scope = scope, log = ports.log)
     val session: Session = Session(
         link = ports.serviceLink,
         configuration = configuration,
-        channel = contentChannel,
+        giveContent = ::giveContent,
+        giveConnection = ::giveConnection,
         foreground = ports.foregroundControl,
         permissions = ports.permissions,
         gate = ports.voiceGate,
@@ -113,6 +114,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     )
 
     private val meter: SoundMeter = ports.soundMeter
+    private val log: AppLog = ports.log
 
     /** The sound that moves the background now. */
     fun sound(): SoundLevel = when (conversation.state.value.soundSource) {
@@ -127,16 +129,29 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         // The button of the car ends only the audio: the connection stays.
         scope.launch { ports.audioDevices.hangUps.collect { session.setVoice(on = false) } }
         conversation.showNotices(notices = sessionLimits.notice)
-        // The views of the phone are one receiver of the content channel: the receiver of the screen.
-        contentChannel.register(
-            receiver = ContentReceiver { item ->
-                conversation.receive(item = item)
-                commands.receive(item = item)
-                if (item is EntryItem) {
-                    sessionLimits.entryCame()
-                }
-            },
-            essential = true,
-        )
+    }
+
+    private fun giveContent(item: ContentItem) {
+        guarded(log = log, taker = "The view Conversation") { conversation.receive(item = item) }
+        guarded(log = log, taker = "The view Commands") { commands.receive(item = item) }
+        if (item is EntryItem) {
+            guarded(log = log, taker = "The time limits") { sessionLimits.entryCame() }
+        }
+    }
+
+    private fun giveConnection(change: ConnectionChange) {
+        guarded(log = log, taker = "The view Conversation") { conversation.connectionChanged(change = change) }
+        guarded(log = log, taker = "The view Commands") { commands.connectionChanged(change = change) }
+    }
+}
+
+/** Runs one step of the hand-over of the session. A failure of the step does not stop the steps after it. */
+internal fun guarded(log: AppLog, taker: String, step: () -> Unit) {
+    try {
+        step()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        log.warning(message = "$taker failed on an item of the session: $error")
     }
 }

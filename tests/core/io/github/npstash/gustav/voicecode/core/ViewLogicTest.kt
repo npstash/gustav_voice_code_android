@@ -802,4 +802,15 @@ class ViewLogicTest {
         assertFalse(actual = action.toString().contains(other = "example-password"))
         assertTrue(actual = action.toString().contains(other = "Password"))
     }
+
+    @Test
+    fun aFailureOfOneStepOfTheHandOverGivesAWarningAndTheNextStepRuns() {
+        val log = ListLog()
+        var next = false
+        guarded(log = log, taker = "The view Conversation") { error("broken") }
+        guarded(log = log, taker = "The view Commands") { next = true }
+        assertTrue(actual = next)
+        assertEquals(expected = 1, actual = log.warnings.size)
+        assertTrue(actual = "The view Conversation failed" in log.warnings.single())
+    }
 }

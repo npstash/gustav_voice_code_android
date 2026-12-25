@@ -2,7 +2,6 @@ package io.github.npstash.gustav.voicecode.core.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 
 /** The state of the connection of the app. */
 @Serializable
@@ -151,7 +150,7 @@ data class SpokenWord(
     @SerialName("end_ms") val endMs: Int,
 )
 
-/** One item of the content channel: a content item of the service, or the connection item of the app. */
+/** One content item of the service. */
 @Serializable
 sealed interface ContentItem {
     val seq: Long
@@ -159,9 +158,6 @@ sealed interface ContentItem {
 
     /** The load of the item: the number of the Hello whose answer started it. */
     val load: Int
-
-    /** The JSON text of the service for the item, or null for an item that the app made. */
-    val source: String?
 }
 
 @Serializable
@@ -179,11 +175,7 @@ data class StateItem(
     val chat: AgentChat? = null,
     val status: String? = null,
     @SerialName("status_language") val statusLanguage: String? = null,
-) : ContentItem {
-    @Transient
-    override var source: String? = null
-        internal set
-}
+) : ContentItem
 
 @Serializable
 @SerialName("entry")
@@ -203,11 +195,7 @@ data class EntryItem(
     @SerialName("spoken_text") val spokenText: String? = null,
     /** The words of the spoken text with their times, or null if the service does not send them. */
     @SerialName("spoken_words") val spokenWords: List<SpokenWord>? = null,
-) : ContentItem {
-    @Transient
-    override var source: String? = null
-        internal set
-}
+) : ContentItem
 
 /** The times of the words of one sentence of a reply. It comes before the sentence plays. */
 @Serializable
@@ -219,11 +207,7 @@ data class SpeechTimingItem(
     /** The ID of the conversation entry of the reply. */
     val entry: Long,
     val words: List<SpokenWord>,
-) : ContentItem {
-    @Transient
-    override var source: String? = null
-        internal set
-}
+) : ContentItem
 
 @Serializable
 @SerialName("history_end")
@@ -232,11 +216,7 @@ data class HistoryEndItem(
     override val time: String,
     override val load: Int,
     val count: Int,
-) : ContentItem {
-    @Transient
-    override var source: String? = null
-        internal set
-}
+) : ContentItem
 
 @Serializable
 @SerialName("delivery")
@@ -247,11 +227,7 @@ data class DeliveryItem(
     val request: String,
     val result: DeliveryResult,
     val reason: String? = null,
-) : ContentItem {
-    @Transient
-    override var source: String? = null
-        internal set
-}
+) : ContentItem
 
 @Serializable
 @SerialName("catalog")
@@ -260,11 +236,7 @@ data class CatalogItem(
     override val time: String,
     override val load: Int,
     val commands: List<Command>,
-) : ContentItem {
-    @Transient
-    override var source: String? = null
-        internal set
-}
+) : ContentItem
 
 @Serializable
 @SerialName("command_output")
@@ -276,27 +248,13 @@ data class CommandOutputItem(
     val command: String,
     val lines: List<String>,
     val choices: List<Choice>,
-) : ContentItem {
-    @Transient
-    override var source: String? = null
-        internal set
-}
+) : ContentItem
 
-/**
- * The item of the app for each change of the connection state. It is not from the service: `seq` is 0.
- * `load` is the load of the last Welcome, or 0 before the first one.
- */
-@Serializable
-@SerialName("app.connection")
-data class ConnectionItem(
-    override val seq: Long = 0,
-    override val time: String,
-    override val load: Int = 0,
+/** One change of the connection state. `load` is the load of the last Welcome, or 0 before the first one. */
+data class ConnectionChange(
+    val load: Int = 0,
     val connection: ConnectionState,
     val message: String? = null,
     val user: String? = null,
     val administrator: Boolean? = null,
-) : ContentItem {
-    override val source: String?
-        get() = null
-}
+)

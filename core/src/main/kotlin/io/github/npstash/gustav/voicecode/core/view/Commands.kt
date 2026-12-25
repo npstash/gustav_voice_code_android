@@ -3,7 +3,7 @@ package io.github.npstash.gustav.voicecode.core.view
 import io.github.npstash.gustav.voicecode.core.model.CatalogItem
 import io.github.npstash.gustav.voicecode.core.model.ChoiceInput
 import io.github.npstash.gustav.voicecode.core.model.CommandOutputItem
-import io.github.npstash.gustav.voicecode.core.model.ConnectionItem
+import io.github.npstash.gustav.voicecode.core.model.ConnectionChange
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.session.CallResult
@@ -79,9 +79,14 @@ class CommandsLogic(
         }
     }
 
-    /** Gets one item of the content channel. */
+    /** Gets one content item of the service. */
     fun receive(item: ContentItem) {
         mutableState.update { reduce(state = it, item = item) }
+    }
+
+    /** Gets one change of the connection state. */
+    fun connectionChanged(change: ConnectionChange) {
+        mutableState.update { onConnection(state = it, change = change) }
     }
 
     private fun choose(number: Int, value: String?) {
@@ -109,26 +114,27 @@ class CommandsLogic(
         }
     }
 
-    private fun reduce(state: CommandsState, item: ContentItem): CommandsState {
-        if (item is ConnectionItem) {
-            return when (item.connection) {
-                // The answer Welcome starts a load: the view starts empty. Only a command without its result stays.
-                ConnectionState.Connected -> if (item.load != state.load) {
-                    val kept: Boolean = lastRequest in calls.keptIn(load = item.load)
-                    CommandsState(
-                        available = true,
-                        administrator = item.administrator ?: false,
-                        running = if (kept) state.running else null,
-                        error = if (kept) state.error else null,
-                        load = item.load,
-                    )
-                } else {
-                    state.copy(available = true, administrator = item.administrator ?: false)
-                }
-                ConnectionState.Reconnecting -> state.copy(available = false, load = item.load)
-                else -> CommandsState()
+    private fun onConnection(state: CommandsState, change: ConnectionChange): CommandsState {
+        return when (change.connection) {
+            // The answer Welcome starts a load: the view starts empty. Only a command without its result stays.
+            ConnectionState.Connected -> if (change.load != state.load) {
+                val kept: Boolean = lastRequest in calls.keptIn(load = change.load)
+                CommandsState(
+                    available = true,
+                    administrator = change.administrator ?: false,
+                    running = if (kept) state.running else null,
+                    error = if (kept) state.error else null,
+                    load = change.load,
+                )
+            } else {
+                state.copy(available = true, administrator = change.administrator ?: false)
             }
+            ConnectionState.Reconnecting -> state.copy(available = false, load = change.load)
+            else -> CommandsState()
         }
+    }
+
+    private fun reduce(state: CommandsState, item: ContentItem): CommandsState {
         val start: CommandsState = state
         return when (item) {
             is CatalogItem -> start.copy(

@@ -1,12 +1,9 @@
 package io.github.npstash.gustav.voicecode.core
 
-import io.github.npstash.gustav.voicecode.core.channel.toJson
 import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.CatalogItem
 import io.github.npstash.gustav.voicecode.core.model.ChoiceInput
 import io.github.npstash.gustav.voicecode.core.model.CommandOutputItem
-import io.github.npstash.gustav.voicecode.core.model.ConnectionItem
-import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustav.voicecode.core.model.DeliveryItem
@@ -63,12 +60,11 @@ class WireTest {
         JsonObject(parse(text = json) + parse(text = extra)).toString()
 
     @Test
-    fun eachContentItemGivesItsTypeAndTheSameJson() {
+    fun eachContentItemGivesItsType() {
         for (case in contentCases) {
             val parsed: Parsed<ContentItem> = Wire.parseContent(text = case.json)
             assertIs<Parsed.Item<ContentItem>>(parsed, case.json)
             assertEquals(expected = case.type, actual = parsed.item::class)
-            assertEquals(expected = parse(text = case.json), actual = parse(text = Wire.content(item = parsed.item)))
         }
     }
 
@@ -102,12 +98,7 @@ class WireTest {
         val item: ContentItem = parsed.item
         assertIs<EntryItem>(item)
         assertEquals(expected = null, actual = item.original)
-        assertEquals(
-            expected = parse(text = Examples.entry(seq = 7)),
-            actual = parse(text = Wire.encodeContent(item = item)),
-        )
-        // A receiver of the content channel gets the text of the service, with the field that the app ignores.
-        assertEquals(expected = json, actual = item.toJson())
+        assertEquals(expected = 7L, actual = item.seq)
     }
 
     @Test
@@ -136,11 +127,6 @@ class WireTest {
         assertIs<EntryItem>(oldItem)
         assertEquals(expected = null, actual = oldItem.spokenText)
         assertEquals(expected = null, actual = oldItem.spokenWords)
-        // The app writes the two fields as null for such an entry.
-        assertEquals(
-            expected = parse(text = Examples.entry(seq = 4)),
-            actual = parse(text = Wire.encodeContent(item = oldItem)),
-        )
     }
 
     @Test
@@ -226,17 +212,6 @@ class WireTest {
             actual = output is Parsed.Item &&
                 (output.item as CommandOutputItem).choices.last().input == ChoiceInput.Unknown,
         )
-        // A receiver of the content channel gets the value of the service, not a value of the app.
-        assertEquals(expected = "\"Sleeping\"", actual = parse(text = stateItem.toJson()).getValue("state").toString())
-        assertEquals(
-            expected = "\"starting\"",
-            actual = parse(text = stateItem.toJson()).getValue("agent_state").toString(),
-        )
-        // An item that the app changed has no text of the service: the app writes the value as "unknown".
-        assertEquals(
-            expected = "\"unknown\"",
-            actual = parse(text = stateItem.copy(muted = true).toJson()).getValue("state").toString(),
-        )
     }
 
     @Test
@@ -249,28 +224,6 @@ class WireTest {
         val without: String = Examples.commandOutput(seq = 1, request = "r-1")
             .replace(", \"note\": null", "").replace(", \"note\": \"Applies to a new chat\"", "")
         assertIs<Parsed.Item<ContentItem>>(Wire.parseContent(text = without))
-    }
-
-    @Test
-    fun theConnectionItemHasTheEnvelopeOfTheService() {
-        val item = ConnectionItem(
-            time = Examples.TIME,
-            load = 4,
-            connection = ConnectionState.Connected,
-            user = "tester",
-            administrator = true,
-        )
-        val json: JsonObject = parse(text = Wire.content(item = item))
-        assertEquals(
-            expected = parse(
-                text = """{"type": "app.connection", "seq": 0, "time": "${Examples.TIME}", "load": 4,
-                    "connection": "Connected",
-                    "message": null, "user": "tester", "administrator": true}""",
-            ),
-            actual = json,
-        )
-        val back: Parsed<ContentItem> = Wire.parseContent(text = json.toString())
-        assertTrue(actual = back is Parsed.Item && back.item == item)
     }
 
     @Test

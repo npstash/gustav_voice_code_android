@@ -1,5 +1,13 @@
 # Releases
 
+## 0.6.1 — 2026-12-25 — f743a913f3d6
+
+### Functional changes
+- The app has no content channel and no interface for a receiver of the content items outside the app (REQ-022, REQ-023).
+
+### Quality attributes
+- The scenario QAS-007 goes.
+
 ## 0.6.0 — 2026-12-24 — 93ed86b8beae
 
 ### Functional changes

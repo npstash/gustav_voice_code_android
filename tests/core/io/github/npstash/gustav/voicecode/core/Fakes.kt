@@ -1,10 +1,8 @@
 package io.github.npstash.gustav.voicecode.core
 
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
-import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.LoginResult
-import io.github.npstash.gustav.voicecode.core.channel.ContentReceiver
 import io.github.npstash.gustav.voicecode.core.ports.AppExit
 import io.github.npstash.gustav.voicecode.core.ports.DeviceLock
 import io.github.npstash.gustav.voicecode.core.ports.DisconnectAlert
@@ -369,15 +367,6 @@ class ListLog : AppLog {
 
     override fun warning(message: String) {
         warnings += message
-    }
-}
-
-/** A receiver that keeps each item. */
-class ListReceiver : ContentReceiver {
-    val items: MutableList<ContentItem> = mutableListOf()
-
-    override suspend fun receive(item: ContentItem) {
-        items += item
     }
 }
 

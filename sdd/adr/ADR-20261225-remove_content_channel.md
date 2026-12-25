@@ -1,9 +1,9 @@
 # ADR-20261225-remove_content_channel — The app has no content channel
 
 - SDD template version: 2
-- ADL entry: n/a
+- ADL entry: 20261225-01, 20261225-02, 20261225-03, 20261225-04
 - Name: Nestor
-- Status: Proposed
+- Status: Accepted
 
 ## Context
 
@@ -51,6 +51,10 @@ The second question was the channel itself:
 2. The app has no content channel. The session gives each content item, in the order of `seq`, and each change of the connection state to the view logics Conversation and Commands.
 3. The removal is complete. These go, with no replacement: the interface for a receiver, the queue of each receiver, the removal of a slow or failed receiver, the essential receiver, the items for a late receiver with CHANNEL_REPLAY_MAX, the JSON of an item for a receiver, and the original text of the service in each item.
 4. The app has no interface for a receiver outside the app. REQ-022, REQ-023 and QAS-007 go, with the feature group "Content channel" of SRS. No requirement about a channel stays.
+5. An error of one view logic on one item or on one change gives a WARNING. The other view logic still gets it, and each view logic gets the next ones.
+6. A change of the connection state is not a content item. It has no `seq`, no `time` and no type name.
+7. The app writes no content item as JSON.
+8. The feature groups of SRS and the flows of DESIGN after the removed ones get new numbers: no gap stays.
 
 Not part of this decision:
 
@@ -62,9 +66,7 @@ Not part of this decision:
 - `core` has one part less. The way of a content item is: room link, session, view logics.
 - The session and the view logics run on the same thread. The session gives an item to the view logics directly: no queue is between them. The limit QUEUE_MAX stays for the other queues of `core`.
 - The session still checks the schema, the load and `seq` of each item, and still tells the view logics each change of the connection state with its load. The view logics still start their content again at a new load.
-- The rule for an error of a view logic on one item must be stated again. Today the channel writes a WARNING and gives the next items.
 - The item `app.connection` is no longer an item with the envelope of the service that a receiver can read as JSON. It is only the message of the session to the view logics.
-- The app writes no content item as JSON.
 - The spoken text, the word times and the item `speech_timing` have no user and no planned user. A view of the word times needs a change of a view state in `core`.
 - A view for smart glasses is a new module as the module of the car view. It reads the view states and sends the actions of the views. `core` does not change for it, except for content that no view state has, e.g. the word times.
 - A receiver outside the app process, e.g. a device that makes its own view from the JSON of the service, is not possible without a new design.

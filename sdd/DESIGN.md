@@ -8,19 +8,19 @@ The app uses one service of another project, only through its API: Voice Code (t
 
 ## 1. Overview
 
-The app is the Android front end of Voice Code. The user speaks to a coding agent through a LiveKit room and hears the reply. The app shows the conversation and the commands of Voice Code, and selects the audio device. The app holds no logic of the conversation: the service has it. The logic of the views is in a module with no Android UI. Thus a new UI or a new receiver of the content can be added.
+The app is the Android front end of Voice Code. The user speaks to a coding agent through a LiveKit room and hears the reply. The app shows the conversation and the commands of Voice Code, and selects the audio device. The app holds no logic of the conversation: the service has it. The logic of the views is in a module with no Android UI. Thus a new UI can be added.
 
 ## 2. Architectural drivers
 
-- Functional requirements: [SRS.md](SRS.md). Main features: connection (1), audio (2), content (3), content channel (4), configuration (5).
+- Functional requirements: [SRS.md](SRS.md). Main features: connection (1), audio (2), content (3), configuration (4).
 - Quality attributes: [QAS.md](QAS.md). Main drivers:
   - audio round trip (QAS-001), echo (QAS-005);
   - network change and screen off (QAS-003, QAS-004);
-  - a new UI and a new receiver (QAS-006, QAS-007), tests without a device (QAS-008).
+  - a new UI (QAS-006), tests without a device (QAS-008).
 - Constraints:
   - Kotlin. Minimum Android 14 (API 34), target API 36.
   - The LiveKit Android SDK `io.livekit:livekit-android` 2.32.0. ICE over TCP fails with it: the media path is UDP only.
-  - The owner's requirements: the UI is separate, so that a new UI with new, more or changed logic ships easily; a design tool is used later. The content of the views can also go over an abstract channel, e.g. to a wireless display.
+  - The owner's requirements: the UI is separate, so that a new UI with new, more or changed logic ships easily; a design tool is used later.
   - A debug build, installed with adb. The APK of a release is a debug build with the signature of the release key. No store.
   - The build tools are inside the repository, in the gitignored `.local_assets/`. Nothing is installed globally.
 
@@ -38,7 +38,6 @@ flowchart TD
     LK["LiveKit server<br/><i>external system</i>"]
     ST["STUN servers<br/><i>external system, public</i>"]
     DEV["Audio devices<br/><i>speaker, earpiece, wired headset, Bluetooth, car</i>"]
-    RX["Other receiver<br/><i>external system, e.g. a wireless display, later</i>"]
 
     U -->|speaks, listens, touches| S
     O -->|installs the APK, puts config.json, adb| S
@@ -50,7 +49,6 @@ flowchart TD
     VC <-->|participant in the room| LK
     S -->|own address, STUN| ST
     S <-->|audio in call mode| DEV
-    S -->|content items, content channel| RX
 ```
 
 - **App user:** A user of the user store of Voice Code. Speaks, listens and uses the views.
@@ -60,7 +58,6 @@ flowchart TD
 - **LiveKit server:** Carries the audio and the data of the room.
 - **STUN servers:** The LiveKit SDK finds the public address of the phone with them.
 - **Audio devices:** The input and the output of the audio, selected in call mode.
-- **Other receiver:** A later receiver of the content channel. Not part of this design: the app gives its interface (section 6.1).
 
 ## 4. Containers (C4 level 2)
 
@@ -89,7 +86,7 @@ flowchart TD
 
 | Container | Technology | Responsibility |
 | --- | --- | --- |
-| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the connection, the audio and the content channel. |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the connection and the audio. |
 | `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
 | Default values | JSON file in the APK | The default value of each key (section 8.1). |
 
@@ -125,7 +122,6 @@ flowchart TD
         PORTS["ports<br/><i>interfaces to transport and app</i>"]
         SES["session<br/><i>connection state, protocol</i>"]
         MOD["model<br/><i>content items</i>"]
-        CCH["content channel"]
         VL["view logic<br/><i>one for each view and the navigation: state and actions</i>"]
         CFG["configuration"]
         GATE["voice gate interface"]
@@ -153,8 +149,7 @@ flowchart TD
     FGS --> NOT
     SES --> PORTS
     SES --> MOD
-    SES -->|content items| CCH
-    CCH -->|receiver of the screen| VL
+    SES -->|content items, changes of the connection state| VL
     VL --> PORTS
     CFG --> PORTS
     ROOM -->|login| LOGIN
@@ -190,17 +185,16 @@ Module dependencies:
 | `app` | `core`, `transport` and the UI module; `theme` only through the UI module | — |
 
 - The Gradle task `moduleChecks` checks this table in each run of the tests (section 9).
-- The logic of `core` runs on one thread: the main thread of the app. `AppCore` of `core` makes the session, the content channel and the view logics from the implementations of the ports.
+- The logic of `core` runs on one thread: the main thread of the app. `AppCore` of `core` makes the session and the view logics from the implementations of the ports.
 
 Module `core` (a Kotlin JVM module):
 
 | Part | Responsibility |
 | --- | --- |
 | ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog`, `DeviceLock`, `DisconnectAlert`, `AppExit` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
-| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (flow 7.1, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, flow 7.3). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
-| model | The content items as Kotlin types. The design of the project gustav_voice_code, section 8.9, gives their schemas. Parses each item and writes it back as the same JSON. |
-| content channel | Gives each content item and each change of the connection state to each receiver, in order (section 6.1, REQ-022, REQ-023). |
-| view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get the content only as a receiver of the content channel. |
+| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (flow 7.1, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, flow 7.3). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` and gives them to the view logics (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
+| model | The content items as Kotlin types. The design of the project gustav_voice_code, section 8.9, gives their schemas. Parses each item. |
+| view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get each content item and each change of the connection state from the session. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
 | access | The unlock with the lock of the phone: at the first start of the screen in the process and at Connect, valid for UNLOCK_VALID_TIME (30 min), again after UNLOCK_RENEW_TIME (12 h) while the app is connected and visible. A failed unlock stops the session and closes the screen (REQ-031). The visibility of the app, from the activity. The time limits of a connection: the voice off without a new conversation entry, the disconnect after the voice off and after the time in the background (REQ-032 to REQ-034). Each running time starts again from zero at a change of its value. The disconnect alert for each end of the connection without a Disconnect of the user: the sound with the voice on and no call, else the notification (REQ-035). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The implementation is the call gate: closed during a call of the system (REQ-009, REQ-010). |
@@ -213,7 +207,7 @@ Module `transport` (an Android library module):
 | room link | The `Room` of the LiveKit SDK. Joins with the token, only at a `wss://` address; a join switches no audio on. A leave tells the audio devices that the room ended. When the session starts the audio after `Welcome`, it switches the audio devices on, makes the track `microphone`, switches it off, publishes it, and shows the mute at the publication: no audio leaves the phone before the session switches the microphone on. It calls the login client for the login. Keeps the track of the join: a mute always switches this track off, with or without a publication, and also mutes the publication `microphone` for the service. Keeps the track published after a full reconnect of the SDK (section 5.1.4). When the service leaves the room, it mutes the track at once and gives the event service left. When the service joins the room, it gives the event service joined. Subscribes the track `speech` only while the voice is on, also after a subscription of the SDK; without it the SDK plays nothing (REQ-007). Switches off the silence that the SDK plays as a call while no speech plays; the audio devices keep the audio mode for calls themselves. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handler of the topic `voice_code.content`. It accepts a text stream only from LIVEKIT_IDENTITY (`voice_code.bot`), and gives the streams in the order in which the SDK gave them. The SDK 2.32.0 does not keep the order of the text streams of a topic: `core` puts the items in order. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
 | audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with the device switch of the SDK, and the hearing aids and the headsets that Android hides itself (section 5.1.5). Leaves out the devices that the user switched off. Gives each event of Android to the call audio machine and runs its effects. Implements `AudioDevices` (REQ-008, REQ-010). |
 | sound meter | Takes the audio of the microphone and the audio that the app plays, as the SDK gives them. For the microphone, it makes the level of 16 frequency bands for the flames. For the audio of the service, it makes the strength of the speech for the circle. It keeps no audio, and nothing of it goes to the service. Implements `SoundMeter` (REQ-029). |
-| call audio machine | Decides the audio of the call from a state and an event: when the audio is on, which device it uses, when the app asks for a voice link, and if a call of the system is active (section 5.1.5, flow 7.7). It has no Android type, no clock and no coroutine. |
+| call audio machine | Decides the audio of the call from a state and an event: when the audio is on, which device it uses, when the app asks for a voice link, and if a call of the system is active (section 5.1.5, flow 7.6). It has no Android type, no clock and no coroutine. |
 | network watch | Gives one item each time Android reports a new default network: the network returns or changes. It does not report the network of the start. Implements `NetworkWatch` (REQ-004). |
 | call gate | The implementation of `VoiceGate`: the gate is closed during a call of the system, and open at each other time. The audio devices set it from the view of the call audio machine (section 5.1.5). It installs no processing of the microphone audio. |
 | config files | Reads the default values from the APK and the local file `config.json`. Writes the local file. Reads and writes the file `devices.json` with the output devices that the app saw. An error of the local file is a result with its reason, not an exception (section 8.1). Implements `ConfigStore`. The file `defaults.json` is in the assets of this module. |
@@ -259,20 +253,16 @@ Module `app` (the Android application module):
 - The test module `tests/ui_minimal` is a second UI module. The tests build the module `app` with it (QAS-006).
 - The design file is the only place of the look of the views: the colours, the text styles, the sizes, the gaps, the paddings, the corners and the outlines. The design tool writes `tokens.json` from it; the code does not change. The code keeps which parts a view has and their order.
 
-#### 5.1.2 The content channel
+#### 5.1.2 The path of the content items
 
-- The session checks the schema and `seq` of each content item of the service. Then it gives the item to the content channel. It also gives an item `app.connection` for each change of the connection state (section 8.3).
-- The channel has one dispatcher coroutine. It puts each item into the queue of each receiver, in order. Each receiver has its own queue and its own coroutine. Thus a slow receiver does not stop the others.
-- Each queue of `core` has a maximum of QUEUE_MAX (5000) items: the room events of the session, the changes of the hold, the requests and the receiver queues of the channel. The channel removes a receiver whose queue is full, with a WARNING: the app does not keep items without a limit. A full queue of another kind drops the new item with a WARNING. The event disconnected is never dropped: the oldest room event makes room for it. The two queues of the room link, for the events and for the text streams in their order, have no limit: the session takes each item at once.
-- The receiver of the screen is essential: the channel never removes it. An error of it on one item, or a full queue, gives a WARNING; the receiver gets the next items.
+- The session checks the schema and `seq` of each content item of the service. Then it gives the item to the view logics Conversation and Commands. It also gives them each change of the connection state (section 8.3).
+- The session and the view logics run on the same thread. The session gives an item directly: no queue is between them.
+- An error of a view logic on one item or on one change gives a WARNING. The other view logic still gets it, and each view logic gets the next ones.
+- Each queue of `core` has a maximum of QUEUE_MAX (5000) items: the room events of the session and the changes of the hold. A full queue drops the new item with a WARNING. The event disconnected is never dropped: the oldest room event makes room for it. The two queues of the room link, for the events and for the text streams in their order, have no limit: the session takes each item at once.
 - Each `Welcome` starts a load and gives its number `load`. Each content item has the number of its load. The session drops an item of another load with a DEBUG line, before it puts the items in order. While a Hello has no answer, it keeps an item of an unknown load; after `Welcome` it takes the items of the new load and drops the others.
 - If no content item with `seq` 1 of the load comes in LOAD_START_WAIT (5 s), the app sends Hello again: the service can lose the start items of a Hello that came before it knew the app. After LOAD_TRIES (3) loads in sequence without this item, the app leaves the room and joins again.
-- The carrier does not keep the order of the content items. An item that the app cannot use, e.g. of an unknown type, counts as received if it has `load` and `seq`. The session holds an item with a `seq` above the expected one, and gives the items to the channel in the order of `seq`. If an item does not come in ITEM_ORDER_WAIT (2 s), the session accepts the gap with a WARNING and continues with the lowest `seq` that it has. It drops an item that comes later with a lower `seq`, or again, with a WARNING. Each Hello with the answer `Welcome` starts the order again at `seq` 1.
-- The logics of the views Conversation and Commands are one receiver: the receiver of the screen. They get the content only from the channel.
-- The answer `Welcome` starts the content, not the item with `seq` 1. The session gives the item `app.connection` `Connected` with the new `load`: each receiver then removes its content. An item `Connected` with the same `load`, and an item `Reconnecting`, do not change the content. A service that started again can give a number that it gave before: the session then first gives an item `Reconnecting` with the load 0, so that each receiver sees a new load.
-- A receiver that registers during a connection gets first the items since the last Hello, up to CHANNEL_REPLAY_MAX (2000) items: from the item `app.connection` `Connected` with the new `load`. With more items, it gets the newest ones. Then it gets each new item (REQ-023). An item `app.connection` with another state than `Connected` and `Reconnecting`, or with another `load` than the kept items, removes the kept items. The session gives the load `0` when the connection is lost or the service leaves: a receiver that registers then gets only this item, while the views keep their content until the next `Welcome`.
-- A receiver that throws an error gets a WARNING in the logcat. The channel removes it. The other receivers continue.
-- A later sender to a wireless display is a new module with a receiver. It writes each item as the JSON of the service, e.g. over Bluetooth or Wi-Fi. `core` and the views do not change (QAS-007).
+- The carrier does not keep the order of the content items. An item that the app cannot use, e.g. of an unknown type, counts as received if it has `load` and `seq`. The session holds an item with a `seq` above the expected one, and gives the items to the view logics in the order of `seq`. If an item does not come in ITEM_ORDER_WAIT (2 s), the session accepts the gap with a WARNING and continues with the lowest `seq` that it has. It drops an item that comes later with a lower `seq`, or again, with a WARNING. Each Hello with the answer `Welcome` starts the order again at `seq` 1.
+- The answer `Welcome` starts the content, not the item with `seq` 1. The session gives the change `Connected` with the new `load`: each view logic then removes its content. A change `Connected` with the same `load`, and a change `Reconnecting`, do not change the content. A service that started again can give a number that it gave before: the session then first gives a change `Reconnecting` with the load 0, so that each view logic sees a new load.
 
 #### 5.1.3 Audio
 
@@ -306,7 +296,7 @@ Facts of Android (seen on an S23 with Android 16):
 - The end of a voice link has no identity: the report can be of an earlier link.
 - The device switch finds a connected Bluetooth device some time after its start.
 
-Rules of the voice link (REQ-010). Flow 7.7 gives the states:
+Rules of the voice link (REQ-010). Flow 7.6 gives the states:
 
 - The app wants the device of the choice of the user, else the first device of the automatic order. In the settle time, a choice that is not in the list stays: the device switch can find the device later. After it, the choice ends and the automatic order applies.
 - A voice link is in use only after the route of Android showed a Bluetooth device. A report of an open link only starts the wait for the route again, one time.
@@ -360,7 +350,7 @@ Section 11 gives the limits of these rules.
 #### 5.1.6 The life of the audio of the call
 
 - The audio of the call is: the audio mode for calls with the audio focus, the device selection with the voice link of a Bluetooth device (section 5.1.5), and the recording.
-- The SDK starts its audio handler when a room starts to connect, and stops it when the room ends. The app gives the SDK a handler that does nothing. The audio devices of `transport` own the device switch of the SDK (`AudioSwitchHandler`). The call audio machine says when it is on (flow 7.7).
+- The SDK starts its audio handler when a room starts to connect, and stops it when the room ends. The app gives the SDK a handler that does nothing. The audio devices of `transport` own the device switch of the SDK (`AudioSwitchHandler`). The call audio machine says when it is on (flow 7.6).
 - The recording of the SDK (WebRTC of the SDK fork, branch `m150_release`, in the library `android-prefixed` 150.7871.10):
   - The SDK starts its recorder when the room starts to send the track: `AudioState::AddSendingStream` starts the recording each time it does not run, and does not look at the mute. This is at the publish of the track, and again when a full reconnect of the SDK makes a new connection.
   - The SDK stops its recorder only in `WebRtcVoiceEngine::OnChannelMuteStateChange`, which runs at a change of the mute of the stream, and when the room sends the track no more. A track that is off already gives no such change. Seen on the S23 with the version 0.1.6: `ADM StopRecording` at a mute.
@@ -374,7 +364,7 @@ Section 11 gives the limits of these rules.
 - Android takes the audio mode for calls from an app that plays and records nothing for voice communication for about 6 s. The SDK has a workaround (`CommunicationWorkaround` of the SDK 2.32.0): a silent `AudioTrack` with the usage for voice communication. This track belongs to a room: it plays from the start of the connect of the room until the room is disconnected, and only while the playback of the SDK is stopped. The app does not change this. Not verified: that it has no effect that the user sees during a try that fails.
 - Between two rooms nothing of the SDK plays: `leave` disconnects and releases the room, and the next room starts its track only at its connect, after the wait and the login of the session. Seen on the S23 on 2026-12-16: the room ended at 01:08:43, Android set the mode to normal at 01:08:53 ("clear voip mode owner"), and the voice link of the headphones closed.
 - Thus the audio devices play their own silence while the app has no room: a looped `AudioTrack` of 100 ms with the usage for voice communication, the content type speech and the static mode, as the track of the SDK. It starts when the room ends and stops when the next room starts the audio, or when the audio goes off. It records nothing: Android shows no microphone sign. Seen on the S23 with the version 0.1.6: with this silence the mode stayed "in communication" for the whole AUDIO_KEEP_MAX (60 s) without a room.
-- A connection that ends with a rejoin leaves the room: the mode, the device and the voice link stay (REQ-004, flow 7.10). The track belongs to the room: the recording and the microphone sign of Android end with the room, and no audio goes out. The track of the next room starts them again after its `Welcome`. The next room asks again for a voice link that Android closes in this time (section 5.1.5).
+- A connection that ends with a rejoin leaves the room: the mode, the device and the voice link stay (REQ-004, flow 7.9). The track belongs to the room: the recording and the microphone sign of Android end with the room, and no audio goes out. The track of the next room starts them again after its `Welcome`. The next room asks again for a voice link that Android closes in this time (section 5.1.5).
 - If no room starts the audio in AUDIO_KEEP_MAX (60 s) after the app left the room, the audio goes off: the mode, the device selection and the voice link end. The session has no timer for it: its state stays `Reconnecting` and its tries go on. The next `Welcome` starts the audio as at a connect. The choice of the audio device is lost then.
 - A full reconnect of the SDK keeps the room: the audio mode, the device and the voice link stay. The track is off (section 5.1.4), and the session mutes it until the next `Welcome`. The new connection of the SDK starts the recorder again, and the app stops it while the track is off. SDK_RECONNECT_MAX (90 s) limits it; AUDIO_KEEP_MAX counts from the end of the room.
 - Disconnect, `Replaced` and `Failed` stop the audio at once.
@@ -408,7 +398,7 @@ Section 11 gives the limits of these rules.
 - The service joins while the app is in the room: the app sends Hello, because the service sends nothing before it. During a reconnect of the SDK, the Hello after the reconnect does this.
 - The two events can come in the other order. If the service leaves less than SERVICE_RETURN_WAIT (5 s) after its join, the app sends Hello at once: an answer shows that the service is there; an error gives a new login.
 - An RPC error of the service gives its message in the view of the call.
-- The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (flow 7.9). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order.
+- The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (flow 7.8). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order.
 - The app sets all three attributes before each Hello: a new participant of the app has no attributes. The service applies them at each Hello and at each change after it. An empty value is no value.
 - The attributes `voice_code.guard_enabled` and `voice_code.guard_phrase` carry APP_GUARD and APP_GUARD_PHRASE (REQ-030): `true`, `false` or empty for `service`, and the phrase or empty. A change in the view Settings sets them at once during a connection.
 - The app sends `voice_code.replay` with the ID of a conversation entry and `active`. The item `state` shows the entry in the field `replay` while the replay plays or waits. A refused start gives its message at the entry. A service before the version 0.2.0 refuses the call.
@@ -417,7 +407,7 @@ Section 11 gives the limits of these rules.
 - The view Conversation shows a typed command at once, as an entry of the app with its `request`. The `entry` of the service with the kind `typed` and the same text takes its place, also an entry of the history; of two such entries of the history, the newest one. A `delivery` item goes to the entry of its `request`. The service can cut or change the text: when the delivery ends and a `typed` entry of the service came after the entry of the app, that entry gets the delivery result and the entry of the app goes away.
 - A new load does not remove a typed command or a running command whose call has no result yet, whose call ended in this load, or whose call failed while the app had no load. Thus the user sees its failure. The entries of the history come before such an entry of the app.
 - An address of the service that is not an `https://` address, and a room address that is not a `wss://` address, give the state `Failed` with the reason and no new try. The view Settings refuses such an address of the service.
-- A value of the service that the app does not know, e.g. a new entry kind or a new state, gives the value `unknown` in a valid item. The content channel gives a receiver the original JSON text of the service, with the original value and with each field that the app does not know.
+- A value of the service that the app does not know, e.g. a new entry kind or a new state, gives the value `unknown` in a valid item.
 - A choice of a command output can have a `note`: the view Commands shows it under the choice.
 - The app makes the `request` IDs of the typed commands and of the command runs: a counter of the connection with a random prefix.
 - The app uses public STUN servers, as the default of the SDK.
@@ -435,15 +425,6 @@ Section 11 gives the limits of these rules.
 - The app writes the local file as a temporary file, then replaces it. It removes each key whose value is the default. It keeps a key that the defaults do not have, and a value that is not valid.
 - adb can write into that folder on the target device with Android 16 (verified with the debug build, 2026-12-15).
 - If Android gives no folder for external files, the local file is in the internal folder `files/` of the app. `run.sh config FILE --internal` puts it there with `run-as` of the debug build (section 9).
-
-**App: content channel.** The interface for a receiver of the content of the views (REQ-022, REQ-023). It is in the module `core`.
-
-| Operation | Description |
-| --- | --- |
-| Register a receiver | Takes a receiver. Gives a registration. The receiver gets the items of the current connection, up to CHANNEL_REPLAY_MAX (2000), then each new item. |
-| Unregister | Ends a registration. The receiver gets no more items. |
-| Receive an item | The receiver gets one item at a time, in the order of the channel. An item is a content item of the service, or the item `app.connection` (section 8.3). |
-| Item as JSON | Each item gives its JSON in the schema of the service. A receiver can send this JSON to another device. |
 
 **App: Android.** The app gives the launcher activity, the foreground service with its notification, and the permissions in section 9. No data of the app leaves the device with the backup or the device transfer of Android.
 
@@ -613,7 +594,6 @@ Hello and first load:
 ```mermaid
 sequenceDiagram
     participant VL as view logic
-    participant CCH as content channel
     participant SES as session
     participant TR as transport
     participant LK as LiveKit server
@@ -628,14 +608,13 @@ sequenceDiagram
     TR->>TR: call mode and device selection on, make the track microphone, off
     TR->>LK: publish the track microphone, muted, UDP
     TR-->>SES: started
-    SES->>CCH: app.connection Connected
+    SES->>VL: connection state Connected
     SES->>TR: unmute the microphone, if the switch is on and the voice gate is open
     VC->>LK: text streams: catalog, state, entries, history_end
     LK->>TR: text streams of the topic voice_code.content
     TR->>SES: items, through the events of ServiceLink
     SES->>SES: parse, check seq
-    SES->>CCH: each item, in order
-    CCH->>VL: each item, receiver of the screen
+    SES->>VL: each item, in order
 ```
 
 - A gap in `seq` gives a WARNING in the logcat. The app continues.
@@ -652,13 +631,13 @@ sequenceDiagram
     participant TR as transport
     participant VC as Voice Code, through the LiveKit server
     participant SES as session
-    participant CCH as content channel
+    participant VL as view logic
     U->>DEV: speaks
     DEV->>TR: microphone audio, call mode
     TR->>VC: audio of the track microphone, UDP
     VC->>TR: content items entry spoken, state Working
     TR->>SES: items of the topic voice_code.content
-    SES->>CCH: each item, in order
+    SES->>VL: each item, in order
     VC->>TR: content items entry reply, state Speaking
     VC->>TR: audio of the track speech, UDP
     TR->>DEV: speech of the service, call mode
@@ -677,7 +656,7 @@ sequenceDiagram
     participant LK as LiveKit server
     NET->>TR: Wi-Fi to mobile network
     TR->>SES: reconnecting
-    SES->>SES: state Reconnecting, app.connection to the channel
+    SES->>SES: state Reconnecting, the change goes to the view logics
     alt the SDK connects again
         TR->>TR: wait for the track microphone in the room
         TR->>SES: reconnected
@@ -709,7 +688,7 @@ sequenceDiagram
 - The timed tries end REJOIN_TIME_MAX (5 min) after the loss of the connection, or after the Connect of the user if no connection came. A wait that started before this time still gives its try. Then the session makes no timed try: the state stays `Reconnecting` with the message "No connection. The app waits for the network.", and the session sets the idle state of `ForegroundControl`.
 - In the idle state the foreground service stays, the wake lock is released, and the notification has the text "No connection. Waits for the network". The service stays so that the process lives and gets the change of the network, and because Android starts a service of the type `microphone` only while the app is visible.
 - A change of the network ends the idle state: the wake lock is held again, and the tries start with REJOIN_INTERVAL (5 s) for REJOIN_ROUND_TIME (1 min). Then the idle state starts again. Not verified: that Android gives the change of the network to the app while the processor sleeps.
-- The audio of the call stays on while the app joins again, for a maximum of AUDIO_KEEP_MAX (60 s) (section 5.1.6, flow 7.10).
+- The audio of the call stays on while the app joins again, for a maximum of AUDIO_KEEP_MAX (60 s) (section 5.1.6, flow 7.9).
 - The time between two logins is elapsed time: a change of the date of the device does not change it.
 - When the service leaves the room, the app first waits for it in the room (section 6.1), then the same flow applies.
 - The conversation and its agent session stay in the service (QAS-003).
@@ -750,22 +729,7 @@ sequenceDiagram
 
 - The session reads the effective configuration before each login, also a login of a rejoin (REQ-025): a change applies at the next login, also at an automatic one. A change of APP_GUARD or APP_GUARD_PHRASE sets the attributes at once during a connection (REQ-030). The view Conversation takes CHAT_ENTRIES_MAX only at a Connect of the user.
 
-### 7.6 A second receiver
-
-```mermaid
-sequenceDiagram
-    participant RX as second receiver
-    participant CCH as content channel
-    participant SCR as receiver of the screen
-    participant SES as session
-    RX->>CCH: register
-    CCH-->>RX: the items since the last Hello, up to CHANNEL_REPLAY_MAX
-    SES->>CCH: new item
-    CCH->>SCR: the item, in its queue
-    CCH->>RX: the item, in its queue
-```
-
-### 7.7 The audio of the call: states and transitions
+### 7.6 The audio of the call: states and transitions
 
 The audio of the call is off, on, kept without a room, or off by the user (section 5.1.5, section 5.1.6):
 
@@ -823,7 +787,7 @@ stateDiagram-v2
 
 - When the app wants another device, the states start again for the new device. With a device that is no Bluetooth device, the app has no voice link.
 
-### 7.8 The user moves the headphones to another host and back
+### 7.7 The user moves the headphones to another host and back
 
 The headphones are in use. Android gives no event of the button of the headphones while the voice link is open (section 5.1.5). Thus the user switches the voice off first.
 
@@ -861,7 +825,7 @@ sequenceDiagram
 - The headphones do not take the link: the app asks one more time, then uses the next device and marks the headphones with "no voice link". A tap on them asks again.
 - The user moves the headphones with the voice on, e.g. from a host that gives the button: the link ends, and the app leaves the headphones alone in the same way.
 
-### 7.9 A phone call
+### 7.8 A phone call
 
 The headphones are in use.
 
@@ -900,7 +864,7 @@ sequenceDiagram
 - With the voice off, the hold is active already: the call sends nothing. During the call the voice cannot go on.
 - A Hello during the call: the attributes before it carry the hold (section 6.1).
 
-### 7.10 A lost connection with a rejoin
+### 7.9 A lost connection with a rejoin
 
 The headphones are in use, and the voice is on.
 
@@ -941,7 +905,7 @@ sequenceDiagram
 - A microphone that is not published leaves the audio as it was: off, or kept with its running time limit.
 - With the voice off, the rejoin publishes the muted track and starts no audio.
 
-### 7.11 Unlock and the end of a connection by the app
+### 7.10 Unlock and the end of a connection by the app
 
 ```mermaid
 sequenceDiagram
@@ -1027,17 +991,14 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 ### 8.3 Content items as received
 
 - The content items are JSON objects. The design of the project gustav_voice_code, section 8.9, gives their schemas. Each text stream holds one item.
-- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `speech_timing`, `history_end`, `delivery`, `catalog` and `command_output`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type, an item that does not agree with its schema and an item `app.connection` from the service are dropped with a WARNING in the logcat.
+- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `speech_timing`, `history_end`, `delivery`, `catalog` and `command_output`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type and an item that does not agree with its schema are dropped with a WARNING in the logcat.
 - Each item of the service has the field `load` (section 5.1.2). An item without it is not valid.
-- The model reads the spoken text and the spoken words of an `entry`, and the item `speech_timing` with the words of one sentence of a reply. An `entry` without these fields is valid. No view uses them: a receiver of the content channel gets them (REQ-022).
-- The content channel also carries the item `app.connection` of the app. It has the envelope fields of the service (`type`, `load`, `seq`, `time`) and these fields:
+- The model reads the spoken text and the spoken words of an `entry`, and the item `speech_timing` with the words of one sentence of a reply. An `entry` without these fields is valid. No view uses them.
+- The session gives each change of the connection state to the view logics Conversation and Commands. A change is not a content item: it has no `seq`. It has these fields:
 
 | Field | Type | Content |
 | --- | --- | --- |
-| `type` | string | `app.connection` |
 | `load` | integer | The load of the last `Welcome`; `0` without one, and again `0` when the connection is lost, the service leaves or the session ends |
-| `seq` | integer | `0`: the item is not from the service |
-| `time` | string | UTC, ISO 8601 with milliseconds |
 | `connection` | string | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
 | `message` | string? | The reason of `Failed`, `Replaced` or `Reconnecting`; in `Connected` the functions that are off without a permission |
 | `user` | string? | The user ID |

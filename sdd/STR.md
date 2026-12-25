@@ -6,15 +6,15 @@ The result of the last test run of the project. The document has no history: eac
 
 | Item | Value |
 | --- | --- |
-| Commit | 0db729fc0498 + changes |
-| Version of the app | 0.5.1 |
-| Date of the test run | 2026-12-24 |
+| Commit | f743a913f3d6 + changes |
+| Version of the app | 0.6.1 |
+| Date of the test run | 2026-12-25 |
 
 ## 2. Results
 
-Tests passed: 270
+Tests passed: 285
 
-- 245 tests on the JVM: the modules `core`, `transport`, `background` and `ui`.
+- 260 tests on the JVM: the modules `core`, `transport`, `background` and `ui`.
 - 18 test cases of the design tool: the 16 tests of `test_design`.
 - 7 checks: the Gradle tasks `staticAnalysis`, `moduleChecks`, `manifestCheck` and `secondUiCheck`, mypy on `tests/roundtrip/`, mypy on `design/src/` and `tests/design/`, and the check of the design.
 
@@ -33,15 +33,16 @@ None.
 
 ## 3. Line coverage
 
-The automatic tests of `run.sh test` gave these values. The project value has the lines of the six modules and of the design tool.
+The automatic tests of `run.sh test` gave these values. The project value has the lines of the seven modules and of the design tool.
 
 | Scope | Line coverage |
 | --- | --- |
-| Project | 79 % |
+| Project | 76 % |
 | `core` | 98 % |
 | `theme` | 99 % |
 | `background` | 100 % |
-| `ui` | 91 % |
-| `transport` | 63 % |
+| `ui` | 94 % |
+| `transport` | 56 % |
 | `app` | 0 % |
+| `car_projection` | 0 % |
 | Design tool `design/` | 71 % |

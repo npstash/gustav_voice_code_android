@@ -233,19 +233,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - The view starts empty at each connect.
 - Only an administrator at the service gets the global commands (service REQ-167).
 
-## 4. Content channel
-
-#### REQ-022 — Content channel
-
-- **Basic Flow:** The app shall give each content item of the service to a content channel, in its order. The items keep the schemas of the service. The views of the phone are one receiver of the channel.
-- The app shall give also each change of the connection state to the channel.
-
-#### REQ-023 — More receivers
-
-- **Trigger:** A receiver registers at the content channel, e.g. the sender to a wireless display.
-- **Basic Flow:** The app shall give the receiver each content item that the views get, in the same order. It shall give it first the items of the current connection, up to CHANNEL_REPLAY_MAX (2000) items. A receiver that registers in the state "reconnecting" gets only the state of the connection. A slow or failed receiver shall not stop the other receivers.
-
-## 5. Configuration
+## 4. Configuration
 
 #### REQ-024 — Default and local values
 
@@ -374,4 +362,3 @@ The layers above use auto layout where the app reads a gap, a padding or a direc
 | BACKGROUND_TIME_MAX | 60 | min | `background_time_max_min` | Time in the background until the app disconnects; 1 to 240. It applies at once |
 | UNLOCK_VALID_TIME | 30 | min | — | Time in which a successful unlock approves each later request for the lock |
 | UNLOCK_RENEW_TIME | 12 | h | — | Time after the last unlock at which a connected app asks for the lock again |
-| CHANNEL_REPLAY_MAX | 2000 | items | — | Items of the current connection that a new receiver of the content channel gets first |

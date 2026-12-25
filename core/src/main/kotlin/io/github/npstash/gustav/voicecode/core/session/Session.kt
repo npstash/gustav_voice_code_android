@@ -13,13 +13,11 @@ import io.github.npstash.gustav.voicecode.core.REJOIN_WAIT_MAX
 import io.github.npstash.gustav.voicecode.core.SDK_RECONNECT_MAX
 import io.github.npstash.gustav.voicecode.core.SERVICE_RETURN_WAIT
 import io.github.npstash.gustav.voicecode.core.SPEECH_TRACK_WAIT
-import io.github.npstash.gustav.voicecode.core.channel.ContentChannel
-import io.github.npstash.gustav.voicecode.core.channel.FIRST_SEQ
 import io.github.npstash.gustav.voicecode.core.config.AppConfig
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
 import io.github.npstash.gustav.voicecode.core.config.Configuration
 import io.github.npstash.gustav.voicecode.core.model.CommandRun
-import io.github.npstash.gustav.voicecode.core.model.ConnectionItem
+import io.github.npstash.gustav.voicecode.core.model.ConnectionChange
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.ContentPlace
@@ -48,8 +46,6 @@ import io.github.npstash.gustav.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustav.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustav.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustav.voicecode.core.ports.VoiceGate
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
 import java.util.TreeMap
 import kotlin.random.Random
 import kotlin.time.Duration
@@ -96,6 +92,9 @@ data class SessionEnd(
     val callActive: Boolean,
 )
 
+/** The `seq` of the first content item of a load. */
+private const val FIRST_SEQ: Long = 1
+
 /** The message of the state while the app makes no timed try to connect. */
 const val IDLE_TEXT: String = "No connection. The app waits for the network."
 
@@ -122,7 +121,10 @@ sealed interface CallResult {
 class Session(
     private val link: ServiceLink,
     private val configuration: Configuration,
-    private val channel: ContentChannel,
+    /** Gets each content item, in the order of `seq`. */
+    private val giveContent: (ContentItem) -> Unit,
+    /** Gets each change of the connection state. */
+    private val giveConnection: (ConnectionChange) -> Unit,
     private val foreground: ForegroundControl,
     private val permissions: Permissions,
     private val gate: VoiceGate,
@@ -730,14 +732,14 @@ class Session(
     }
 
     /**
-     * Shows the new load to the receivers, then takes the items of this load that came before the answer Welcome.
+     * Shows the new load to the views, then takes the items of this load that came before the answer Welcome.
      * The state Connected shows no reason of the state before it.
      */
     private suspend fun enterLoad(welcome: Welcome) {
         returnWait?.cancel()
         returnWait = null
         if (welcome.load == shownLoad && currentLoad != null) {
-            // A service that started again can give the number of the load before. The receivers must see a new load.
+            // A service that started again can give the number of the load before. The views must see a new load.
             currentLoad = null
             publish(state = mutableState.value.copy(connection = ConnectionState.Reconnecting, message = null))
             currentLoad = welcome.load
@@ -982,11 +984,6 @@ class Session(
             }
             is Parsed.Item -> {
                 val item: ContentItem = parsed.item
-                if (item is ConnectionItem) {
-                    log.warning(message = "A connection item of the service is dropped")
-                    skip(event = event, hold = hold)
-                    return
-                }
                 if (isCurrent(load = item.load, event = event, hold = hold)) {
                     order(seq = item.seq, received = Received(item = item))
                 }
@@ -1029,7 +1026,7 @@ class Session(
             val next: Received = heldContent.remove(expectedSeq) ?: break
             expectedSeq += 1
             progress = true
-            next.item?.let { item -> channel.publish(item = item) }
+            next.item?.let { item -> giveContent(item) }
         }
         if (progress || heldContent.isEmpty()) {
             orderWait?.cancel()
@@ -1075,9 +1072,8 @@ class Session(
         if (state.connection == ConnectionState.Connected || state.connection == ConnectionState.Reconnecting) {
             foreground.update(state = state.connection)
         }
-        channel.publish(
-            item = ConnectionItem(
-                time = TIME_FORMAT.format(clock.now()),
+        giveConnection(
+            ConnectionChange(
                 load = currentLoad ?: 0,
                 connection = state.connection,
                 message = state.message,
@@ -1106,6 +1102,5 @@ class Session(
         const val REQUEST_CHARACTERS: String = "abcdefghijklmnopqrstuvwxyz0123456789"
         const val SECONDS_IN_MINUTE: Long = 60
         const val ENDS_BUFFER: Int = 8
-        val TIME_FORMAT: DateTimeFormatter = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
     }
 }

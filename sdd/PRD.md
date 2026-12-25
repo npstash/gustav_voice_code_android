@@ -30,7 +30,6 @@ Change the stable core of this document only through a pull request. User storie
 - The speech of the replies, made by the service.
 - Operation in the background with the screen off, and a reconnect after a network change.
 - Audio devices of the phone, wired headsets and Bluetooth devices, also a car.
-- An abstract content channel: the content of the views can go to more receivers, e.g. a wireless display.
 - A UI that a new UI module can replace, e.g. after a design in a design tool.
 - A debug build that the owner installs with adb. The configuration comes from files.
 
@@ -39,7 +38,7 @@ Change the stable core of this document only through a pull request. User storie
 - A store.
 - A storage of the conversation on the phone. The history is on the service.
 - A voice gate on the phone.
-- The design in a design tool and the receiver of a wireless display. The app only gives the interfaces for them.
+- The design in a design tool. The app only gives the interface for it.
 - Other platforms than Android 14 and later.
 
 ## 5. Functional requirements
@@ -54,7 +53,7 @@ Write measurable quality attributes as scenarios in [QAS.md](QAS.md). Each line 
 - **Security:** Not applicable for the app. The login and the room are in the design of the project gustav_voice_code.
 - **Scalability:** Not applicable. Each app has one user.
 - **Availability:** QAS-003, QAS-004
-- **Modifiability:** QAS-006, QAS-007
+- **Modifiability:** QAS-006
 - **Testability:** QAS-008
 
 ## 7. User stories (living layer — GitHub Issues)

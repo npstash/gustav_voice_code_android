@@ -68,6 +68,9 @@ val coverageModules: Map<String, String> = mapOf(
     ":app" to "debug",
 )
 
+// The report makes build output of the root project. It goes into the folder for generated files too.
+layout.buildDirectory.set(localAssets.dir("build/root"))
+
 dependencies {
     coverageModules.keys.forEach { kover(project(it)) }
 }

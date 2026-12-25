@@ -8,7 +8,7 @@
 ### Quality attributes
 - The scenario QAS-007 goes.
 
-## 0.6.0 — 2026-12-24 — 93ed86b8beae
+## 0.6.0 — 2026-12-25 — 15c1b9615875
 
 ### Functional changes
 - Android Auto shows the view Conversation on the car screen. The car view works with the Gustav Android Auto SDK.

@@ -1,7 +1,6 @@
 package io.github.npstash.gustav.voicecode.core.ports
 
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
-import java.time.Instant
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -150,8 +149,6 @@ interface Permissions {
 }
 
 interface Clock {
-    fun now(): Instant
-
     /** The time since a fixed start. It only goes forward: a change of the date of the device does not change it. */
     fun elapsed(): Duration
 

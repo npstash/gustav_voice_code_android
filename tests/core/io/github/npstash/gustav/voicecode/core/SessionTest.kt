@@ -736,20 +736,6 @@ class SessionTest {
     }
 
     @Test
-    fun aChangeOfTheDateDoesNotChangeTheTimeBetweenTwoLogins() = runTest {
-        val setup: Setup = connected()
-        setup.app.clock.dateChange = 1.hours
-        setup.app.link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
-        runCurrent()
-        advanceTimeBy(delayTime = 4700.milliseconds)
-        runCurrent()
-        assertEquals(expected = 1, actual = setup.app.link.count(call = "login"))
-        advanceTimeBy(delayTime = 300.milliseconds)
-        runCurrent()
-        assertEquals(expected = 2, actual = setup.app.link.count(call = "login"))
-    }
-
-    @Test
     fun aFullQueueOfTheRoomEventsNeverLosesTheEndOfTheConnection() = runTest {
         val setup: Setup = connected()
         advanceTimeBy(delayTime = 10.seconds)

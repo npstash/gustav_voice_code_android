@@ -30,7 +30,6 @@ import io.github.npstash.gustav.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustav.voicecode.core.ports.SoundMeter
 import io.github.npstash.gustav.voicecode.core.ports.VoiceGate
-import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
@@ -340,11 +339,6 @@ class FakePermissions : Permissions {
 
 /** The clock of the test scheduler. */
 class TestClock(private val scheduler: TestCoroutineScheduler) : Clock {
-    /** A change of the date of the device. */
-    var dateChange: Duration = Duration.ZERO
-
-    override fun now(): Instant = Instant.ofEpochMilli(scheduler.currentTime + dateChange.inWholeMilliseconds)
-
     override fun elapsed(): Duration = scheduler.currentTime.milliseconds
 
     override suspend fun wait(duration: Duration) {

@@ -6,15 +6,15 @@ The result of the last test run of the project. The document has no history: eac
 
 | Item | Value |
 | --- | --- |
-| Commit | f743a913f3d6 + changes |
+| Commit | a1ca5d1861f9 + changes |
 | Version of the app | 0.6.1 |
 | Date of the test run | 2026-12-25 |
 
 ## 2. Results
 
-Tests passed: 285
+Tests passed: 284
 
-- 260 tests on the JVM: the modules `core`, `transport`, `background` and `ui`.
+- 259 tests on the JVM: the modules `core`, `transport`, `background` and `ui`.
 - 18 test cases of the design tool: the 16 tests of `test_design`.
 - 7 checks: the Gradle tasks `staticAnalysis`, `moduleChecks`, `manifestCheck` and `secondUiCheck`, mypy on `tests/roundtrip/`, mypy on `design/src/` and `tests/design/`, and the check of the design.
 

@@ -10,7 +10,6 @@ import io.github.npstash.gustav.voicecode.core.config.LoadedConfig
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.Clock
 import io.github.npstash.gustav.voicecode.transport.Transport
-import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -39,8 +38,6 @@ private class LogcatLog : AppLog {
 }
 
 private class DeviceClock : Clock {
-    override fun now(): Instant = Instant.now()
-
     override fun elapsed(): Duration = SystemClock.elapsedRealtime().milliseconds
 
     override suspend fun wait(duration: Duration) {

@@ -442,7 +442,7 @@ Section 11 gives the limits of these rules.
 | `ConfigStore` | Read the default values; read the local file, with the answer: its text, that it does not exist, or the reason why the app cannot read it; write the local file in one step, with the answer: the reason if it is not written; read and write the list of the audio devices | config files of `transport` |
 | `ForegroundControl` | Start the foreground service, with the answer if the system refused it; end it; update the notification; set and end the idle state, in which the wake lock is released and the notification says that the app waits | foreground service of `app` |
 | `Permissions` | Ask for the permissions that a connect needs, and give the answers | permissions of `app` |
-| `Clock` | The time now, the elapsed time that a change of the date does not change, and a wait | `app`; tests give a fake |
+| `Clock` | The elapsed time that a change of the date does not change, and a wait | `app`; tests give a fake |
 | `AppLog` | Write a DEBUG line, an INFO line and a WARNING line | `app`, into the logcat with the tag `VoiceCode` |
 | `DeviceLock` | If the phone has a lock; ask the user for the lock and give unlocked, or failed with the reason. The request waits until the screen of the app can show the prompt | access of the phone of `app` |
 | `DisconnectAlert` | Play the disconnect sound with the media volume; show the notification of an end with its reason | access of the phone of `app` |

@@ -80,7 +80,7 @@ val coverageModules: Map<String, String> = mapOf(
     ":ui" to "debug",
     ":transport" to "debug",
     ":app" to "debug",
-)
+) + if (hasProjection) mapOf(projectionModule to "debug") else emptyMap()
 
 // The report makes build output of the root project. It goes into the folder for generated files too.
 layout.buildDirectory.set(localAssets.dir("build/root"))

@@ -1,0 +1,46 @@
+name: Remove branch releases
+
+# A new minor or major version removes each release of a branch, with its tag. A patch version removes nothing.
+
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: remove-branch-releases
+
+jobs:
+  remove:
+    # The workflow is disabled. Remove this line to enable it.
+    if: false
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+      PREFIX: gustav_voice_code_android-v
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          releases="$(gh release list --limit 1000 --json tagName,isPrerelease,isDraft)"
+          # The new version is compared with the highest version of the other releases that are not of a branch.
+          new="$(jq -r --arg tag "$TAG" --arg prefix "$PREFIX" '
+            def version: capture("^" + $prefix + "(?<x>[0-9]+)\\.(?<y>[0-9]+)\\.[0-9]+$") | [.x, .y] | map(tonumber);
+            ([$tag | version] | first) as $new
+            | [.[] | select(.isDraft or .isPrerelease | not) | .tagName | select(. != $tag) | version] as $others
+            | $new != null and ($others | all(. < $new))' <<<"$releases")"
+          if [[ "$new" != "true" ]]; then
+            echo "$TAG is not a new minor or major version. No release is removed."
+            exit 0
+          fi
+          jq -r --arg prefix "$PREFIX" '
+            .[] | select(.isPrerelease) | .tagName
+            | select(test("^" + $prefix + "[0-9]+\\.[0-9]+\\.[0-9]+-.+-[0-9a-f]{12}$"))' <<<"$releases" |
+          while IFS= read -r tag; do
+            echo "Remove $tag"
+            gh release delete "$tag" --cleanup-tag --yes </dev/null
+          done

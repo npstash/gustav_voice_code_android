@@ -36,7 +36,7 @@ Change the stable core of this document only through a pull request. User storie
 
 ### Out of scope (non-goals)
 
-- A release build, a signing key and a store.
+- A store.
 - A storage of the conversation on the phone. The history is on the service.
 - A voice gate on the phone.
 - The design in a design tool and the receiver of a wireless display. The app only gives the interfaces for them.

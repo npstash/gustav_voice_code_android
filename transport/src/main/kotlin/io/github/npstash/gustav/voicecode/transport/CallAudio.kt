@@ -20,6 +20,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.twilio.audioswitch.AudioDevice as SwitchDevice
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.AudioDevice
@@ -32,7 +33,9 @@ import io.livekit.android.audio.AudioHandler
 import io.livekit.android.audio.AudioSwitchHandler
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -53,13 +56,16 @@ internal class CallAudio(
     private inner class Active(val audio: Int, val handler: AudioSwitchHandler?) {
         val onRoute: AudioManager.OnCommunicationDeviceChangedListener =
             AudioManager.OnCommunicationDeviceChangedListener { device ->
-                route.send(event = AudioEvent.Route(audio = audio, kind = kind(info = device)))
+                // During a call of the app, the call system has the route and reports it.
+                if (!call.present) {
+                    route.send(event = AudioEvent.Route(audio = audio, kind = routeWithoutCall(info = device)))
+                }
             }
         val onMode: AudioManager.OnModeChangedListener = AudioManager.OnModeChangedListener { mode ->
             route.send(event = AudioEvent.Mode(audio = audio, mode = systemMode(mode = mode)))
         }
         val onFocus: AudioManager.OnAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-            main.post { route.send(event = AudioEvent.FocusChanged(audio = audio, change = focusChange(change = change))) }
+            main.post { onFocus(audio = audio, change = focusChange(change = change)) }
         }
         val onRecordings: AudioManager.AudioRecordingCallback = object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
@@ -83,7 +89,7 @@ internal class CallAudio(
                 val state: Int = intent?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, VOICE_LINK_UNKNOWN) ?: return
                 // The first broadcast gives the state from before the registration.
                 if (!isInitialStickyBroadcast) {
-                    route.send(event = AudioEvent.LinkState(audio = audio, report = linkReport(state = state)))
+                    onVoiceLink(audio = audio, link = linkReport(state = state))
                 }
             }
         }
@@ -104,8 +110,24 @@ internal class CallAudio(
     /** The headset profile of Bluetooth, or null while Android did not give it. */
     private var headsets: BluetoothHeadset? = null
 
-    /** The headset or car whose voice link the app opened in the way of a voice assistant, or null. */
-    private var assistantLink: BluetoothDevice? = null
+    /** The call of the app in the call system: it exists while the app uses a headset or a car. */
+    private val call: SystemCall = SystemCall(
+        context = context,
+        log = log,
+        executor = mainExecutor,
+        hearingAids = { hearingAids().map { it.productName.toString() }.toSet() },
+        otherCall = { audioManager.mode in OTHER_CALL_MODES },
+        report = { report -> onCall(report = report) },
+    )
+
+    /** The app does not have the audio focus. The call of the app takes it too: this is no other call. */
+    private var focusLost: Boolean = false
+
+    /** The time until which a loss of the focus can still come from the call of the app that ended. */
+    private var focusSettleEnd: Long = 0
+    private val mutableHangUps: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
+
+    override val hangUps: SharedFlow<Unit> = mutableHangUps
     private val mutableOffered: MutableStateFlow<List<AudioDevice>> = MutableStateFlow(emptyList())
     private val mutableInput: MutableStateFlow<AudioInput> = MutableStateFlow(AudioInput.Automatic)
 
@@ -192,14 +214,16 @@ internal class CallAudio(
 
     private fun switchOn(audio: Int) {
         val created = AudioSwitchHandler(context)
+        // The device switch must not open the voice link of a Bluetooth device itself: the call does it.
         created.preferredDeviceList = listOf(
-            SwitchDevice.BluetoothHeadset::class.java,
             SwitchDevice.WiredHeadset::class.java,
             SwitchDevice.Speakerphone::class.java,
             SwitchDevice.Earpiece::class.java,
+            SwitchDevice.BluetoothHeadset::class.java,
         )
         val started = Active(audio = audio, handler = created)
         hearingAid = null
+        focusLost = false
         created.registerAudioDeviceChangeListener { _, _ -> main.post { reportDevices(audio = audio) } }
         context.registerReceiver(
             started.onHeadsets,
@@ -310,7 +334,7 @@ internal class CallAudio(
             handler.stop()
             audioManager.unregisterAudioDeviceCallback(ended.onDevices)
             context.unregisterReceiver(ended.onHeadsets)
-            closeAssistantLink()
+            call.close()
             if (hearingAid != null) {
                 hearingAid = null
                 audioManager.clearCommunicationDevice()
@@ -333,15 +357,15 @@ internal class CallAudio(
         val aids: List<AudioDevice> = hearingAids().map { aidDevice(info = it) }
         val all: List<AudioDevice> = (
             handler.availableAudioDevices.map { AudioDevice(id = id(device = it), name = it.name, kind = kind(device = it)) } +
-                hiddenHeadsets(aids = aids).map { it.first } + aids
+                hiddenHeadsets(aids = aids) + aids
             ).distinctBy { it.id }
-        assistantLink?.let { useAssistantLink(device = it) }
+        leaveRouteToCall()
         if (hearingAid != null && aids.none { it.id == hearingAid }) {
             hearingAid = null
         }
         // The device switch selects its own device at each change of its list: the hearing aid comes back.
         hearingAid?.let { selectHearingAid(deviceId = it) }
-        val selectedId: String? = hearingAid ?: handler.selectedAudioDevice?.let { id(device = it) }
+        val selectedId: String? = call.deviceId ?: hearingAid ?: handler.selectedAudioDevice?.let { id(device = it) }
         mutableOffered.value = all
         route.send(event = AudioEvent.Devices(audio = audio, devices = all.filter { it.id !in disabled }, selectedId = selectedId))
     }
@@ -350,16 +374,14 @@ internal class CallAudio(
      * The headsets and cars of the headset profile while hearing aids are connected. Android then offers only the
      * hearing aids for calls, and it does not open the voice link of a headset for a call.
      */
-    private fun hiddenHeadsets(aids: List<AudioDevice>): List<Pair<AudioDevice, BluetoothDevice>> {
+    private fun hiddenHeadsets(aids: List<AudioDevice>): List<AudioDevice> {
         if (aids.isEmpty() || !bluetoothAllowed()) {
             return emptyList()
         }
         val profile: BluetoothHeadset = headsets ?: return emptyList()
         return try {
-            profile.connectedDevices.mapNotNull { device ->
-                val name: String = device.name ?: return@mapNotNull null
-                AudioDevice(id = "${AudioDeviceKind.Bluetooth.name}:$name", name = name, kind = AudioDeviceKind.Bluetooth) to device
-            }
+            profile.connectedDevices.mapNotNull { it.name }
+                .map { AudioDevice(id = "${AudioDeviceKind.Bluetooth.name}:$it", name = it, kind = AudioDeviceKind.Bluetooth) }
         } catch (error: SecurityException) {
             log.warning(message = "No permission for the Bluetooth devices: $error")
             emptyList()
@@ -370,55 +392,84 @@ internal class CallAudio(
     private fun bluetoothAllowed(): Boolean =
         context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
-    /** Opens the voice link in the way of a voice assistant. Android then offers the device for calls. */
-    private fun openAssistantLink(device: BluetoothDevice) {
-        if (assistantLink == device || !bluetoothAllowed()) {
-            return
-        }
-        closeAssistantLink()
+    /** Uses the headset or the car through a call. The call system then opens its voice link. */
+    private fun openCall(deviceId: String) {
         hearingAid = null
-        val opened: Boolean = try {
-            headsets?.startVoiceRecognition(device) == true
+        call.open(device = CallDevice(id = deviceId, names = namesOf(deviceId = deviceId)))
+        leaveRouteToCall()
+    }
+
+    /** The call system can use the name that the user gave to the device. */
+    private fun namesOf(deviceId: String): Set<String> {
+        val name: String = deviceId.substringAfter(delimiter = ':')
+        if (!bluetoothAllowed()) {
+            return setOf(name)
+        }
+        return try {
+            val device: BluetoothDevice? = headsets?.connectedDevices?.firstOrNull { it.name == name || it.alias == name }
+            setOfNotNull(name, device?.name, device?.alias)
         } catch (error: SecurityException) {
-            false
-        }
-        if (opened) {
-            assistantLink = device
-            useAssistantLink(device = device)
-        } else {
-            log.warning(message = "Android did not open the voice link of ${nameOf(device = device)} for the app")
+            log.warning(message = "No permission for the Bluetooth devices: $error")
+            setOf(name)
         }
     }
 
-    private fun nameOf(device: BluetoothDevice): String? = try {
-        device.name
-    } catch (_: SecurityException) {
-        null
+    /** A device that the app selected before must not take the sound away from the call. */
+    private fun leaveRouteToCall() {
+        if (call.deviceId != null) {
+            audioManager.clearCommunicationDevice()
+        }
     }
 
-    /** Selects the device for calls as soon as Android offers it. */
-    private fun useAssistantLink(device: BluetoothDevice) {
-        if (!bluetoothAllowed()) {
+    private fun onCall(report: CallReport) {
+        val audio: Int = active?.takeIf { it.handler != null }?.audio ?: return
+        when (report) {
+            is CallReport.Active -> leaveRouteToCall()
+            is CallReport.Route -> route.send(event = AudioEvent.Route(audio = audio, kind = report.kind))
+            is CallReport.Refused -> route.send(event = AudioEvent.LinkState(audio = audio, report = LinkReport.Error))
+            is CallReport.HungUp -> mutableHangUps.tryEmit(Unit)
+            is CallReport.Interrupted -> if (focusLost) {
+                route.send(event = AudioEvent.FocusChanged(audio = audio, change = FocusChange.LossForATime))
+            }
+            is CallReport.Ended -> {
+                route.send(event = AudioEvent.Route(audio = audio, kind = routeWithoutCall(info = audioManager.communicationDevice)))
+                focusSettleEnd = SystemClock.elapsedRealtime() + FOCUS_RETURN_MILLIS
+                main.postDelayed({ checkFocus(audio = audio) }, FOCUS_RETURN_MILLIS)
+            }
+        }
+    }
+
+    /** During another call, a voice link of a Bluetooth device belongs to that call. */
+    private fun routeWithoutCall(info: AudioDeviceInfo?): AudioDeviceKind? =
+        kind(info = info).takeUnless { it == AudioDeviceKind.Bluetooth && !mutableGate.value }
+
+    private fun onFocus(audio: Int, change: FocusChange) {
+        if (active?.audio != audio) {
             return
         }
-        val info: AudioDeviceInfo = audioManager.availableCommunicationDevices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && it.productName.toString() == nameOf(device = device)
-        } ?: return
-        if (audioManager.communicationDevice?.id != info.id) {
-            audioManager.setCommunicationDevice(info)
+        when (change) {
+            FocusChange.Gain -> focusLost = false
+            FocusChange.LossForATime -> focusLost = true
+            FocusChange.Loss, FocusChange.LossWithDuck, FocusChange.Other -> Unit
+        }
+        val ownCall: Boolean = call.present || SystemClock.elapsedRealtime() < focusSettleEnd
+        if (change != FocusChange.LossForATime || !ownCall) {
+            route.send(event = AudioEvent.FocusChanged(audio = audio, change = change))
         }
     }
 
-    private fun closeAssistantLink() {
-        val device: BluetoothDevice = assistantLink ?: return
-        assistantLink = null
-        if (!bluetoothAllowed()) {
-            return
+    /** The focus did not come back after the call of the app: another app has it. */
+    private fun checkFocus(audio: Int) {
+        if (active?.audio == audio && focusLost && !call.present) {
+            route.send(event = AudioEvent.FocusChanged(audio = audio, change = FocusChange.LossForATime))
         }
-        try {
-            headsets?.stopVoiceRecognition(device)
-        } catch (_: SecurityException) {
-            // Without the permission, the link was not opened.
+    }
+
+    /** During a call of the app, only the call system tells if the device is lost. */
+    private fun onVoiceLink(audio: Int, link: LinkReport) {
+        val closed: Boolean = link == LinkReport.Closed || link == LinkReport.Error
+        if (!closed || call.deviceId == null) {
+            route.send(event = AudioEvent.LinkState(audio = audio, report = link))
         }
     }
 
@@ -442,19 +493,19 @@ internal class CallAudio(
         val current: Active = active ?: return
         val handler: AudioSwitchHandler = current.handler ?: return
         val aids: List<AudioDevice> = hearingAids().map { aidDevice(info = it) }
-        val headset: BluetoothDevice? = hiddenHeadsets(aids = aids).firstOrNull { it.first.id == deviceId }?.second
-        if (headset != null) {
-            openAssistantLink(device = headset)
+        val inCall: Boolean = call.deviceId != null
+        if (deviceId.startsWith(prefix = "${AudioDeviceKind.Bluetooth.name}:")) {
+            openCall(deviceId = deviceId)
         } else if (aids.any { it.id == deviceId }) {
-            closeAssistantLink()
+            call.close()
             selectHearingAid(deviceId = deviceId)
         } else {
-            closeAssistantLink()
+            call.close()
             val device: SwitchDevice = handler.availableAudioDevices.firstOrNull { id(device = it) == deviceId } ?: return
             val before: String? = hearingAid
             hearingAid = null
             handler.selectDevice(device)
-            if (before != null) {
+            if (before != null || inCall) {
                 // The device switch can have this device selected already: then it does nothing.
                 audioManager.availableCommunicationDevices.firstOrNull { kind(info = it) == kind(device = device) }
                     ?.let { audioManager.setCommunicationDevice(it) }
@@ -533,6 +584,10 @@ internal class CallAudio(
     }
 
     private companion object {
+        /** The time in which the audio focus comes back after the end of the call of the app. */
+        const val FOCUS_RETURN_MILLIS: Long = 1_000
+        val OTHER_CALL_MODES: Set<Int> =
+            setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_CALL_SCREENING)
         const val VOICE_LINK_UNKNOWN: Int = Int.MIN_VALUE
         const val SILENCE_SAMPLE_RATE: Int = 16_000
         const val BYTES_PER_FRAME: Int = 2

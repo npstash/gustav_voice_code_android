@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val uiModule: String = providers.gradleProperty("uiModule").get()
+
+// The projection view draws the screens of the module ui. A build with a second UI module has no projection view.
+val hasProjection: Boolean = uiModule == ":ui" && findProject(":car_projection") != null
+val projectionSources: String = if (hasProjection) "src/projection" else "src/no_projection"
+
 android {
     namespace = "io.github.npstash.gustav.voicecode"
     compileSdk = 36
@@ -14,11 +20,19 @@ android {
         applicationId = "io.github.npstash.gustav.voicecode"
         minSdk = 34
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.5.1"
+        versionCode = 26
+        versionName = "0.6.0"
+        // A release of a branch adds the name of the branch and the commit.
+        versionNameSuffix = providers.gradleProperty("versionSuffix").orNull
     }
     buildFeatures {
         buildConfig = true
+    }
+    sourceSets {
+        getByName("main") {
+            kotlin.srcDir("$projectionSources/kotlin")
+            res.srcDir("$projectionSources/res")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -38,7 +52,12 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":transport"))
     // The UI module of the app. The property uiModule selects it.
-    implementation(project(providers.gradleProperty("uiModule").get()))
+    implementation(project(uiModule))
+    if (hasProjection) {
+        implementation(project(":car_projection"))
+        // A library module cannot carry a local library file: the app adds it.
+        implementation(files(rootProject.file(".local_assets/aauto/gustav-aauto-sdk.aar")))
+    }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.activity.compose)
@@ -56,11 +75,13 @@ abstract class ManifestCheck : DefaultTask() {
         val needed: List<String> = listOf(
             "android.permission.RECORD_AUDIO",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
+            "android.permission.MANAGE_OWN_CALLS",
             "android.permission.WAKE_LOCK",
             "android:allowBackup=\"false\"",
             "android:fullBackupContent=\"false\"",
             "android:dataExtractionRules=\"@xml/data_extraction_rules\"",
-            "android:foregroundServiceType=\"microphone\"",
+            "android:foregroundServiceType=\"microphone|phoneCall\"",
             "android:networkSecurityConfig=\"@xml/network_security_config\"",
         )
         val forbidden: List<String> = listOf(

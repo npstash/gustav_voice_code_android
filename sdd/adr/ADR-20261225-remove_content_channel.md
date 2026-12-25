@@ -50,7 +50,7 @@ The second question was the channel itself:
 1. Each further display of the app is a second UI on the view states of `core`: the car view and a later view for smart glasses. It is no receiver of content items.
 2. The app has no content channel. The session gives each content item, in the order of `seq`, and each change of the connection state to the view logics Conversation and Commands.
 3. The removal is complete. These go, with no replacement: the interface for a receiver, the queue of each receiver, the removal of a slow or failed receiver, the essential receiver, the items for a late receiver with CHANNEL_REPLAY_MAX, the JSON of an item for a receiver, and the original text of the service in each item.
-4. The app has no interface for a receiver outside the app. REQ-023 and QAS-007 go. REQ-022 goes or changes: the user selects it at the implementation.
+4. The app has no interface for a receiver outside the app. REQ-022, REQ-023 and QAS-007 go, with the feature group "Content channel" of SRS. No requirement about a channel stays.
 
 Not part of this decision:
 
@@ -77,7 +77,7 @@ SDD items that change with the implementation:
 | PRD | Out of scope: the receiver of a wireless display in the line about the interfaces | Goes |
 | PRD | Non-functional requirements, Modifiability | QAS-007 goes |
 | SRS | REQ-023 | Goes |
-| SRS | REQ-022 and the feature group "Content channel" | Go, or REQ-022 changes: see the decision, item 4 |
+| SRS | REQ-022 and the feature group "Content channel" | Go |
 | SRS | Default values: CHANNEL_REPLAY_MAX | Goes |
 | QAS | QAS-007 and its line in the summary table | Go |
 | DESIGN | 1 Overview, 2 Architectural drivers | No channel and no new receiver |

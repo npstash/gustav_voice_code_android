@@ -15,6 +15,10 @@ val defaultUiModule: String = ":ui"
 val uiModule: String = providers.gradleProperty("uiModule").get()
 val localAssets: Directory = layout.projectDirectory.dir(".local_assets")
 
+/** The module of the projection view is in the build only with its library file. */
+val projectionModule: String = ":car_projection"
+val hasProjection: Boolean = findProject(projectionModule) != null
+
 /** The rule of one module: the modules and the library groups that it can use. */
 data class ModuleRule(
     val classpath: String,
@@ -53,7 +57,17 @@ val moduleRules: Map<String, ModuleRule> = mapOf(
         allowedModules = setOf(":core"),
         forbiddenGroups = listOf("androidx.compose"),
     ),
-)
+) + if (hasProjection) {
+    mapOf(
+        projectionModule to ModuleRule(
+            classpath = "debugRuntimeClasspath",
+            allowedModules = setOf(":core", ":theme", ":background", ":ui"),
+            forbiddenGroups = listOf("io.livekit", "io.github.webrtc-sdk"),
+        ),
+    )
+} else {
+    emptyMap()
+}
 
 subprojects {
     // Each build output goes into the folder for generated files. A build with a second UI module has its own folder.

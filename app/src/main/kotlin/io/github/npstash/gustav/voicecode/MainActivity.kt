@@ -1,5 +1,6 @@
 package io.github.npstash.gustav.voicecode
 
+import android.app.KeyguardManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -51,10 +52,33 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         graph.activities.activity.value = this
-        graph.core.access.setVisible(visible = true)
+        showIfUnlocked()
         graph.permissions.show = { permissions -> launcher.launch(permissions.toTypedArray()) }
         // The owner can change the local file while the app is not on the screen.
         graph.core.settings.reload()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The focus can come while the lock screen still goes away.
+        showIfUnlocked()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            showIfUnlocked()
+        }
+    }
+
+    /**
+     * Android starts the activity below the lock screen too, e.g. at the end of a phone call. The user does not see the
+     * app then, and Android cancels a prompt. After the unlock of the phone, the window gets the focus.
+     */
+    private fun showIfUnlocked() {
+        if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            graph.core.access.setVisible(visible = true)
+        }
     }
 
     override fun onStop() {

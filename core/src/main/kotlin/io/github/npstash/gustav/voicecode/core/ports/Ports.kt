@@ -52,6 +52,9 @@ interface AudioDevices {
     /** Each output device that the phone offers now, also one that the app does not use. */
     val offered: StateFlow<List<AudioDevice>>
 
+    /** One item each time the user ends the call with the button of the car or of the headset. */
+    val hangUps: Flow<Unit>
+
     /** The devices that the app must not use. They are not in `list`. */
     fun setDisabled(deviceIds: Set<String>)
 

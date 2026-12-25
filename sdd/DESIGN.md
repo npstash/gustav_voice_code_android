@@ -21,7 +21,7 @@ The app is the Android front end of Voice Code. The user speaks to a coding agen
   - Kotlin. Minimum Android 14 (API 34), target API 36.
   - The LiveKit Android SDK `io.livekit:livekit-android` 2.32.0. ICE over TCP fails with it: the media path is UDP only.
   - The owner's requirements: the UI is separate, so that a new UI with new, more or changed logic ships easily; a design tool is used later. The content of the views can also go over an abstract channel, e.g. to a wireless display.
-  - A debug build, installed with adb. No store and no signing key for releases.
+  - A debug build, installed with adb. The APK of a release is a debug build with the signature of the release key. No store.
   - The build tools are inside the repository, in the gitignored `.local_assets/`. Nothing is installed globally.
 
 ## 3. System context (C4 level 1)
@@ -106,7 +106,7 @@ The app has six Gradle modules. The data goes in one direction: `transport` give
 flowchart TD
     subgraph APPM["module app"]
         WIR["wiring<br/><i>AppGraph</i>"]
-        FGS["foreground service<br/><i>VoiceService, type microphone</i>"]
+        FGS["foreground service<br/><i>VoiceService</i>"]
         ACT["activity<br/><i>MainActivity</i>"]
         NOT["notification"]
         PER["permissions<br/><i>AppPermissions</i>"]
@@ -244,7 +244,7 @@ Module `app` (the Android application module):
 | Part | Responsibility |
 | --- | --- |
 | wiring | `AppGraph`: makes one object of each part for the process and gives the implementations of the ports to `AppCore`. The Gradle property `uiModule` selects the UI module: one dependency of the module. |
-| foreground service | `VoiceService`: a foreground service of the type `microphone`. It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (flow 7.3). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
+| foreground service | `VoiceService`: a foreground service of the type `microphone`, or `phoneCall` while Android refuses the first type (section 5.1.6). It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (flow 7.3). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
 | notification | The notification of the foreground service: the state of the connection, and the actions Disconnect, "Mute" or "Unmute", and "Voice off" or "Voice on" (REQ-006). The action "Voice on" is not there during a call. While the app makes no timed try: the text "No connection. Waits for the network" (REQ-004). |
 | activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. Its first start in the process starts the unlock. Its start makes the app visible. Its stop makes the app invisible only while the screen is on and not locked (REQ-034). |
 | access of the phone | Implements `DeviceLock` with `KeyguardManager` and `BiometricPrompt` of Android: a biometric (weak or strong) or the credential of the device. Each error of the prompt is a failed unlock; a wrong try is not. Implements `DisconnectAlert`: two falling tones of 250 ms each with the usage media, and a notification of the channel "Disconnect" with high importance. Implements `AppExit`: it finishes the activity, and the app stays in the recent apps. |
@@ -341,9 +341,18 @@ Rules of a call (REQ-010), with privacy first. The voice gate is closed while on
 Other rules:
 
 - An event of an earlier start of the audio, and the end of a timer that does not apply any more, change nothing.
-- The app changes the route only through the device switch. During an ask, the audio can go to the earpiece until the link is open or the app selects the next device.
+- The app changes the route only through the call, the device switch and the selection of the hearing aids. During an ask, the audio can go to the earpiece until the link is open or the app selects the next device.
 - The device switch of the SDK does not list a hearing aid with the profile ASHA (the Android type "hearing aid"). The audio devices find it themselves among the devices that Android offers for calls, and select it themselves; the device switch then selects its own device again at each change of its list, and the audio devices select the hearing aid again. A hearing aid has no microphone for apps: the microphone of the phone records.
-- While hearing aids are connected, Android offers no headset and no car for calls, and does not open the voice link of a headset for a call (seen on the S23 on 2026-12-17: six asks with no try of the link). The headset profile of Bluetooth still lists them. Then the audio devices add each connected headset to the list, and open its voice link in the way of a voice assistant. Android then offers the device for calls, and the audio devices select it. The link closes when another device is selected or the audio goes off. Without hearing aids, nothing of this applies.
+- While hearing aids are connected, Android offers no headset and no car for calls, and does not open the voice link of a headset for a call (seen on the S23 on 2026-12-17: six asks with no try of the link). The headset profile of Bluetooth still lists them. Then the audio devices add each connected headset to the list.
+- The audio devices use each headset and each car through a call in the call system of Android (`TelecomManager.addCall`), with and without hearing aids. The call system opens the voice link, also while hearing aids are connected (seen on the S23 on 2026-12-24 with a headset). A headset and a car get the signals of a phone call.
+  - The class `SystemCall` of `transport` has a maximum of one call. The call starts when the machine selects a Bluetooth device. It ends when the machine selects another kind of device, or when the audio goes off. A new call waits for the end of the call before it.
+  - A call starts on the device that Android selects. The app then asks for its device by the name. Only this device counts as the Bluetooth route.
+  - During the call, the call system reports the route. The app removes its own selection of a device, and does not use the reports of the voice link that say "closed".
+  - The device switch of the SDK has the Bluetooth devices at the end of its order: it does not open a voice link itself.
+  - The call system takes the audio focus for the call of the app. This loss of the focus is no other call. If the focus is still lost 1 s after the end of the call, another app has it.
+  - The call system asks the app to hold its call when the user takes another call. The app then ends its own call, and the machine starts a new one after the other call.
+  - The user ends the call with a button of the car or of the headset: the port `AudioDevices` gives an item of `hangUps`, and the voice goes off.
+  - The phone account of the app has no entries in the call log.
 - A headset, a car and a wired headset use their own microphone. The choice of the microphone applies only with hearing aids and the speaker; the phone records then.
 
 Section 11 gives the limits of these rules.
@@ -369,7 +378,12 @@ Section 11 gives the limits of these rules.
 - If no room starts the audio in AUDIO_KEEP_MAX (60 s) after the app left the room, the audio goes off: the mode, the device selection and the voice link end. The session has no timer for it: its state stays `Reconnecting` and its tries go on. The next `Welcome` starts the audio as at a connect. The choice of the audio device is lost then.
 - A full reconnect of the SDK keeps the room: the audio mode, the device and the voice link stay. The track is off (section 5.1.4), and the session mutes it until the next `Welcome`. The new connection of the SDK starts the recorder again, and the app stops it while the track is off. SDK_RECONNECT_MAX (90 s) limits it; AUDIO_KEEP_MAX counts from the end of the room.
 - Disconnect, `Replaced` and `Failed` stop the audio at once.
-- The foreground service starts at Connect, before the audio: Android allows the start of a service of the type `microphone` only while the app is visible. The wake lock is held from then until the service ends, also during the timed tries. It is released while the app makes no timed try (flow 7.3).
+- The foreground service starts at Connect, before the audio: Android allows the start of a service of the type `microphone` only while the phone shows the app.
+  - After a Connect from the car view, Android refuses this type. The service then starts with the type `phoneCall`. Android Auto passes its access to the microphone on to the app, but only while the car shows the app. With another app on the whole screen of the car, Android gives silence in place of the microphone (seen on the S23 on 2026-12-24 with the Desktop Head Unit).
+  - Each time that the phone or the car shows the app, the app starts the service again. On the phone, the service gets the type `microphone` and keeps it until the end of the connection. In the car, Android gives the microphone back at this start; without it, the microphone stayed silent.
+  - A call in the call system, with a notification in the style of a call too, does not give the microphone (tried on the S23 on 2026-12-24).
+- The phone shows the app only while its lock screen is off. Android starts the activity below the lock screen too, e.g. at the end of a phone call, and cancels a prompt there.
+- The wake lock is held from then until the service ends, also during the timed tries. It is released while the app makes no timed try (flow 7.3).
 - With the voice off, a rejoin starts no audio: the room gets the muted track, and the audio stays off.
 - A call of the system during a rejoin: the app sees it without a room, and the voice gate is closed when the next room connects.
 
@@ -1043,6 +1057,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `run.sh build` | Runs `run.sh design-import`, then the debug build with the Gradle wrapper: `.local_assets/build/app/outputs/apk/debug/app-debug.apk`. |
 | `run.sh design-import` | Reads `figma/design.fig`, stops with the list of the missing layers, prints a warning for each layer that the app does not read, and writes `theme/tokens.json`. It makes the Python runtime of the design tool in `.local_assets/design/`. |
 | `run.sh design-seed SOURCE` | Writes a new `figma/design.fig` with the pages, the components and the screen of the app. SOURCE is an earlier Figma file with the icons. |
+| `run.sh release --vault NAME --system NAME` | Makes the APK of a release in `.local_assets/release/`, signed with the release key from the vault. It stops if the work tree has changes that are not in a commit. On a branch that is not `main`, the version is `<x.y.z>-<branch>-<commit>`. It publishes nothing. |
 | `run.sh install` | `adb install -r` of the debug build. |
 | `run.sh grant` | Gives the app the permissions to record audio, to show notifications and to connect to Bluetooth devices, with adb. |
 | `run.sh start`, `run.sh stop` | Starts the launcher activity. Stops the app. |
@@ -1057,12 +1072,13 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 - `run.sh` reads the variables ADB (the adb program), ANDROID_SERIAL (the device) and ANDROID_LICENSES_DIR from the environment, or from the file `.local_assets/local.env`.
 - The build output, the Gradle home, the home of the Android tools and the temporary files are in `.local_assets/`.
 - On a GitHub runner, `run.sh` uses the JDK 17 and the Android SDK of the runner.
+- A release of a branch is a pre-release on GitHub with the tag `gustav_voice_code_android-v<x.y.z>-<branch>-<commit>`. The workflow `remove-branch-releases.yml` can remove all of them, with their tags, when a new minor or major version is released. It is disabled.
 
 Test phases of `run.sh test`:
 
 | Phase | Gradle task | Folder |
 | --- | --- | --- |
-| Static analysis | `staticAnalysis` | each module. The checks of the sources (`SourceRulesTest` in `tests/core/`) run with the unit tests. `run.sh test` also runs mypy in strict mode on `tests/roundtrip/` |
+| Static analysis | `staticAnalysis` | each module. The checks of the sources (`SourceRulesTest` in `tests/core/`) run with the unit tests. `run.sh test` also runs mypy in strict mode on `tests/roundtrip/` and on `utils/sign_apk.py` |
 | Unit tests and component tests | `unitTests` | `tests/core/`, `tests/transport/`, `tests/ui/` |
 | Functional tests | `unitTests` | `tests/core/`, class `FunctionalTest` |
 | QAS tests | `moduleChecks`, `secondUiCheck` | `tests/ui_minimal/`, the root build file, the build file of `app` |
@@ -1105,16 +1121,16 @@ Test phases of `run.sh test`:
 | Robolectric 4.16 with its Android runtime `android-all-instrumented`, Roborazzi 1.82.0, Compose UI test | `ui` | Tests that draw the views on the JVM. The build resolves the Android runtime as a dependency: a test opens no connection |
 
 - The file `gradle/libs.versions.toml` pins each version.
-- The manifest has the permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`, `WAKE_LOCK` and `USE_BIOMETRIC`.
+- The manifest has the permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_PHONE_CALL`, `MANAGE_OWN_CALLS`, `POST_NOTIFICATIONS`, `WAKE_LOCK` and `USE_BIOMETRIC`.
 - The manifest removes the permissions `CAMERA` and `FOREGROUND_SERVICE_MEDIA_PROJECTION` and the screen capture service that the LiveKit SDK merges in.
 - The app allows only HTTPS and WSS. It has no cleartext traffic.
 - The manifest turns off the backup of Android for the app, and its data extraction rules exclude each domain from the cloud backup and from the device transfer: the local file holds the password.
 - The foreground service holds a partial wake lock while it runs: the connection continues with the screen off, on battery too (QAS-004). It holds it during the timed tries to join again too: without it the processor sleeps with the screen off, and the next try does not start. It releases it while the app makes no timed try (flow 7.3).
 - The design tool reads and writes the design file with the Python package `zstandard` 0.26.0; mypy 1.20.2 and pytest 9.0.2 check and test it. It runs only at the build, not in the app.
 - The measuring program of the audio round trip uses the LiveKit Python SDK `livekit` 1.3.0, `livekit-api` 2.0.1 and `numpy` 2.5.4; mypy 1.20.2 checks it.
-- The Gradle task `manifestCheck` of `moduleChecks` checks these items in the merged manifest. Of the permissions it checks `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE` and `WAKE_LOCK` by name, and that `CAMERA` is not there.
+- The Gradle task `manifestCheck` of `moduleChecks` checks these items in the merged manifest. Of the permissions it checks `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_PHONE_CALL`, `MANAGE_OWN_CALLS` and `WAKE_LOCK` by name, and that `CAMERA` is not there.
 - `run.sh` checks the SHA-256 of `gradle/wrapper/gradle-wrapper.jar` before each call of Gradle, against the value that Gradle publishes for the version.
-- A signing key for releases is a later, separate security choice.
+- The release key is an RSA key of 4096 bits. The owner keeps it in a vault. An update of the installed app needs the same key.
 
 ## 10. Architecture decisions
 
@@ -1185,7 +1201,9 @@ Not verified on a device (version 0.1.6):
 
 Not verified on a device (version 0.3.0):
 
-- The car with hearing aids: if Automatic takes the car, and if the car shows its voice assistant when the app opens the link.
+- The car with hearing aids and Android Auto: if the car plays the sound of the call of the app, and what it shows.
+- The button of a car or of a headset that ends the call.
+- A phone call that rings during the call of the app: if Android reports it before the user takes it.
 - The battery use of the background "Flames", and the look of the flames during speech for a long time.
 - That the noise gate of the phone, which gives exact silence between words, cuts the start of a quiet word.
 

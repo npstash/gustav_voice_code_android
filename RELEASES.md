@@ -1,5 +1,17 @@
 # Releases
 
+## 0.6.0 — 2026-12-24 — 93ed86b8beae
+
+### Functional changes
+- Android Auto shows the view Conversation on the car screen. The car view works with the Gustav Android Auto SDK.
+- The app shows the car view only if the app Android Auto on the phone has the signing certificate of its maker.
+- A Connect in the car view needs no unlock of the phone. The time limits wait while the car shows the view.
+- The app uses each Bluetooth headset and each car through a call in the call system (REQ-010). The button that ends the call switches the voice off.
+- The release key signs the app. An installed build with another key must be uninstalled first.
+
+### UI changes
+- The app has the name HoViCo and a new icon.
+
 ## 0.5.1 — 2026-12-23 — c14e9e837157
 
 ### Functional changes

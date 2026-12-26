@@ -6,7 +6,7 @@
 
 ### 1.1 Design constraints
 
-- **DC-01** — The code is Kotlin. The minimum is Android 14 (API 34), and the target is API 36.
+- **DC-01** — The code is Kotlin. The minimum API level is 34 (C-02), and the target is API 36.
 - **DC-02** — The app uses the LiveKit Android SDK `io.livekit:livekit-android` 2.32.0. ICE over TCP fails with it: the media path is UDP only.
 - **DC-03** — The APK of a release is a debug build with the signature of the release key.
 - **DC-04** — The build tools are inside the repository, in the gitignored `.local_assets/`. Nothing is installed globally.
@@ -503,7 +503,7 @@ Other rules:
   - The phone account of the app has no entries in the call log.
 - A headset, a car and a wired headset use their own microphone. The choice of the microphone applies only with hearing aids and the speaker; the phone records then.
 
-Section 11 gives the limits of these rules.
+Section 10 gives the limits of these rules.
 
 #### 5.1.6 The life of the audio of the call
 
@@ -544,7 +544,7 @@ Section 11 gives the limits of these rules.
 | Interface | Use by the app |
 | --- | --- |
 | Login endpoint (`POST /v1/login`) | The module `transport` sends `LoginRequest` with the user ID and the password. It gets `LoginResult`: the address of the LiveKit server, the room, the identity and the token. `401` gives "login failed", `429` gives "blocked" with the time of `retry_after_s` or of the header `Retry-After`, `400` gives the message of the service and no new try. `503`, each other status, an answer that is not valid and a network error give "not available" and a rejoin (REQ-001, REQ-004). The login goes only to an `https://` address. |
-| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It sets its participant attributes `voice_code.hold`, `voice_code.guard_enabled` and `voice_code.guard_phrase`. It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service. |
+| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It sets its participant attributes `voice_code.hold`, `voice_code.guard_enabled` and `voice_code.guard_phrase`. It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service on the audio device (REQ-011). |
 
 - The schemas of the messages are in the design of the project gustav_voice_code, section 8.9. The module `core` has their Kotlin types.
 - The app sends Hello after each join (KF-01). It sends no other call before the answer `Welcome`.
@@ -556,7 +556,7 @@ Section 11 gives the limits of these rules.
 - The service joins while the app is in the room: the app sends Hello, because the service sends nothing before it. During a reconnect of the SDK, the Hello after the reconnect does this.
 - The two events can come in the other order. If the service leaves less than SERVICE_RETURN_WAIT (5 s) after its join, the app sends Hello at once: an answer shows that the service is there; an error gives a new login.
 - An RPC error of the service gives its message in the view of the call.
-- The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (KF-08). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order.
+- The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (KF-08). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order. The user can replay an entry (REQ-028).
 - The app sets all three attributes before each Hello: a new participant of the app has no attributes. The service applies them at each Hello and at each change after it. An empty value is no value.
 - The attributes `voice_code.guard_enabled` and `voice_code.guard_phrase` carry APP_GUARD and APP_GUARD_PHRASE (REQ-030): `true`, `false` or empty for `service`, and the phrase or empty. A change in the view Settings sets them at once during a connection.
 - The app sends `voice_code.replay` with the ID of a conversation entry and `active`. The item `state` shows the entry in the field `replay` while the replay plays or waits. A refused start gives its message at the entry. A service before the version 0.2.0 refuses the call.
@@ -570,10 +570,9 @@ Section 11 gives the limits of these rules.
 - The app makes the `request` IDs of the typed commands and of the command runs: a counter of the connection with a random prefix.
 - The app uses public STUN servers, as the default of the SDK.
 - A disconnect with the reason "duplicate identity" of the SDK is a replaced connection (REQ-005).
-- A gap in `seq` gives a WARNING in the logcat. The app continues.
-- A missing value of the configuration opens the view Settings with the reason at its key. A refused permission to record audio gives the state `Failed`. A refusal of another permission shows in the message of the state `Connected` (REQ-003).
+- A refused permission to record audio gives the state `Failed` (REQ-003).
 - The Connect of the user switches the microphone on (REQ-007). A rejoin and a reconnect of the SDK keep the last choice of the user. The room has no track `microphone` from the join until `Welcome`: a login, a join or a Hello that fails switches no audio on and starts no recording (section 5.1.6). The track is muted in the state `Reconnecting`. A mute of the user applies at once in each state with a room; an unmute applies in the state `Connected`.
-- The service makes the speech of the reply. The app plays the track `speech` of the service on the audio device (REQ-011).
+- The service makes the speech of the reply.
 - After a try that fails, the app waits before the next login: REJOIN_INTERVAL (5 s), then two times the wait before, up to REJOIN_WAIT_MAX (30 s), or REJOIN_INTERVAL if it is longer. After a connection that ends, the same wait is the minimum time between the starts of two logins, also when each connect works and the connection ends at once.
 - A connection that worked for REJOIN_STABLE_TIME (30 s) or more gives the next login at once, and the next wait is REJOIN_INTERVAL (5 s) again.
 - A change of the network (`NetworkWatch`) ends a wait: the login comes at once. A change of the network during a try gives the next login with no wait. A Connect of the user during the tries starts nothing.
@@ -582,7 +581,6 @@ Section 11 gives the limits of these rules.
 - A change of the network ends the idle state: the wake lock is held again, and the tries start with REJOIN_INTERVAL (5 s) for REJOIN_ROUND_TIME (1 min). Then the idle state starts again. Not verified: that Android gives the change of the network to the app while the processor sleeps.
 - The audio of the call stays on while the app joins again, for a maximum of AUDIO_KEEP_MAX (60 s) (section 5.1.6, KF-09).
 - The time between two logins is elapsed time: a change of the date of the device does not change it.
-- When the service leaves the room, the app first waits for it in the room (section 6.1), then the same flow applies.
 - The conversation and its agent session stay in the service (QAS-003).
 
 **App: LiveKit server.** Signalling over WSS to the `url` of `LoginResult`, through Caddy. Media over UDP to the media port of the server.
@@ -637,18 +635,26 @@ Section 11 gives the limits of these rules.
 - The system can refuse the foreground service, at its start or later: the session then goes to `Failed` with the reason. The activity is not needed for it.
 - The wait for the answer of the permissions dialog is in the permissions part of `app`, not in the activity: a new activity gives the result of a dialog that the activity before it started.
 - The session keeps LOGIN_TIMEOUT (10 s) for the login itself. The login client uses the same time for the connect and for the answer.
-- The service speaks nothing of the time with the voice off. The user can replay an entry (REQ-028).
+
+The voice off and on with headphones in use (KF-07):
+
 - The headphones do not take the link: the app asks one more time, then uses the next device and marks the headphones with "no voice link". A tap on them asks again.
 - The user moves the headphones with the voice on, e.g. from a host that gives the button: the link ends, and the app leaves the headphones alone in the same way.
-- The service speaks nothing of the time of the call. Its texts are in the view (REQ-010).
+
+A call with headphones in use (KF-08):
+
 - An ask that does not open the link gives the next asks of CALL_RESTORE_WAITS. After the last one, the app leaves the headphones alone.
 - A call of another app shows as a loss of the audio focus for a time or as a recording of another app, in place of the audio mode. The steps are the same.
 - With the voice off, the hold is active already: the call sends nothing. During the call the voice cannot go on.
-- A Hello during the call: the attributes before it carry the hold (section 6.1).
+
+A rejoin with headphones in use (KF-09):
+
 - The report of the end of the old voice link can come after the new start of the audio. In the settle time it does not give the device up (section 5.1.5).
 - Android closes the voice link while the app has no room: the app selects no other device, and the next room asks for the link again.
 - A microphone that is not published leaves the audio as it was: off, or kept with its running time limit.
-- With the voice off, the rejoin publishes the muted track and starts no audio.
+
+The unlock and the end of a connection by the app (KF-10):
+
 - A login that fails, a block, a second device and an end of the foreground service by the system also give the alert (REQ-035). Disconnect of the user gives none.
 - Only one prompt shows at a time: a second request waits for the first one, and a valid unlock then approves it.
 - The renewal after UNLOCK_RENEW_TIME (12 h) waits while the app is invisible or not connected. A prompt that shows when the app goes to the background ends, and the app asks again when it comes to the front.
@@ -770,9 +776,9 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Open(view)` | Shows the view |
 | `Back` | Shows the view Conversation |
 
-- A Connect with a missing value opens the view Settings (REQ-001).
+- A Connect with a missing value opens the view Settings, with the reason at its key (REQ-001).
 - The new states of the view logics go to the activity. It gives them to `AppUi`.
-- The session reads the effective configuration before each login, also a login of a rejoin (REQ-025): a change applies at the next login, also at an automatic one. A change of APP_GUARD or APP_GUARD_PHRASE sets the attributes at once during a connection (REQ-030). The view Conversation takes CHAT_ENTRIES_MAX only at a Connect of the user.
+- The view Conversation takes CHAT_ENTRIES_MAX only at a Connect of the user.
 
 #### 6.2.3 Source of the car view
 
@@ -788,6 +794,7 @@ The module `app` gives the car view one source. The car view uses `core` only th
 The unlock (REQ-031, KF-11):
 
 - No action of the source asks for the lock. The car view sends `ConnectWithoutUnlock` in place of `Connect`. Each other action is the same as on the phone.
+- The session starts the foreground service at this Connect as section 5.1.6 says.
 - An action of the car view is no unlock: it does not start UNLOCK_VALID_TIME (30 min) and UNLOCK_RENEW_TIME (12 h).
 - After `ConnectWithoutUnlock` starts a connection, the access asks for the lock one time, when the phone screen comes to the front during this connection. A phone without a lock, or an unlock of the last UNLOCK_VALID_TIME (30 min), approves the connection with no prompt. After the approval, the connection is as one that started on the phone.
 - A failed unlock ends the connection and closes the screen, as KF-10 shows.
@@ -801,7 +808,6 @@ The time limits (REQ-032 to REQ-034, KF-11):
 - A held effect goes away when its time starts again from zero or stops, e.g. after a new conversation entry or when the voice goes on.
 - The time of REQ-033 runs only while the setting of the voice is off. While the access holds the voice off of REQ-032, the voice is on and this time does not run.
 - The access applies the held effects of one moment in one order: the voice off first, then one stop of the session. The reason of the stop is the reason of the limit whose time ended first; of two equal times, the reason of the voice off. The stop gives one disconnect alert (REQ-035).
-- The session starts the foreground service at this Connect as section 5.1.6 says.
 
 ## 7. Key flows
 

@@ -18,12 +18,15 @@
 | REQ-031 | App | access | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/Access.kt` |
 | REQ-031 | App | access of the phone | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppAccess.kt` |
 | REQ-031 | App | activity | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/MainActivity.kt` |
+| REQ-031 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` |
 | REQ-004 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-004 | App | room link | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomLink.kt` |
 | REQ-004 | App | network watch | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Network.kt` |
 | REQ-004 | App | call audio machine | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudioMachine.kt` |
 | REQ-004 | App | audio devices | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudio.kt` |
 | REQ-004 | App | foreground service | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/VoiceService.kt` |
+| REQ-004 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` |
+| REQ-004 | App | notification | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/VoiceService.kt` |
 | REQ-005 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-005 | App | room link | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomChanges.kt` |
 | REQ-006 | App | foreground service | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/VoiceService.kt` |
@@ -35,6 +38,7 @@
 | REQ-034 | App | activity | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/MainActivity.kt` |
 | REQ-035 | App | access | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/DisconnectAlerts.kt` |
 | REQ-035 | App | access of the phone | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppAccess.kt` |
+| REQ-035 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-007 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-007 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` |
 | REQ-007 | App | room link | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Microphone.kt` |
@@ -43,8 +47,10 @@
 | REQ-007 | App | call audio machine | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudioMachine.kt` |
 | REQ-007 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AudioRow.kt` |
 | REQ-007 | App | notification | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/VoiceService.kt` |
+| REQ-007 | App | room link | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomLink.kt` |
 | REQ-008 | App | audio devices | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudio.kt` |
 | REQ-009 | App | room link | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomLink.kt` |
+| REQ-009 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-010 | App | audio devices | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudio.kt` |
 | REQ-010 | App | audio devices | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallRoute.kt` |
 | REQ-010 | App | audio devices | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SystemCall.kt` |

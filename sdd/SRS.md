@@ -1,18 +1,8 @@
 # Software Requirements Specification (SRS) — Voice Code Android app
 
-The required behaviour of the Android app of Voice Code. The system is the app. The service is Voice Code: its front end livekit_bot and its voice client. The SRS of the project gustav_voice_code gives the behaviour of the service. Its requirements have the prefix "service", e.g. service REQ-169.
-
-Terms:
-
-- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
-- **Connection:** only the network link: the app in the LiveKit room of its user.
-- **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
-- **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
-- **Agent session, agent chat, user:** as in the SRS of the project gustav_voice_code.
+**SDD template version:** 2
 
 **Requirement format:** Structured
-
-Values are uppercase names. Their defaults are in [Default values](#default-values), in [QAS.md](QAS.md#default-values), in [DESIGN.md](DESIGN.md#12-default-values), or in the document that the table names.
 
 ---
 
@@ -170,7 +160,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The settings of the user do not change. The app shall tell the service the start and the end of the call (service REQ-191): the service drops the speech of this time. The texts show in the view, and the app does not speak them after the call.
   - Another app takes the audio focus with no end, e.g. a music player → this is no call: the microphone stays on. The app shall not take the focus back at a rejoin or at the end of a call: the music of the user goes on. The app asks for the audio focus only when it switches the audio on (REQ-001).
   - Another app records for voice communication → this is a call, also while the microphone of the app is off. The recording of the app itself shall not count: a start or a stop of the own recording, e.g. at a mute, shall not close or open the voice gate. The app takes a recording of another app, and its end, as a fact after OTHER_RECORDING_WAIT (500 ms). If another app already records when the app switches the audio on, the app shall take this as a call at once, with no wait: no audio of the microphone shall go out before this first check.
-  - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a maximum of three tries (CALL_RESTORE_WAITS, section 12 of [DESIGN.md](DESIGN.md#12-default-values)). The device is gone → the app uses the automatic order.
+  - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a maximum of three tries. The device is gone → the app uses the automatic order.
 
 #### REQ-011 — Speech of the service
 
@@ -367,6 +357,21 @@ A path names a layer from its page. `>` separates two layers. `[name=value]` sel
 | Screens | `screen/ConversationLandscape > slot/background` | The area of the animated background in landscape: the distances of the slot from the four edges of the screen. The slot lies inside the screen |
 
 The layers above use auto layout where the app reads a gap, a padding or a direction. A colour that the app reads is a solid paint. The colours of the page Tokens, the tones and the colours of the flames must have one; another part without a fill is transparent. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
+
+---
+
+## Story map
+
+| Story | Requirements |
+| --- | --- |
+| S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, UI-01, UI-02, UI-04 |
+| no story | none |
+
+---
+
+## Open issues
+
+None.
 
 ---
 

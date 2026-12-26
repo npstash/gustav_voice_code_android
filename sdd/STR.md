@@ -1,48 +1,124 @@
-# System Test Report (STR) — gustav_voice_code_android
+# System Test Report (STR) — Voice Code Android app
 
-The result of the last test run of the project. The document has no history: each update replaces its full content.
+**SDD template version:** 2
 
 ## 1. Test run
 
 | Item | Value |
 | --- | --- |
-| Commit | a1ca5d1861f9 + changes |
+| Commit | da53fa2a9b30 |
 | Version of the app | 0.6.1 |
-| Date of the test run | 2026-12-25 |
+| Date of the test run | 2026-12-26 |
+| Build | With the module `car_projection`: the library file of the Gustav Android Auto SDK 0.1.0 was present |
 
 ## 2. Results
 
-Tests passed: 284
+| Test framework | Tests passed |
+| --- | --- |
+| JUnit (the modules `core`, `transport`, `background` and `ui`) | 259 |
+| pytest (the design tool) | 18 |
 
-- 259 tests on the JVM: the modules `core`, `transport`, `background` and `ui`.
-- 18 test cases of the design tool: the 16 tests of `test_design`.
-- 7 checks: the Gradle tasks `staticAnalysis`, `moduleChecks`, `manifestCheck` and `secondUiCheck`, mypy on `tests/roundtrip/`, mypy on `design/src/` and `tests/design/`, and the check of the design.
+Checks passed: 7
 
 ### 2.1 Failed tests
 
 None.
 
-### 2.2 Skipped tests
+### 2.2 Expected failures
+
+None.
+
+### 2.3 Skipped tests
 
 | Test | Reason |
 | --- | --- |
-| M-01 to M-07, M-09 to M-21 | Manual tests. They need the target device and the service. |
-| `tests/roundtrip/roundtrip.py` | The measuring program of M-07. It needs the target device and the LiveKit server. |
-| Workflow `tests.yml` | It runs only in GitHub Actions. |
-| The integration test with the service | The test is not written. |
+| `tests/roundtrip/roundtrip.py` | It needs the target device and a LiveKit server. |
+| `.github/workflows/tests.yml` | It runs only in GitHub Actions. |
 
 ## 3. Line coverage
 
-The automatic tests of `run.sh test` gave these values. The project value has the lines of the seven modules and of the design tool.
+The values are the union of the two test runs: the tests on the JVM and the tests of the design tool. The folder `generated/` holds a file that the build makes.
 
 | Scope | Line coverage |
 | --- | --- |
 | Project | 76 % |
-| `core` | 98 % |
-| `theme` | 99 % |
-| `background` | 100 % |
-| `ui` | 94 % |
-| `transport` | 56 % |
-| `app` | 0 % |
-| `car_projection` | 0 % |
-| Design tool `design/` | 71 % |
+| `app/` | 0 % |
+| `background/` | 100 % |
+| `car_projection/` | 0 % |
+| `core/` | 98 % |
+| `design/` | 71 % |
+| `generated/` | 100 % |
+| `theme/` | 99 % |
+| `transport/` | 56 % |
+| `ui/` | 94 % |
+| `app/src/*/kotlin/io/github/npstash/gustav/voicecode/Projection.kt` | 0 % |
+| `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppAccess.kt` | 0 % |
+| `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppGraph.kt` | 0 % |
+| `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppPermissions.kt` | 0 % |
+| `app/src/main/kotlin/io/github/npstash/gustav/voicecode/MainActivity.kt` | 0 % |
+| `app/src/main/kotlin/io/github/npstash/gustav/voicecode/VoiceService.kt` | 0 % |
+| `background/src/main/kotlin/io/github/npstash/gustav/voicecode/background/FlameMotion.kt` | 100 % |
+| `background/src/main/kotlin/io/github/npstash/gustav/voicecode/background/FlameShader.kt` | 100 % |
+| `background/src/main/kotlin/io/github/npstash/gustav/voicecode/background/FlameTone.kt` | 100 % |
+| `background/src/main/kotlin/io/github/npstash/gustav/voicecode/background/Flames.kt` | 100 % |
+| `background/src/main/kotlin/io/github/npstash/gustav/voicecode/background/VoiceBackground.kt` | 100 % |
+| `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionCarScreen.kt` | 0 % |
+| `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionCarService.kt` | 0 % |
+| `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionSource.kt` | 0 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/AppCore.kt` | 99 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/Limits.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/Access.kt` | 99 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/DisconnectAlerts.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/SessionLimits.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/config/Configuration.kt` | 97 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/Calls.kt` | 85 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/ContentItems.kt` | 93 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/FallbackEnum.kt` | 83 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/Wire.kt` | 96 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/ports/Ports.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/ports/ServiceLink.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` | 98 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Commands.kt` | 99 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/DeviceMemory.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Devices.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Navigation.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Settings.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Tone.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/ViewCalls.kt` | 100 % |
+| `design/src/figma_design/__init__.py` | no lines |
+| `design/src/figma_design/__main__.py` | 57 % |
+| `design/src/figma_design/contract.py` | 100 % |
+| `design/src/figma_design/fig_file.py` | 96 % |
+| `design/src/figma_design/importer.py` | 92 % |
+| `design/src/figma_design/kiwi.py` | 93 % |
+| `design/src/figma_design/seed.py` | 25 % |
+| `design/src/figma_design/tree.py` | 92 % |
+| `generated/io/github/npstash/gustav/voicecode/theme/Tokens.kt` | 100 % |
+| `theme/src/main/kotlin/io/github/npstash/gustav/voicecode/theme/Design.kt` | 99 % |
+| `theme/src/main/kotlin/io/github/npstash/gustav/voicecode/theme/Theme.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudio.kt` | 0 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudioMachine.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallRoute.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/ConfigFiles.kt` | 78 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/LoginClient.kt` | 42 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Microphone.kt` | 97 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Network.kt` | 0 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/OwnRecorders.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomChanges.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomLink.kt` | 0 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SendRetry.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SilenceGate.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SoundMeters.kt` | 100 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Sounds.kt` | 0 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SystemCall.kt` | 7 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Transport.kt` | 0 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` | 97 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AudioIcons.kt` | 100 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AudioRow.kt` | 99 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/CommandInput.kt` | 88 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/CommandsScreen.kt` | 92 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationScreen.kt` | 95 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceSettings.kt` | 95 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/MarkdownText.kt` | 99 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/SettingsScreen.kt` | 83 % |

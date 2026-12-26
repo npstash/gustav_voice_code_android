@@ -38,8 +38,8 @@
   6. A try that fails before the answer to Hello shall switch no audio on: no audio mode for calls, no audio device, no voice link of a Bluetooth device, no recording and no microphone sign of Android.
 - **Alternative Flow:** The configuration has no SERVICE_URL, user or password → the app does not connect. It shows the view Settings with the missing value (UI-04).
 - **Exception Flow:**
-  - The login failed → the app shows "login failed" and does not try again.
-  - The user is blocked → the app shows "blocked" and the time until the end of the block. It does not try again.
+  - The login failed → the app shows "Login failed" and does not try again.
+  - The user is blocked → the app shows "Blocked for" and the time until the end of the block, in seconds or in minutes. If the service gives no time, the app shows "Blocked". It does not try again.
   - The service is not available, or no answer comes in LOGIN_TIMEOUT (10 s) → the app shows the reason. It tries again as REQ-004 says.
 
 #### REQ-002 — Disconnect

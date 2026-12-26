@@ -658,7 +658,7 @@ Other rules:
 | `ForegroundControl` | Start the foreground service, with the answer if the system refused it; end it; update the notification; set and end the idle state, in which the wake lock is released and the notification says that the app waits | foreground service of `app` |
 | `Permissions` | Ask for the permissions that a connect needs, and give the answers | permissions of `app` |
 | `Clock` | The elapsed time that a change of the date does not change, and a wait | `app`; tests give a fake |
-| `AppLog` | Write a line into the log of the app. `run.sh logcat` prints the log (section 9) | `app`, into the logcat with the tag `VoiceCode` |
+| `AppLog` | Write a line into the log of the app, with one of three operations: debug, info and warning. `run.sh logcat` prints the log (section 9) | `app`, into the logcat with the tag `VoiceCode` |
 | `DeviceLock` | If the phone has a lock; ask the user for the lock and give unlocked, or failed with the reason. The request waits until the screen of the app can show the prompt | access of the phone of `app` |
 | `DisconnectAlert` | Play the disconnect sound with the media volume; show the notification of an end with its reason | access of the phone of `app` |
 | `AppExit` | Close the screen of the app | access of the phone of `app` |

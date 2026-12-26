@@ -60,8 +60,8 @@ As a user, I talk hands-free with a coding agent through my own Android app, als
 - **D-02** — The user speaks commands and hears replies without hands and without a screen, also in a car.
 - **D-03** — The connection stays up in the background and over network changes.
 - **D-04** — The UI is separate, so that a new UI with new, more or changed logic ships easily. A design tool is used later.
-- **D-05** — The microphone hears each person near it.
-- **D-06** — The app gives access to an agent that can reach private data of the user. In wrong hands it can cause harm.
+- **D-06** — The microphone hears each person near it.
+- **D-07** — The app gives access to an agent that can reach private data of the user. In wrong hands it can cause harm.
 
 ## 7. Constraints
 

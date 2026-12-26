@@ -87,6 +87,8 @@
 | D-02 | QAS-005 |
 | D-03 | QAS-003, QAS-004 |
 | D-04 | QAS-006 |
+| D-06 | none |
+| D-07 | none |
 | C-01 | QAS-003 |
 | C-02 | none |
 | C-03 | none |

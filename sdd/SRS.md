@@ -4,6 +4,30 @@
 
 **Requirement format:** Structured
 
+## Terms
+
+- **App, system:** the Android app of Voice Code.
+- **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service.
+- **Owner:** the person who builds the app, installs it with adb and puts the local configuration file onto the phone.
+- **User:** as in the requirements of the project gustav_voice_code.
+- **Agent session, agent chat:** as in the requirements of the project gustav_voice_code.
+- **Guard:** the guard of the spoken commands of the service, as in the requirements of the project gustav_voice_code.
+- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
+- **Connection:** only the network link: the app in the LiveKit room of its user.
+- **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
+- **View:** a screen of the app with one purpose: Conversation, Commands or Settings.
+- **Car view:** the view Conversation on the car screen of Android Auto.
+- **Hello:** the first call of the app to the service after each join of the room.
+- **Replay:** the service speaks a reply or a notice again.
+- **Voice:** the audio in both directions: the audio of the microphone to the service and the speech of the service. The user switches it on or off.
+- **Call:** a phone call, a call of another app that takes the audio focus for a time, or another app that records for voice communication.
+- **Voice link:** the link of a Bluetooth device for the audio of a call (SCO). It can close while the device stays connected.
+- **Voice gate:** decides if the audio of the microphone goes out. It is closed during a call.
+- **Rejoin:** a new login and a new join of the room after the connection ended without a request of the user.
+- **Local file:** the configuration file `config.json` in the folder of the app on the phone. It holds the values that differ from the default values.
+- **Design file:** the Figma file `figma/design.fig`. It gives the look of the views.
+- **Tone:** the colour of the background of the view Conversation for a state.
+
 ---
 
 ## 1. Connection
@@ -14,7 +38,7 @@
 
 - **Trigger:** The user selects Connect (UI-01).
 - **Basic Flow:**
-  1. The app shall send a login with the user ID and the password of the configuration to SERVICE_URL (empty) (service REQ-169).
+  1. The app shall send a login with the user ID and the password of the configuration to SERVICE_URL (empty) (gustav_voice_code:REQ-169).
   2. The app shall join the LiveKit room of the answer with its token.
   3. The app shall send Hello.
   4. After the answer of the service to Hello, the app shall switch the audio on: the audio mode for calls (REQ-008), the audio device (REQ-010) and the recording of the microphone. It shall publish the audio of the microphone.
@@ -66,7 +90,7 @@
 
 #### REQ-005 — Replaced by a second device
 
-- **Trigger:** The service ends the connection because a second device of the same user joined (service REQ-172).
+- **Trigger:** The service ends the connection because a second device of the same user joined (gustav_voice_code:REQ-172).
 - **Basic Flow:** The app shall show "replaced by another device" and end the connection as REQ-002 says. It shall not try to connect again.
 
 ### 1.3 Background
@@ -122,7 +146,7 @@
 - **Trigger:** The user switches the microphone or the voice on or off (UI-01, REQ-006).
 - **Basic Flow:**
   1. Microphone off or on → the app shall mute or unmute its audio track. The connection and the speech of the replies continue.
-  2. Voice off → the app shall stop the audio in both directions: no audio of the microphone, no speech, no audio of the service, no audio mode for calls, no audio focus and no voice link of a Bluetooth device. The volume keys of the device then change the media volume. The connection, the content of the views and typed commands shall continue. The app shall tell the service to drop the speech of this time (service REQ-191).
+  2. Voice off → the app shall stop the audio in both directions: no audio of the microphone, no speech, no audio of the service, no audio mode for calls, no audio focus and no voice link of a Bluetooth device. The volume keys of the device then change the media volume. The connection, the content of the views and typed commands shall continue. The app shall tell the service to drop the speech of this time (gustav_voice_code:REQ-191).
   3. Voice on → the app shall start the audio again with the earlier audio device (REQ-010). The microphone shall follow its setting. The app shall speak nothing of the time with the voice off.
 - **Alternative Flow:**
   - The voice is off, or a call is active → the user can change the setting of the microphone. It applies when the voice is on again and the call ended.
@@ -156,8 +180,8 @@
   - The app shall use the Bluetooth device again when: the device connects again; Android reports the voice link open; or the user selects the device, or Automatic if it is the first device of the order.
   - The user wants to move the Bluetooth device in use to another host → the user switches the voice off (REQ-007), or selects another device: the voice link closes at once.
   - The user ends the call with the button of the car or of the headset → the app shall switch the voice off as REQ-007 says. The connection stays. The user can switch the voice on again.
-  - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall ask one more time by itself (START_RESTORE_WAITS), then leave the device alone and mark it with "no voice link".
-  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The settings of the user do not change. The app shall tell the service the start and the end of the call (service REQ-191): the service drops the speech of this time. The texts show in the view, and the app does not speak them after the call.
+  - An end of a voice link that belongs to an earlier link, or that comes before the new link was open, is not a loss of the link. A voice link that does not open when the audio starts → the app shall ask one more time by itself after START_RESTORE_WAITS (1 s), then leave the device alone and mark it with "no voice link".
+  - A call has the audio of the phone: a phone call (the audio modes ringtone, in call and call screening), a call of another app that takes the audio focus for a time, or another app that records for voice communication → the app shall send no audio of the microphone to the service, play no speech of the service, and select no device until the end of the call. The settings of the user do not change. The app shall tell the service the start and the end of the call (gustav_voice_code:REQ-191): the service drops the speech of this time. The texts show in the view, and the app does not speak them after the call.
   - Another app takes the audio focus with no end, e.g. a music player → this is no call: the microphone stays on. The app shall not take the focus back at a rejoin or at the end of a call: the music of the user goes on. The app asks for the audio focus only when it switches the audio on (REQ-001).
   - Another app records for voice communication → this is a call, also while the microphone of the app is off. The recording of the app itself shall not count: a start or a stop of the own recording, e.g. at a mute, shall not close or open the voice gate. The app takes a recording of another app, and its end, as a fact after OTHER_RECORDING_WAIT (500 ms). If another app already records when the app switches the audio on, the app shall take this as a call at once, with no wait: no audio of the microphone shall go out before this first check.
   - A call ends, and a Bluetooth device was in use at its start, or its voice link closed because of the call → the app shall use the Bluetooth device again by itself, with a maximum of three tries. The device is gone → the app uses the automatic order.
@@ -170,7 +194,7 @@
 
 #### REQ-016 — Live content only
 
-- **Basic Flow:** The app shall show only content of the current connection. It shall store no content of the conversation on the phone. The service gives the history at each connect (service REQ-184).
+- **Basic Flow:** The app shall show only content of the current connection. It shall store no content of the conversation on the phone. The service gives the history at each connect (gustav_voice_code:REQ-184).
 - **Alternative Flow:** No connection → the views show no live content. In the state "reconnecting", the views keep the content of the last connection until the next connect replaces it. The view Settings stays available. The list of the audio devices has the devices only during a connection; with the voice off, the user cannot select one.
 
 #### REQ-017 — Conversation entries
@@ -181,7 +205,7 @@
 #### REQ-018 — Typed command
 
 - **Trigger:** The user sends a text in the view Conversation (UI-01).
-- **Basic Flow:** The app shall send the text as a typed command (service REQ-177). It shall show the result of the delivery at the entry only for a command that waits, and for a command that failed, with the reason. A command that the service accepted has no caption.
+- **Basic Flow:** The app shall send the text as a typed command (gustav_voice_code:REQ-177). It shall show the result of the delivery at the entry only for a command that waits, and for a command that failed, with the reason. A command that the service accepted has no caption.
 - **Alternative Flow:** No connection → the app does not send the text and keeps it in the field.
 
 #### REQ-036 — Hardware keyboard
@@ -203,7 +227,7 @@
 - **Trigger:** The user selects the icon Copy or the icon Replay at a reply or a notice, also at one of the history (UI-01).
 - **Basic Flow:**
   1. Copy → the app shall put the text of the entry into the clipboard of the phone, without the marks of Markdown (REQ-017). A list item starts with a bullet or its number.
-  2. Replay → the app shall tell the service to speak the entry again (service REQ-193). The replay takes its turn in the queue of the speech. While it plays or waits, the app shall show the icon Stop at the entry.
+  2. Replay → the app shall tell the service to speak the entry again (gustav_voice_code:REQ-193). The replay takes its turn in the queue of the speech. While it plays or waits, the app shall show the icon Stop at the entry.
 - **Alternative Flow:**
   - The user selects Stop → the replay ends at once.
   - The user selects Replay at another entry → the earlier replay ends.
@@ -233,10 +257,10 @@
 
 #### REQ-021 — Commands
 
-- **Basic Flow:** The app shall show the commands of the conversation in the view Commands, as the service gives them (service REQ-178). The user runs a command with a touch. The app shows the output lines and the choices of the next step. A choice that needs a value gets a field.
-- The commands include the agent commands and the agent chat commands: Agent, New chat, Chats and Delete chat (service REQ-141, REQ-160, REQ-188, REQ-189, REQ-196).
+- **Basic Flow:** The app shall show the commands of the conversation in the view Commands, as the service gives them (gustav_voice_code:REQ-178). The user runs a command with a touch. The app shows the output lines and the choices of the next step. A choice that needs a value gets a field.
+- The commands include the agent commands and the agent chat commands: Agent, New chat, Chats and Delete chat (gustav_voice_code:REQ-141, gustav_voice_code:REQ-160, gustav_voice_code:REQ-188, gustav_voice_code:REQ-189, gustav_voice_code:REQ-196).
 - The view starts empty at each connect.
-- Only an administrator at the service gets the global commands (service REQ-167).
+- Only an administrator at the service gets the global commands (gustav_voice_code:REQ-167).
 
 #### REQ-037 — Car view
 
@@ -290,17 +314,17 @@
 
 ## User interface
 
-The views follow the principles of the user interface of the SRS of the project gustav_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has three views. A bar gives the views Conversation, Commands and Settings: at the bottom, or at the left side when the window is wider than high. The content of Commands and Settings is the same in both layouts. The app has no view of the log of the service.
+The views follow the principles of the user interface of the requirements of the project gustav_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has three views. A bar gives the views Conversation, Commands and Settings: at the bottom, or at the left side when the window is wider than high. The content of Commands and Settings is the same in both layouts. The app has no view of the log of the service.
 
 ### UI-01 — Conversation
 
 - **Purpose:** Connect, speak and type commands, and follow the conversation.
 - **Shows:** The state of the connection and of the conversation (REQ-019). The conversation entries, the newest at the bottom; the replies and the notices as Markdown (REQ-017). The settings and the facts of the microphone and of the voice (REQ-007). The lists of the microphones and of the output devices with the choice of the user, the device in use, and the mark "no voice link" (REQ-010). The background in the tone of the state (REQ-029). That the app waits for the network, when it makes no timed try to connect (REQ-004). The note that the voice went off without replies (REQ-032).
 - **Actions:**
-  - Connection button: Connect → the unlock (REQ-031), login, join and the content of the start (REQ-001, REQ-003; service REQ-169, REQ-184); Disconnect → the connection ends (REQ-002).
-  - Microphone → mute or unmute (REQ-007; service REQ-175).
+  - Connection button: Connect → the unlock (REQ-031), login, join and the content of the start (REQ-001, REQ-003; gustav_voice_code:REQ-169, gustav_voice_code:REQ-184); Disconnect → the connection ends (REQ-002).
+  - Microphone → mute or unmute (REQ-007; gustav_voice_code:REQ-175).
   - Voice → the audio in both directions goes off or on (REQ-007).
-  - Send a typed command → a new entry with its delivery result (REQ-018; service REQ-177).
+  - Send a typed command → a new entry with its delivery result (REQ-018; gustav_voice_code:REQ-177).
   - The keys of a hardware keyboard → the focus, the send, a new line and the cursor of the command field (REQ-036).
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
@@ -310,10 +334,10 @@ The views follow the principles of the user interface of the SRS of the project 
 ### UI-02 — Commands
 
 - **Purpose:** Control the conversation and maintain the service.
-- **Shows:** The commands of the conversation, the output of the last command and its choices (REQ-021; service REQ-178).
+- **Shows:** The commands of the conversation, the output of the last command and its choices (REQ-021; gustav_voice_code:REQ-178).
 - **Actions:**
-  - Select a command → the output and the choices (service REQ-057, REQ-141, REQ-153, REQ-160, REQ-188).
-  - Select a choice, with a value if it needs one → the next output (service REQ-064 to REQ-066, REQ-189).
+  - Select a command → the output and the choices (gustav_voice_code:REQ-057, gustav_voice_code:REQ-141, gustav_voice_code:REQ-153, gustav_voice_code:REQ-160, gustav_voice_code:REQ-188).
+  - Select a choice, with a value if it needs one → the next output (gustav_voice_code:REQ-064 to gustav_voice_code:REQ-066, gustav_voice_code:REQ-189).
   - Back (`0`) → the step before.
 - **Feedback:** The output lines of the service. An error line of the service.
 - **Realization:** A screen of the app, with a button for each command and each choice, in the tokens of the design file.
@@ -364,8 +388,8 @@ The layers above use auto layout where the app reads a gap, a padding or a direc
 
 | Story | Requirements |
 | --- | --- |
-| S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, UI-01, UI-02, UI-04 |
-| no story | none |
+| S-01 | REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, UI-01, UI-02, UI-04 |
+| no story | REQ-031, REQ-032, REQ-033, REQ-034, REQ-035, REQ-036, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030 |
 
 ---
 
@@ -396,3 +420,5 @@ None.
 | BACKGROUND_TIME_MAX | 60 | min | `background_time_max_min` | Time in the background until the app disconnects; 1 to 240. It applies at once |
 | UNLOCK_VALID_TIME | 30 | min | — | Time in which a successful unlock approves each later request for the lock |
 | UNLOCK_RENEW_TIME | 12 | h | — | Time after the last unlock at which a connected app asks for the lock again |
+| START_RESTORE_WAITS | 1 | s | — | Wait before the one new try to open a voice link that did not open at the start of the audio; no try follows it |
+| OTHER_RECORDING_WAIT | 500 | ms | — | Time that the reports must show a recording of another app, or its end, before the call machine takes it |

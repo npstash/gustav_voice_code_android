@@ -2,21 +2,22 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **App, system:** the Android app of Voice Code.
+- **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service.
+- **Owner:** the person who builds the app, installs it with adb and puts the local configuration file onto the phone.
+- **User:** as in the requirements of the project gustav_voice_code.
+- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
+- **Connection:** only the network link: the app in the LiveKit room of its user.
+- **View:** a screen of the app with one purpose: Conversation, Commands or Settings.
+- **UI module:** a Gradle module that draws the views from their states and sends the actions of the user.
+
 ## 1. Goal and context
 
 - **Problem:** The owner speaks to the coding agent of Voice Code through the Discord app. Discord gives no own views for the conversation and the commands. The owner has no control of the audio path, the echo and the audio devices.
 - **Why now:** PRD-OI-01
 - **Vision:** An own phone app speaks with Voice Code over WebRTC, hands-free in the car. It has views for the conversation and the commands.
-
-### Terms
-
-- **App, system:** the Android app of Voice Code.
-- **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service. A requirement of the service has the prefix "service".
-- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
-- **Connection:** only the network link: the app in the LiveKit room of its user.
-- **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
-- **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
-- **Agent session, agent chat, user:** as in the requirements of the project gustav_voice_code.
 
 ## 2. Target group
 
@@ -35,7 +36,7 @@
 
 ### In scope
 
-- An Android app for one phone of each user, with four views: conversation, commands, devices and settings. It has no view of the log of the service.
+- An Android app for one phone of each user, with three views: conversation, commands and settings. The lists of the audio devices are in the views conversation and settings. It has no view of the log of the service.
 - Login with a user ID and a password at the front end livekit_bot of Voice Code. Audio and content go through a LiveKit room.
 - The speech of the replies, made by the service.
 - Operation in the background with the screen off, and a reconnect after a network change.
@@ -63,13 +64,13 @@ As a user, I talk hands-free with a coding agent through my own Android app, als
 - **D-02** — The user speaks commands and hears replies without hands and without a screen, also in a car.
 - **D-03** — The connection stays up in the background and over network changes.
 - **D-04** — The UI is separate, so that a new UI with new, more or changed logic ships easily. A design tool is used later.
-- **D-05** — The tests of the logic of the app run without a device.
 
 ## 7. Constraints
 
 - **C-01** — The app is the front end of Voice Code. It uses the service only through its login endpoint and its room protocol. The conversation, its history and its logic are in the service.
 - **C-02** — The app runs on Android 14 and later.
 - **C-03** — The owner installs the app with adb. The app is in no store.
+- **C-04** — The automatic tests run on a GitHub runner. It has no Android device and no emulator.
 
 ## 8. Open issues
 

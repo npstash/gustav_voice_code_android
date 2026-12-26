@@ -186,7 +186,7 @@ case "$command" in
         setup_roundtrip || status=$?
         (cd "$dir" && "$roundtrip_python" -m mypy --config-file tests/roundtrip/mypy.ini) || status=$?
         # The line coverage of the JVM tests is in .local_assets/coverage/, of the tests of the design tool in
-        # .local_assets/coverage/design/: html/index.html and a report for programs.
+        # .local_assets/coverage/design/: html/index.html and a report for programs. The file summary.txt has both.
         mkdir -p "$assets/coverage/design"
         # The design tool: its static analysis, its tests, and the check that theme/tokens.json agrees with the design.
         setup_design || status=$?
@@ -195,6 +195,9 @@ case "$command" in
             --cov="$dir/design/src" --cov-report=term --cov-report="html:$assets/coverage/design/html" \
             --cov-report="json:$assets/coverage/design/coverage.json") || status=$?
         design import --check || status=$?
+        # One report with the line coverage of the two test runs: the project, each folder and each file.
+        "$design_python" "$dir/utils/coverage_summary.py" --root "$dir" --jvm "$assets/coverage/coverage.xml" \
+            --python "$assets/coverage/design/coverage.json" --output "$assets/coverage/summary.txt" || status=$?
         exit "$status" ;;
     lint)
         setup

@@ -6,7 +6,7 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | da53fa2a9b30 |
+| Commit | f44e01a2b9de |
 | Version of the app | 0.6.1 |
 | Date of the test run | 2026-12-26 |
 | Build | With the module `car_projection`: the library file of the Gustav Android Auto SDK 0.1.0 was present |

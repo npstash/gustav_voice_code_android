@@ -4,19 +4,13 @@
 
 ## Terms
 
-- **App, system:** the Android app of Voice Code.
 - **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service.
-- **User:** as in the requirements of the project gustav_voice_code.
-- **Agent session, agent chat:** as in the requirements of the project gustav_voice_code.
+- **Agent session:** as in the requirements of the project gustav_voice_code.
 - **Guard:** the guard of the spoken commands of the service, as in the requirements of the project gustav_voice_code.
 - **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
 - **Connection:** only the network link: the app in the LiveKit room of its user.
-- **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
 - **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
-- **View:** a screen of the app with one purpose: Conversation, Commands or Settings.
 - **Car view:** the view Conversation on the car screen of Android Auto.
-- **UI module:** a Gradle module that draws the views from their states and sends the actions of the user.
-- **Port:** an interface that the module `core` needs from outside. The modules `transport` and `app` implement it.
 - **Hello:** the first call of the app to the service after each join of the room.
 - **Welcome:** the answer of the service to Hello. It starts the content of the views.
 - **Load:** the content that the service gives after one Welcome. Each Welcome gives the number of its load, and each content item has this number.
@@ -26,8 +20,10 @@
 - **Call:** a phone call, a call of another app that takes the audio focus for a time, or another app that records for voice communication.
 - **Voice link:** the link of a Bluetooth device for the audio of a call (SCO). It can close while the device stays connected.
 - **Voice gate:** decides if the audio of the microphone goes out. It is closed during a call.
+- **Settle time:** the time CALL_WINDOW in which the end of a voice link is not an action of the user.
 - **Rejoin:** a new login and a new join of the room after the connection ended without a request of the user.
 - **Full reconnect:** a reconnect of the LiveKit SDK that gives the events reconnecting and reconnected, and makes a new connection.
+- **Idle state:** the state in which the app makes no timed try to connect. The wake lock is released, and the notification says that the app waits for the network.
 - **Local file:** the configuration file `config.json` in the folder of the app on the phone. It holds the values that differ from the default values.
 - **Design file:** the Figma file `figma/design.fig`. It gives the look of the views.
 - **Design tool:** the program in `design/` that reads the design file and writes `theme/tokens.json`.

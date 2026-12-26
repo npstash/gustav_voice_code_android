@@ -4,14 +4,10 @@
 
 ## Terms
 
-- **App, system:** the Android app of Voice Code.
 - **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service.
-- **Owner:** the person who builds the app, installs it with adb and puts the local configuration file onto the phone.
-- **User:** as in the requirements of the project gustav_voice_code.
+- **Owner:** the person who installs the app with adb and puts the local configuration file onto the phone.
 - **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
 - **Connection:** only the network link: the app in the LiveKit room of its user.
-- **View:** a screen of the app with one purpose: Conversation, Commands or Settings.
-- **UI module:** a Gradle module that draws the views from their states and sends the actions of the user.
 
 ## 1. Goal and context
 
@@ -36,7 +32,7 @@
 
 ### In scope
 
-- An Android app for one phone of each user, with three views: conversation, commands and settings. The lists of the audio devices are in the views conversation and settings. It has no view of the log of the service.
+- An Android app for one phone of each user, with four views: conversation, commands, devices and settings. It has no view of the log of the service.
 - Login with a user ID and a password at the front end livekit_bot of Voice Code. Audio and content go through a LiveKit room.
 - The speech of the replies, made by the service.
 - Operation in the background with the screen off, and a reconnect after a network change.

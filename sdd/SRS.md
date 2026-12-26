@@ -6,16 +6,13 @@
 
 ## Terms
 
-- **App, system:** the Android app of Voice Code.
 - **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service.
-- **Owner:** the person who builds the app, installs it with adb and puts the local configuration file onto the phone.
-- **User:** as in the requirements of the project gustav_voice_code.
-- **Agent session, agent chat:** as in the requirements of the project gustav_voice_code.
+- **Owner:** the person who installs the app with adb and puts the local configuration file onto the phone.
+- **Agent chat:** as in the requirements of the project gustav_voice_code.
 - **Guard:** the guard of the spoken commands of the service, as in the requirements of the project gustav_voice_code.
 - **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
 - **Connection:** only the network link: the app in the LiveKit room of its user.
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
-- **View:** a screen of the app with one purpose: Conversation, Commands or Settings.
 - **Car view:** the view Conversation on the car screen of Android Auto.
 - **Hello:** the first call of the app to the service after each join of the room.
 - **Replay:** the service speaks a reply or a notice again.
@@ -388,8 +385,8 @@ The layers above use auto layout where the app reads a gap, a padding or a direc
 
 | Story | Requirements |
 | --- | --- |
-| S-01 | REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, UI-01, UI-02, UI-04 |
-| no story | REQ-031, REQ-032, REQ-033, REQ-034, REQ-035, REQ-036, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030 |
+| S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, UI-01, UI-02, UI-04 |
+| no story | none |
 
 ---
 

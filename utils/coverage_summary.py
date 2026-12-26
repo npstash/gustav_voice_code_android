@@ -47,14 +47,19 @@ def source_path(root: Path, package: str, name: str) -> str:
 def jvm_lines(root: Path, report: Path) -> dict[str, Lines]:
     """Reads the lines of each source file from the XML report of Kover."""
     files: dict[str, Lines] = {}
-    for package in ElementTree.parse(report).getroot().iter("package"):
-        for source in package.iter("sourcefile"):
-            for counter in source.findall("counter"):
-                if counter.get("type") == "LINE":
-                    covered: int = int(counter.get("covered", "0"))
-                    missed: int = int(counter.get("missed", "0"))
-                    path: str = source_path(root=root, package=package.get("name", ""), name=source.get("name", ""))
-                    files[path] = Lines(covered=covered, total=covered + missed)
+    for package in ElementTree.parse(source=report).getroot().iter(tag="package"):
+        for source in package.iter(tag="sourcefile"):
+            for counter in source.findall(path="counter"):
+                if counter.get(key="type") == "LINE":
+                    covered: int = int(counter.get(key="covered", default="0"))
+                    missed: int = int(counter.get(key="missed", default="0"))
+                    path: str = source_path(
+                        root=root, package=package.get(key="name", default=""), name=source.get(key="name", default="")
+                    )
+                    # Two files of the build can get the same path: their lines add up.
+                    files[path] = files.get(path, Lines(covered=0, total=0)).plus(
+                        other=Lines(covered=covered, total=covered + missed)
+                    )
     return files
 
 
@@ -75,8 +80,8 @@ def python_lines(root: Path, report: Path) -> dict[str, Lines]:
     return files
 
 
-def summary_lines(files: dict[str, Lines]) -> list[str]:
-    """Gives the lines of the report: the project, each top folder, then each file."""
+def summary_rows(files: dict[str, Lines]) -> list[tuple[str, Lines]]:
+    """Gives the rows of the report: the project, each top folder, then each file."""
     project: Lines = Lines(covered=0, total=0)
     folders: dict[str, Lines] = {}
     for path, lines in files.items():
@@ -86,22 +91,35 @@ def summary_lines(files: dict[str, Lines]) -> list[str]:
     rows: list[tuple[str, Lines]] = [("Project", project)]
     rows += sorted(folders.items())
     rows += sorted(files.items())
-    return [f"{scope}\t{lines.percent()}\t{lines.covered}/{lines.total}" for scope, lines in rows]
+    return rows
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+@dataclass(frozen=True)
+class Arguments:
+    root: Path
+    jvm: Path
+    python: Path
+    output: Path
+
+
+def parse_arguments() -> Arguments:
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="the root of the repository")
     parser.add_argument("--jvm", type=Path, required=True, help="the XML report of Kover")
     parser.add_argument("--python", type=Path, required=True, help="the JSON report of coverage.py")
     parser.add_argument("--output", type=Path, required=True, help="the file of the report")
-    arguments = parser.parse_args()
-    root: Path = arguments.root.resolve()
-    files: dict[str, Lines] = jvm_lines(root=root, report=arguments.jvm)
-    files.update(python_lines(root=root, report=arguments.python))
-    rows: list[str] = summary_lines(files=files)
-    arguments.output.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    print(f"Line coverage of all test runs: {rows[0].split(chr(9))[1]}. The report is {arguments.output}")
+    values: argparse.Namespace = parser.parse_args()
+    return Arguments(root=values.root.resolve(), jvm=values.jvm, python=values.python, output=values.output)
+
+
+def main() -> int:
+    arguments: Arguments = parse_arguments()
+    files: dict[str, Lines] = jvm_lines(root=arguments.root, report=arguments.jvm)
+    files.update(python_lines(root=arguments.root, report=arguments.python))
+    rows: list[tuple[str, Lines]] = summary_rows(files=files)
+    text: str = "".join(f"{scope}\t{lines.percent()}\t{lines.covered}/{lines.total}\n" for scope, lines in rows)
+    arguments.output.write_text(data=text, encoding="utf-8")
+    print(f"Line coverage of all test runs: {rows[0][1].percent()}. The report is {arguments.output}")
     return 0
 
 

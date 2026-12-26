@@ -1,12 +1,22 @@
-# Product Requirements Document (Living PRD) — Voice Code Android app
+# Product Requirements Document (PRD) — Voice Code Android app
 
-Change the stable core of this document only through a pull request. User stories are GitHub Issues. They are linked below.
+**SDD template version:** 2
 
 ## 1. Goal and context
 
 - **Problem:** The owner speaks to the coding agent of Voice Code through the Discord app. Discord gives no own views for the conversation and the commands. The owner has no control of the audio path, the echo and the audio devices.
-- **Why now:** **MISSING:** the reason to do this now.
+- **Why now:** PRD-OI-01
 - **Vision:** An own phone app speaks with Voice Code over WebRTC, hands-free in the car. It has views for the conversation and the commands.
+
+### Terms
+
+- **App, system:** the Android app of Voice Code.
+- **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service. A requirement of the service has the prefix "service".
+- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
+- **Connection:** only the network link: the app in the LiveKit room of its user.
+- **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
+- **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
+- **Agent session, agent chat, user:** as in the requirements of the project gustav_voice_code.
 
 ## 2. Target group
 
@@ -18,8 +28,8 @@ Change the stable core of this document only through a pull request. User storie
 
 | Metric | Current state | Target |
 | :-: | :-: | :-: |
-| Audio round trip on Wi-Fi and on a mobile network | 416 ms on the target device (version 0.1.8). **MISSING:** a measurement for each of the two networks | QAS-001 |
-| A drive with commands over the car audio, with no echo command | **MISSING:** a test in the car | QAS-005 |
+| Audio round trip on Wi-Fi and on a mobile network | 416 ms on the target device (version 0.1.8). PRD-OI-02 | A maximum of 500 ms on each of the two networks |
+| A drive with commands over the car audio, with no echo command | PRD-OI-03 | 0 commands from the echo of the replies |
 
 ## 4. Scope
 
@@ -41,25 +51,28 @@ Change the stable core of this document only through a pull request. User storie
 - The design in a design tool. The app only gives the interface for it.
 - Other platforms than Android 14 and later.
 
-## 5. Functional requirements
+## 5. User stories
 
-Write the required behaviour of the system as requirements in [SRS.md](SRS.md).
+### S-01 — Hands-free talk with a coding agent
 
-## 6. Non-functional requirements
+As a user, I talk hands-free with a coding agent through my own Android app, also while I drive.
 
-Write measurable quality attributes as scenarios in [QAS.md](QAS.md). Each line links to its QAS.
+## 6. Drivers
 
-- **Performance:** QAS-001, QAS-005
-- **Security:** Not applicable for the app. The login and the room are in the design of the project gustav_voice_code.
-- **Scalability:** Not applicable. Each app has one user.
-- **Availability:** QAS-003, QAS-004
-- **Modifiability:** QAS-006
-- **Testability:** QAS-008
+- **D-01** — The owner has no control of the audio path, the echo and the audio devices in the Discord app. The own app controls them.
+- **D-02** — The user speaks commands and hears replies without hands and without a screen, also in a car.
+- **D-03** — The connection stays up in the background and over network changes.
+- **D-04** — The UI is separate, so that a new UI with new, more or changed logic ships easily. A design tool is used later.
+- **D-05** — The tests of the logic of the app run without a device.
 
-## 7. User stories (living layer — GitHub Issues)
+## 7. Constraints
 
-Add them progressively. Each entry links to its issue.
+- **C-01** — The app is the front end of Voice Code. It uses the service only through its login endpoint and its room protocol. The conversation, its history and its logic are in the service.
+- **C-02** — The app runs on Android 14 and later.
+- **C-03** — The owner installs the app with adb. The app is in no store.
 
-| # | Story | Requirements | Link |
-| :-: | :-: | :-: | :-: |
-| 1 | As a user, I talk hands-free with a coding agent through my own Android app, also while I drive. | REQ-001 to REQ-027 | — |
+## 8. Open issues
+
+- **PRD-OI-01** — The reason to do this now.
+- **PRD-OI-02** — A measurement of the audio round trip for each of the two networks.
+- **PRD-OI-03** — A test in the car.

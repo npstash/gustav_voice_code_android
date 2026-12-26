@@ -1,32 +1,151 @@
 # Design — Voice Code Android app
 
-The full view of the architecture. This is the source of truth for the intended architecture. For the reasons, see the [ADL](ADL.md). The structure follows the C4 model, levels 1 to 3.
+**SDD template version:** 2
 
-Diagrams are Mermaid `flowchart` with C4 conventions. Values are uppercase names. Their defaults are in [Default values](#12-default-values), in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md#default-values), or in the design of the project that defines them.
+## 1. Constraints
 
-The app uses one service of another project, only through its API: Voice Code (the design of the project gustav_voice_code). The app uses its login endpoint and its room protocol. Caddy and a LiveKit server of the target host of Voice Code carry them.
+### 1.1 Design constraints
 
-## 1. Overview
+- **DC-01** — The code is Kotlin. The minimum is Android 14 (API 34), and the target is API 36.
+- **DC-02** — The app uses the LiveKit Android SDK `io.livekit:livekit-android` 2.32.0. ICE over TCP fails with it: the media path is UDP only.
+- **DC-03** — The APK of a release is a debug build with the signature of the release key.
+- **DC-04** — The build tools are inside the repository, in the gitignored `.local_assets/`. Nothing is installed globally.
 
-The app is the Android front end of Voice Code. The user speaks to a coding agent through a LiveKit room and hears the reply. The app shows the conversation and the commands of Voice Code, and selects the audio device. The app holds no logic of the conversation: the service has it. The logic of the views is in a module with no Android UI. Thus a new UI can be added.
+### 1.2 Constraint map
 
-## 2. Architectural drivers
+| Constraint | DESIGN items |
+| --- | --- |
+| C-01 | AC-02, 3, 6.1 |
+| C-02 | DC-01, 9.1 |
+| C-03 | KF-12, 6.1, 9 |
+| DC-01 | 4, 5.1, 9 |
+| DC-02 | AC-01, 6.1, 9.2 |
+| DC-03 | 9 |
+| DC-04 | 9 |
 
-- Functional requirements: [SRS.md](SRS.md). Main features: connection (1), audio (2), content (3), configuration (4).
-- Quality attributes: [QAS.md](QAS.md). Main drivers:
-  - audio round trip (QAS-001), echo (QAS-005);
-  - network change and screen off (QAS-003, QAS-004);
-  - a new UI (QAS-006), tests without a device (QAS-008).
-- Constraints:
-  - Kotlin. Minimum Android 14 (API 34), target API 36.
-  - The LiveKit Android SDK `io.livekit:livekit-android` 2.32.0. ICE over TCP fails with it: the media path is UDP only.
-  - The owner's requirements: the UI is separate, so that a new UI with new, more or changed logic ships easily; a design tool is used later.
-  - A debug build, installed with adb. The APK of a release is a debug build with the signature of the release key. No store.
-  - The build tools are inside the repository, in the gitignored `.local_assets/`. Nothing is installed globally.
+## 2. Architecture choices
+
+### AC-01 — Media over UDP, through a LiveKit server on the target host of the service
+
+- **Scenarios:** QAS-001
+- **Requirements:** REQ-008, REQ-011
+- **ADRs:** none
+
+The audio goes as WebRTC media over UDP between the app and the LiveKit server (DC-02). The LiveKit server runs on the target host of the service. Caddy carries only the login and the signalling: it is not in the media path. The app finds its public address with the STUN servers.
+
+```mermaid
+sequenceDiagram
+    participant DEV as Audio devices
+    participant APP as App
+    participant ST as STUN servers
+    participant LK as LiveKit server
+    APP->>ST: own public address, STUN
+    LK->>APP: audio of the room, UDP
+    APP->>DEV: playback, call mode
+    DEV->>APP: microphone audio, call mode
+    APP->>LK: audio of the track microphone, UDP
+```
+
+### AC-02 — The conversation is in the service, not in the connection
+
+- **Scenarios:** QAS-003
+- **Requirements:** REQ-004, REQ-016
+- **ADRs:** none
+
+The app holds no state of the conversation (C-01). After a change of the network, the LiveKit SDK resumes the connection, or the app logs in and joins again; a change of the network gives the login at once (KF-03). After each join the app sends Hello, and the service gives the content of the start. The agent session of the service does not depend on the connection.
+
+```mermaid
+sequenceDiagram
+    participant SYS as Android
+    participant NWW as network watch
+    participant SES as session
+    participant ROOM as room link
+    participant LK as LiveKit server
+    SYS->>NWW: the network changes
+    NWW->>SES: a change of the network, through NetworkWatch
+    SES->>ROOM: login, join and Hello, with no wait
+    ROOM->>LK: join, RPC voice_code.hello
+    LK-->>ROOM: Welcome and the start items of Voice Code
+    ROOM-->>SES: the same conversation and agent session
+```
+
+### AC-03 — The connection and the audio are in a foreground service
+
+- **Scenarios:** QAS-004
+- **Requirements:** REQ-006
+- **ADRs:** none
+
+The session, the room and the audio are objects of the process, not of the activity. A foreground service keeps the process while the app is connecting, connected or reconnecting, and holds a wake lock (section 5.1). The activity only shows the states: it can end while the service runs.
+
+```mermaid
+flowchart TD
+    FGS["foreground service"] -->|keeps the process, holds the wake lock| SES["session"]
+    SES -->|room and audio, through ServiceLink| ROOM["room link"]
+    ACT["activity"] -.->|collects the states, can end| VL["view logic"]
+    SES -->|changes of the connection state| VL
+```
+
+### AC-04 — Call mode with the echo cancellation of the device
+
+- **Scenarios:** QAS-005
+- **Requirements:** REQ-008
+- **ADRs:** none
+
+The audio devices of `transport` use the audio mode for calls from `Welcome` until the end of the connection: the echo cancellation and the noise suppression of the device take the speech of the service out of the audio of the microphone. A car with Bluetooth uses the hands-free profile. The app installs no processing of the microphone audio.
+
+```mermaid
+sequenceDiagram
+    participant SES as session
+    participant ROOM as room link
+    participant AUD as audio devices
+    participant SYS as Android
+    participant LK as LiveKit server
+    SES->>ROOM: start the audio, after Welcome
+    ROOM->>AUD: start
+    AUD->>SYS: audio mode for calls, device selection
+    SYS-->>ROOM: microphone audio, with the echo cancellation of the device
+    ROOM->>LK: audio of the track microphone
+```
+
+### AC-05 — The states and the actions are in core, the drawing is in ui
+
+- **Scenarios:** QAS-006
+- **Requirements:** none
+- **ADRs:** none
+
+The module `core` holds the state of each view and its actions. A UI module only draws a state and sends the actions (section 5.1.1). The module `app` selects the UI module with the Gradle property `uiModule`: one dependency. The modules `core` and `transport` depend on no UI module.
+
+```mermaid
+flowchart TD
+    APP["module app"] -->|uiModule| UI["module ui"]
+    APP -.->|uiModule, in place of ui| UI2["second UI module"]
+    UI -->|states and actions| CORE["module core"]
+    UI2 -->|states and actions| CORE
+    APP --> TR["module transport"]
+    TR --> CORE
+```
+
+### AC-06 — The module core has no Android and no transport
+
+- **Scenarios:** QAS-008
+- **Requirements:** none
+- **ADRs:** none
+
+The module `core` is a Kotlin JVM module. It depends on no Android library, no LiveKit library and no other module. It uses the transport and the phone only through its ports (section 6.2.1). A test gives a fake of each port, and runs on the JVM.
+
+```mermaid
+flowchart TD
+    subgraph CORE["module core"]
+        LOGIC["session, view logic, configuration, access"] --> PORTS["ports"]
+    end
+    TR["module transport"] -.->|implements| PORTS
+    APP["module app"] -.->|implements| PORTS
+    FAKES["fakes of the tests"] -.->|implement| PORTS
+```
 
 ## 3. System context (C4 level 1)
 
-System boundary: the app is inside the system. Voice Code, Caddy, the LiveKit server, the STUN servers, the Android system, Android Auto and the audio devices are outside.
+System boundary: the app is inside the system. Voice Code, Caddy, the LiveKit server, the STUN servers, Android, Android Auto and the audio devices are outside.
 
 ```mermaid
 flowchart TD
@@ -39,6 +158,7 @@ flowchart TD
     ST["STUN servers<br/><i>external system, public</i>"]
     DEV["Audio devices<br/><i>speaker, earpiece, wired headset, Bluetooth, car</i>"]
     AA["Android Auto<br/><i>external system, app of the phone with the car screen</i>"]
+    AND["Android<br/><i>external system, the system of the phone</i>"]
 
     U -->|speaks, listens, touches| S
     U -->|touches the car screen| AA
@@ -52,6 +172,9 @@ flowchart TD
     VC <-->|participant in the room| LK
     S -->|own address, STUN| ST
     S <-->|audio in call mode| DEV
+    S <-->|audio mode, audio focus, device events, network changes, lock, notifications| AND
+    classDef external stroke-dasharray: 4 3
+    class U,CA,VC,LK,AA external
 ```
 
 - **App user:** A user of the user store of Voice Code. Speaks, listens and uses the views.
@@ -61,6 +184,7 @@ flowchart TD
 - **LiveKit server:** Carries the audio and the data of the room.
 - **STUN servers:** The LiveKit SDK finds the public address of the phone with them.
 - **Audio devices:** The input and the output of the audio, selected in call mode.
+- **Android:** The system of the phone. It gives the audio mode, the audio focus, the events of the audio devices and of the network, the lock of the phone and the notifications (section 6.1).
 - **Android Auto:** Shows the car view of the app on the car screen, and gives it the touches of the user (section 6.1).
 
 ## 4. Containers (C4 level 2)
@@ -69,9 +193,11 @@ flowchart TD
 flowchart TD
     U["App user"]
     CA["Caddy<br/><i>external system</i>"]
-    VC["Voice Code, livekit_bot<br/><i>external system</i>"]
+    VC["Voice Code<br/><i>external system, front end livekit_bot</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
     AA["Android Auto<br/><i>external system</i>"]
+    AND["Android<br/><i>external system</i>"]
+    O["Owner at the PC"]
     subgraph S["Voice Code Android app"]
         APP["App<br/><i>Kotlin, Jetpack Compose, LiveKit Android SDK</i><br/>modules core, theme, background, ui, transport, car_projection, app"]
         CF[("config.json<br/><i>local configuration file</i>")]
@@ -89,11 +215,16 @@ flowchart TD
     LK <-->|room protocol| VC
     APP -->|reads, writes| CF
     APP -->|reads| DF
+    APP <-->|audio mode, audio focus, device events, network changes, lock, notifications| AND
+    O -->|installs the APK, adb| APP
+    O -->|puts the file, adb| CF
+    classDef external stroke-dasharray: 4 3
+    class U,CA,VC,LK,AA external
 ```
 
 | Container | Technology | Responsibility |
 | --- | --- | --- |
-| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the car view, the connection and the audio. |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the car view, the connection and the audio. The code is Kotlin, in one Gradle module for each part of section 5.1; the logic of the views is in the module `core`, which has no Android UI. |
 | `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
 | Default values | JSON file in the APK | The default value of each key (section 8.1). |
 
@@ -108,6 +239,7 @@ The app has six Gradle modules, and the module `car_projection` when the build h
 
 ```mermaid
 flowchart TD
+    subgraph APPC["App"]
     subgraph APPM["module app"]
         WIR["wiring<br/><i>AppGraph</i>"]
         FGS["foreground service<br/><i>VoiceService</i>"]
@@ -146,6 +278,7 @@ flowchart TD
         AOG["call gate"]
         CFS["config files"]
         NWW["network watch<br/><i>ConnectivityManager</i>"]
+    end
     end
 
     ACT -->|states and action functions| ENT
@@ -209,7 +342,7 @@ Module `core` (a Kotlin JVM module):
 | Part | Responsibility |
 | --- | --- |
 | ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog`, `DeviceLock`, `DisconnectAlert`, `AppExit` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
-| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (flow 7.1, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, flow 7.3). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` and gives them to the view logics (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
+| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (KF-01, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, KF-03). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` and gives them to the view logics (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
 | model | The content items as Kotlin types. The design of the project gustav_voice_code, section 8.9, gives their schemas. Parses each item. |
 | view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get each content item and each change of the connection state from the session. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
@@ -224,7 +357,7 @@ Module `transport` (an Android library module):
 | room link | The `Room` of the LiveKit SDK. Joins with the token, only at a `wss://` address; a join switches no audio on. A leave tells the audio devices that the room ended. When the session starts the audio after `Welcome`, it switches the audio devices on, makes the track `microphone`, switches it off, publishes it, and shows the mute at the publication: no audio leaves the phone before the session switches the microphone on. It calls the login client for the login. Keeps the track of the join: a mute always switches this track off, with or without a publication, and also mutes the publication `microphone` for the service. Keeps the track published after a full reconnect of the SDK (section 5.1.4). When the service leaves the room, it mutes the track at once and gives the event service left. When the service joins the room, it gives the event service joined. Subscribes the track `speech` only while the voice is on, also after a subscription of the SDK; without it the SDK plays nothing (REQ-007). Switches off the silence that the SDK plays as a call while no speech plays; the audio devices keep the audio mode for calls themselves. Plays the track `speech` on the audio device (REQ-011). Registers the text stream handler of the topic `voice_code.content`. It accepts a text stream only from LIVEKIT_IDENTITY (`voice_code.bot`), and gives the streams in the order in which the SDK gave them. The SDK 2.32.0 does not keep the order of the text streams of a topic: `core` puts the items in order. Performs the RPC calls to LIVEKIT_IDENTITY (`voice_code.bot`) of the service. Gives the room events to `core` as `ServiceLink` events. Mutes the track. |
 | audio devices | The audio mode for calls of the SDK, with the echo cancellation and the noise suppression of the device. Lists and selects the audio devices with the device switch of the SDK, and the hearing aids and the headsets that Android hides itself (section 5.1.5). Leaves out the devices that the user switched off. Gives each event of Android to the call audio machine and runs its effects. Implements `AudioDevices` (REQ-008, REQ-010). |
 | sound meter | Takes the audio of the microphone and the audio that the app plays, as the SDK gives them. For the microphone, it makes the level of 16 frequency bands for the flames. For the audio of the service, it makes the strength of the speech for the circle. It keeps no audio, and nothing of it goes to the service. Implements `SoundMeter` (REQ-029). |
-| call audio machine | Decides the audio of the call from a state and an event: when the audio is on, which device it uses, when the app asks for a voice link, and if a call of the system is active (section 5.1.5, flow 7.6). It has no Android type, no clock and no coroutine. |
+| call audio machine | Decides the audio of the call from a state and an event: when the audio is on, which device it uses, when the app asks for a voice link, and if a call of the system is active (section 5.1.5, KF-06). It has no Android type, no clock and no coroutine. |
 | network watch | Gives one item each time Android reports a new default network: the network returns or changes. It does not report the network of the start. Implements `NetworkWatch` (REQ-004). |
 | call gate | The implementation of `VoiceGate`: the gate is closed during a call of the system, and open at each other time. The audio devices set it from the view of the call audio machine (section 5.1.5). It installs no processing of the microphone audio. |
 | config files | Reads the default values from the APK and the local file `config.json`. Writes the local file. Reads and writes the file `devices.json` with the output devices that the app saw. An error of the local file is a result with its reason, not an exception (section 8.1). Implements `ConfigStore`. The file `defaults.json` is in the assets of this module. |
@@ -262,7 +395,7 @@ Module `app` (the Android application module):
 | Part | Responsibility |
 | --- | --- |
 | wiring | `AppGraph`: makes one object of each part for the process and gives the implementations of the ports to `AppCore`. The Gradle property `uiModule` selects the UI module: one dependency of the module. In a build with the car view, it gives the module `car_projection` its source at the start of the app (section 6.2.3). |
-| foreground service | `VoiceService`: a foreground service of the type `microphone`, or `phoneCall` while Android refuses the first type (section 5.1.6). It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (flow 7.3). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
+| foreground service | `VoiceService`: a foreground service of the type `microphone`, or `phoneCall` while Android refuses the first type (section 5.1.6). It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (KF-03). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
 | notification | The notification of the foreground service: the state of the connection, and the actions Disconnect, "Mute" or "Unmute", and "Voice off" or "Voice on" (REQ-006). The action "Voice on" is not there during a call. While the app makes no timed try: the text "No connection. Waits for the network" (REQ-004). |
 | activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. Its first start in the process starts the unlock. Its start makes the app visible. Its stop makes the app invisible only while the screen is on and not locked (REQ-034). |
 | access of the phone | Implements `DeviceLock` with `KeyguardManager` and `BiometricPrompt` of Android: a biometric (weak or strong) or the credential of the device. Each error of the prompt is a failed unlock; a wrong try is not. Implements `DisconnectAlert`: two falling tones of 250 ms each with the usage media, and a notification of the channel "Disconnect" with high importance. Implements `AppExit`: it finishes the activity, and the app stays in the recent apps. |
@@ -375,7 +508,7 @@ Section 11 gives the limits of these rules.
 #### 5.1.6 The life of the audio of the call
 
 - The audio of the call is: the audio mode for calls with the audio focus, the device selection with the voice link of a Bluetooth device (section 5.1.5), and the recording.
-- The SDK starts its audio handler when a room starts to connect, and stops it when the room ends. The app gives the SDK a handler that does nothing. The audio devices of `transport` own the device switch of the SDK (`AudioSwitchHandler`). The call audio machine says when it is on (flow 7.6).
+- The SDK starts its audio handler when a room starts to connect, and stops it when the room ends. The app gives the SDK a handler that does nothing. The audio devices of `transport` own the device switch of the SDK (`AudioSwitchHandler`). The call audio machine says when it is on (KF-06).
 - The recording of the SDK (WebRTC of the SDK fork, branch `m150_release`, in the library `android-prefixed` 150.7871.10):
   - The SDK starts its recorder when the room starts to send the track: `AudioState::AddSendingStream` starts the recording each time it does not run, and does not look at the mute. This is at the publish of the track, and again when a full reconnect of the SDK makes a new connection.
   - The SDK stops its recorder only in `WebRtcVoiceEngine::OnChannelMuteStateChange`, which runs at a change of the mute of the stream, and when the room sends the track no more. A track that is off already gives no such change. Seen on the S23 with the version 0.1.6: `ADM StopRecording` at a mute.
@@ -389,7 +522,7 @@ Section 11 gives the limits of these rules.
 - Android takes the audio mode for calls from an app that plays and records nothing for voice communication for about 6 s. The SDK has a workaround (`CommunicationWorkaround` of the SDK 2.32.0): a silent `AudioTrack` with the usage for voice communication. This track belongs to a room: it plays from the start of the connect of the room until the room is disconnected, and only while the playback of the SDK is stopped. The app does not change this. Not verified: that it has no effect that the user sees during a try that fails.
 - Between two rooms nothing of the SDK plays: `leave` disconnects and releases the room, and the next room starts its track only at its connect, after the wait and the login of the session. Seen on the S23 on 2026-12-16: the room ended at 01:08:43, Android set the mode to normal at 01:08:53 ("clear voip mode owner"), and the voice link of the headphones closed.
 - Thus the audio devices play their own silence while the app has no room: a looped `AudioTrack` of 100 ms with the usage for voice communication, the content type speech and the static mode, as the track of the SDK. It starts when the room ends and stops when the next room starts the audio, or when the audio goes off. It records nothing: Android shows no microphone sign. Seen on the S23 with the version 0.1.6: with this silence the mode stayed "in communication" for the whole AUDIO_KEEP_MAX (60 s) without a room.
-- A connection that ends with a rejoin leaves the room: the mode, the device and the voice link stay (REQ-004, flow 7.9). The track belongs to the room: the recording and the microphone sign of Android end with the room, and no audio goes out. The track of the next room starts them again after its `Welcome`. The next room asks again for a voice link that Android closes in this time (section 5.1.5).
+- A connection that ends with a rejoin leaves the room: the mode, the device and the voice link stay (REQ-004, KF-09). The track belongs to the room: the recording and the microphone sign of Android end with the room, and no audio goes out. The track of the next room starts them again after its `Welcome`. The next room asks again for a voice link that Android closes in this time (section 5.1.5).
 - If no room starts the audio in AUDIO_KEEP_MAX (60 s) after the app left the room, the audio goes off: the mode, the device selection and the voice link end. The session has no timer for it: its state stays `Reconnecting` and its tries go on. The next `Welcome` starts the audio as at a connect. The choice of the audio device is lost then.
 - A full reconnect of the SDK keeps the room: the audio mode, the device and the voice link stay. The track is off (section 5.1.4), and the session mutes it until the next `Welcome`. The new connection of the SDK starts the recorder again, and the app stops it while the track is off. SDK_RECONNECT_MAX (90 s) limits it; AUDIO_KEEP_MAX counts from the end of the room.
 - Disconnect, `Replaced` and `Failed` stop the audio at once.
@@ -398,7 +531,7 @@ Section 11 gives the limits of these rules.
   - Each time that the phone or the car shows the app, the app starts the service again. On the phone, the service gets the type `microphone` and keeps it until the end of the connection. In the car, Android gives the microphone back at this start; without it, the microphone stayed silent.
   - A call in the call system, with a notification in the style of a call too, does not give the microphone (tried on the S23 on 2026-12-24).
 - The phone shows the app only while its lock screen is off. Android starts the activity below the lock screen too, e.g. at the end of a phone call, and cancels a prompt there.
-- The wake lock is held from then until the service ends, also during the timed tries. It is released while the app makes no timed try (flow 7.3).
+- The wake lock is held from then until the service ends, also during the timed tries. It is released while the app makes no timed try (KF-03).
 - With the voice off, a rejoin starts no audio: the room gets the muted track, and the audio stays off.
 - A call of the system during a rejoin: the app sees it without a room, and the voice gate is closed when the next room connects.
 
@@ -414,7 +547,7 @@ Section 11 gives the limits of these rules.
 | Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It sets its participant attributes `voice_code.hold`, `voice_code.guard_enabled` and `voice_code.guard_phrase`. It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service. |
 
 - The schemas of the messages are in the design of the project gustav_voice_code, section 8.9. The module `core` has their Kotlin types.
-- The app sends Hello after each join (flow 7.1). It sends no other call before the answer `Welcome`.
+- The app sends Hello after each join (KF-01). It sends no other call before the answer `Welcome`.
 - The app sends Hello again after each event reconnected of the SDK: a reconnect of the SDK can be a new join at the server, and the service then waits for a Hello. A Hello that fails there gives a rejoin.
 - A full reconnect of the SDK that gives no event reconnected and no event disconnected for SDK_RECONNECT_MAX (90 s) ends the connection: the app leaves the room and logs in again (REQ-004).
 - The state `Connected` shows no reason of the state before it, e.g. "The service left the room". It shows only the functions that are off without a permission (REQ-003).
@@ -423,7 +556,7 @@ Section 11 gives the limits of these rules.
 - The service joins while the app is in the room: the app sends Hello, because the service sends nothing before it. During a reconnect of the SDK, the Hello after the reconnect does this.
 - The two events can come in the other order. If the service leaves less than SERVICE_RETURN_WAIT (5 s) after its join, the app sends Hello at once: an answer shows that the service is there; an error gives a new login.
 - An RPC error of the service gives its message in the view of the call.
-- The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (flow 7.8). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order.
+- The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (KF-08). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order.
 - The app sets all three attributes before each Hello: a new participant of the app has no attributes. The service applies them at each Hello and at each change after it. An empty value is no value.
 - The attributes `voice_code.guard_enabled` and `voice_code.guard_phrase` carry APP_GUARD and APP_GUARD_PHRASE (REQ-030): `true`, `false` or empty for `service`, and the phrase or empty. A change in the view Settings sets them at once during a connection.
 - The app sends `voice_code.replay` with the ID of a conversation entry and `active`. The item `state` shows the entry in the field `replay` while the replay plays or waits. A refused start gives its message at the entry. A service before the version 0.2.0 refuses the call.
@@ -437,6 +570,20 @@ Section 11 gives the limits of these rules.
 - The app makes the `request` IDs of the typed commands and of the command runs: a counter of the connection with a random prefix.
 - The app uses public STUN servers, as the default of the SDK.
 - A disconnect with the reason "duplicate identity" of the SDK is a replaced connection (REQ-005).
+- A gap in `seq` gives a WARNING in the logcat. The app continues.
+- A missing value of the configuration opens the view Settings with the reason at its key. A refused permission to record audio gives the state `Failed`. A refusal of another permission shows in the message of the state `Connected` (REQ-003).
+- The Connect of the user switches the microphone on (REQ-007). A rejoin and a reconnect of the SDK keep the last choice of the user. The room has no track `microphone` from the join until `Welcome`: a login, a join or a Hello that fails switches no audio on and starts no recording (section 5.1.6). The track is muted in the state `Reconnecting`. A mute of the user applies at once in each state with a room; an unmute applies in the state `Connected`.
+- The service makes the speech of the reply. The app plays the track `speech` of the service on the audio device (REQ-011).
+- After a try that fails, the app waits before the next login: REJOIN_INTERVAL (5 s), then two times the wait before, up to REJOIN_WAIT_MAX (30 s), or REJOIN_INTERVAL if it is longer. After a connection that ends, the same wait is the minimum time between the starts of two logins, also when each connect works and the connection ends at once.
+- A connection that worked for REJOIN_STABLE_TIME (30 s) or more gives the next login at once, and the next wait is REJOIN_INTERVAL (5 s) again.
+- A change of the network (`NetworkWatch`) ends a wait: the login comes at once. A change of the network during a try gives the next login with no wait. A Connect of the user during the tries starts nothing.
+- The timed tries end REJOIN_TIME_MAX (5 min) after the loss of the connection, or after the Connect of the user if no connection came. A wait that started before this time still gives its try. Then the session makes no timed try: the state stays `Reconnecting` with the message "No connection. The app waits for the network.", and the session sets the idle state of `ForegroundControl`.
+- In the idle state the foreground service stays, the wake lock is released, and the notification has the text "No connection. Waits for the network". The service stays so that the process lives and gets the change of the network, and because Android starts a service of the type `microphone` only while the app is visible.
+- A change of the network ends the idle state: the wake lock is held again, and the tries start with REJOIN_INTERVAL (5 s) for REJOIN_ROUND_TIME (1 min). Then the idle state starts again. Not verified: that Android gives the change of the network to the app while the processor sleeps.
+- The audio of the call stays on while the app joins again, for a maximum of AUDIO_KEEP_MAX (60 s) (section 5.1.6, KF-09).
+- The time between two logins is elapsed time: a change of the date of the device does not change it.
+- When the service leaves the room, the app first waits for it in the room (section 6.1), then the same flow applies.
+- The conversation and its agent session stay in the service (QAS-003).
 
 **App: LiveKit server.** Signalling over WSS to the `url` of `LoginResult`, through Caddy. Media over UDP to the media port of the server.
 
@@ -490,6 +637,38 @@ Section 11 gives the limits of these rules.
 - The system can refuse the foreground service, at its start or later: the session then goes to `Failed` with the reason. The activity is not needed for it.
 - The wait for the answer of the permissions dialog is in the permissions part of `app`, not in the activity: a new activity gives the result of a dialog that the activity before it started.
 - The session keeps LOGIN_TIMEOUT (10 s) for the login itself. The login client uses the same time for the connect and for the answer.
+- The service speaks nothing of the time with the voice off. The user can replay an entry (REQ-028).
+- The headphones do not take the link: the app asks one more time, then uses the next device and marks the headphones with "no voice link". A tap on them asks again.
+- The user moves the headphones with the voice on, e.g. from a host that gives the button: the link ends, and the app leaves the headphones alone in the same way.
+- The service speaks nothing of the time of the call. Its texts are in the view (REQ-010).
+- An ask that does not open the link gives the next asks of CALL_RESTORE_WAITS. After the last one, the app leaves the headphones alone.
+- A call of another app shows as a loss of the audio focus for a time or as a recording of another app, in place of the audio mode. The steps are the same.
+- With the voice off, the hold is active already: the call sends nothing. During the call the voice cannot go on.
+- A Hello during the call: the attributes before it carry the hold (section 6.1).
+- The report of the end of the old voice link can come after the new start of the audio. In the settle time it does not give the device up (section 5.1.5).
+- Android closes the voice link while the app has no room: the app selects no other device, and the next room asks for the link again.
+- A microphone that is not published leaves the audio as it was: off, or kept with its running time limit.
+- With the voice off, the rejoin publishes the muted track and starts no audio.
+- A login that fails, a block, a second device and an end of the foreground service by the system also give the alert (REQ-035). Disconnect of the user gives none.
+- Only one prompt shows at a time: a second request waits for the first one, and a valid unlock then approves it.
+- The renewal after UNLOCK_RENEW_TIME (12 h) waits while the app is invisible or not connected. A prompt that shows when the app goes to the background ends, and the app asks again when it comes to the front.
+- Each time limit stops while its condition does not hold, and starts again from zero.
+
+The states of the audio of the call (KF-06):
+
+- `Kept`: the audio mode, the device and the voice link stay. The app plays silence and records nothing.
+- `VoiceOff`: no audio mode, no device and no voice link. The app sees only if a call is active.
+- When the app wants another device, the states start again for the new device. With a device that is no Bluetooth device, the app has no voice link.
+
+The states of the voice link of the Bluetooth device that the app wants (KF-06):
+
+| State | Device in use | Mark in the list |
+| --- | --- | --- |
+| `Asked` | The next device that is not a Bluetooth device, until the route shows the Bluetooth device | — |
+| `InUse` | The Bluetooth device | — |
+| `Waiting`, `LeftAlone` | The next device of the automatic order that is not a Bluetooth device | "no voice link" |
+| `NextRoom` | No selection goes out until the next room | — |
+| `InCall` | The app selects no device | "no voice link" if the device was left alone before |
 
 #### 6.2.2 Views: state and actions
 
@@ -592,6 +771,8 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Back` | Shows the view Conversation |
 
 - A Connect with a missing value opens the view Settings (REQ-001).
+- The new states of the view logics go to the activity. It gives them to `AppUi`.
+- The session reads the effective configuration before each login, also a login of a rejoin (REQ-025): a change applies at the next login, also at an automatic one. A change of APP_GUARD or APP_GUARD_PHRASE sets the attributes at once during a connection (REQ-030). The view Conversation takes CHAT_ENTRIES_MAX only at a Connect of the user.
 
 #### 6.2.3 Source of the car view
 
@@ -604,44 +785,55 @@ The module `app` gives the car view one source. The car view uses `core` only th
 | Actions | The action functions of Conversation and of the audio devices |
 | Visible | The car view calls it with true when it is on the car screen, and with false when it goes away. It goes to the access of `core` |
 
-The unlock (REQ-031, flow 7.12):
+The unlock (REQ-031, KF-11):
 
 - No action of the source asks for the lock. The car view sends `ConnectWithoutUnlock` in place of `Connect`. Each other action is the same as on the phone.
 - An action of the car view is no unlock: it does not start UNLOCK_VALID_TIME (30 min) and UNLOCK_RENEW_TIME (12 h).
 - After `ConnectWithoutUnlock` starts a connection, the access asks for the lock one time, when the phone screen comes to the front during this connection. A phone without a lock, or an unlock of the last UNLOCK_VALID_TIME (30 min), approves the connection with no prompt. After the approval, the connection is as one that started on the phone.
-- A failed unlock ends the connection and closes the screen, as flow 7.11 shows.
+- A failed unlock ends the connection and closes the screen, as KF-10 shows.
 - The first start of the phone screen in the process asks for the lock, also during such a connection: the user gets one prompt.
 - The value Visible of the car view does not change the visibility of the app: only the phone screen counts for the renewal after UNLOCK_RENEW_TIME (12 h) and for the background (REQ-034).
 
-The time limits (REQ-032 to REQ-034, flow 7.12):
+The time limits (REQ-032 to REQ-034, KF-11):
 
 - Each time runs as without the car view, with the values of the configuration. The car view does not stop a time and does not start it again.
 - A time that ends while Visible is true has no effect. The access holds the effect, and applies it when Visible goes to false.
 - A held effect goes away when its time starts again from zero or stops, e.g. after a new conversation entry or when the voice goes on.
 - The time of REQ-033 runs only while the setting of the voice is off. While the access holds the voice off of REQ-032, the voice is on and this time does not run.
 - The access applies the held effects of one moment in one order: the voice off first, then one stop of the session. The reason of the stop is the reason of the limit whose time ended first; of two equal times, the reason of the voice off. The stop gives one disconnect alert (REQ-035).
+- The session starts the foreground service at this Connect as section 5.1.6 says.
 
 ## 7. Key flows
 
-### 7.1 Connect and first load
+### KF-01 — Connect and first load
+
+- **Story, requirements or operations:** REQ-001, REQ-003
 
 Login and join:
 
 ```mermaid
 sequenceDiagram
     actor U as App user
-    participant UI as ui
+    participant UI as screens
     participant VL as view logic
     participant SES as session
+    participant CFG as configuration
+    participant CFS as config files
+    participant DF as Default values
+    participant CF as config.json
     participant PER as permissions
     participant FGS as foreground service
-    participant TR as transport
+    participant TR as room link
     participant CA as Caddy
     participant LK as LiveKit server
     U->>UI: Connect
     UI->>VL: action Connect
     VL->>SES: connect
-    SES->>SES: read the configuration, stop if a value is missing
+    SES->>CFG: read the effective configuration
+    CFG->>CFS: read the two files, through ConfigStore
+    CFS->>DF: read defaults.json
+    CFS->>CF: read config.json
+    CFG-->>SES: the values, stop if a value is missing
     SES->>PER: ask for the permissions, through Permissions
     PER-->>SES: answers, stop without the permission to record audio
     SES->>FGS: start, type microphone, through ForegroundControl
@@ -662,9 +854,9 @@ Hello and first load:
 sequenceDiagram
     participant VL as view logic
     participant SES as session
-    participant TR as transport
+    participant TR as room link
     participant LK as LiveKit server
-    participant VC as Voice Code, livekit_bot
+    participant VC as Voice Code
     SES->>TR: RPC voice_code.hello (protocol 1, the version of the app), through ServiceLink
     TR->>LK: RPC voice_code.hello
     LK->>VC: Hello
@@ -684,44 +876,42 @@ sequenceDiagram
     SES->>VL: each item, in order
 ```
 
-- A gap in `seq` gives a WARNING in the logcat. The app continues.
-- A missing value of the configuration opens the view Settings with the reason at its key. A refused permission to record audio gives the state `Failed`. A refusal of another permission shows in the message of the state `Connected` (REQ-003).
-- The Connect of the user switches the microphone on (REQ-007). A rejoin and a reconnect of the SDK keep the last choice of the user. The room has no track `microphone` from the join until `Welcome`: a login, a join or a Hello that fails switches no audio on and starts no recording (section 5.1.6). The track is muted in the state `Reconnecting`. A mute of the user applies at once in each state with a room; an unmute applies in the state `Connected`.
-- The new states of the view logics go to the activity. It gives them to `AppUi`.
+### KF-02 — Spoken command
 
-### 7.2 Spoken command
+- **Story, requirements or operations:** S-01
 
 ```mermaid
 sequenceDiagram
     actor U as App user
-    participant DEV as audio device
-    participant TR as transport
-    participant VC as Voice Code, through the LiveKit server
+    participant DEV as Audio devices
+    participant TR as room link
+    participant LK as LiveKit server
     participant SES as session
     participant VL as view logic
     U->>DEV: speaks
     DEV->>TR: microphone audio, call mode
-    TR->>VC: audio of the track microphone, UDP
-    VC->>TR: content items entry spoken, state Working
+    TR->>LK: audio of the track microphone, UDP
+    LK->>TR: content items of Voice Code: entry spoken, state Working
     TR->>SES: items of the topic voice_code.content
     SES->>VL: each item, in order
-    VC->>TR: content items entry reply, state Speaking
-    VC->>TR: audio of the track speech, UDP
+    LK->>TR: content items of Voice Code: entry reply, state Speaking
+    LK->>TR: audio of the track speech of Voice Code, UDP
     TR->>DEV: speech of the service, call mode
 ```
 
-- The service makes the speech of the reply. The app plays the track `speech` of the service on the audio device (REQ-011).
+### KF-03 — Network change and rejoin
 
-### 7.3 Network change and rejoin
+- **Story, requirements or operations:** REQ-004
 
 ```mermaid
 sequenceDiagram
-    participant NET as Network
-    participant TR as transport, LiveKit SDK
+    participant NET as Android
+    participant NWW as network watch
+    participant TR as room link
     participant SES as session
     participant CA as Caddy
     participant LK as LiveKit server
-    NET->>TR: Wi-Fi to mobile network
+    NET->>TR: Wi-Fi to mobile network, seen by the LiveKit SDK
     TR->>SES: reconnecting
     SES->>SES: state Reconnecting, the change goes to the view logics
     alt the SDK connects again
@@ -735,8 +925,8 @@ sequenceDiagram
         TR->>SES: disconnected, reason not duplicate identity
         SES->>TR: leave the room, the audio stays on
         loop waits from REJOIN_INTERVAL to REJOIN_WAIT_MAX, until connected, Disconnect or the end of REJOIN_TIME_MAX
-            NET->>TR: the network returns or changes
-            TR->>SES: a change of the network: no wait, through NetworkWatch
+            NET->>NWW: the network returns or changes
+            NWW->>SES: a change of the network: no wait, through NetworkWatch
             SES->>TR: login and join, through ServiceLink
             TR->>CA: POST /v1/login, then the signalling of the join
             TR->>LK: join, UDP
@@ -749,56 +939,49 @@ sequenceDiagram
     end
 ```
 
-- After a try that fails, the app waits before the next login: REJOIN_INTERVAL (5 s), then two times the wait before, up to REJOIN_WAIT_MAX (30 s), or REJOIN_INTERVAL if it is longer. After a connection that ends, the same wait is the minimum time between the starts of two logins, also when each connect works and the connection ends at once.
-- A connection that worked for REJOIN_STABLE_TIME (30 s) or more gives the next login at once, and the next wait is REJOIN_INTERVAL (5 s) again.
-- A change of the network (`NetworkWatch`) ends a wait: the login comes at once. A change of the network during a try gives the next login with no wait. A Connect of the user during the tries starts nothing.
-- The timed tries end REJOIN_TIME_MAX (5 min) after the loss of the connection, or after the Connect of the user if no connection came. A wait that started before this time still gives its try. Then the session makes no timed try: the state stays `Reconnecting` with the message "No connection. The app waits for the network.", and the session sets the idle state of `ForegroundControl`.
-- In the idle state the foreground service stays, the wake lock is released, and the notification has the text "No connection. Waits for the network". The service stays so that the process lives and gets the change of the network, and because Android starts a service of the type `microphone` only while the app is visible.
-- A change of the network ends the idle state: the wake lock is held again, and the tries start with REJOIN_INTERVAL (5 s) for REJOIN_ROUND_TIME (1 min). Then the idle state starts again. Not verified: that Android gives the change of the network to the app while the processor sleeps.
-- The audio of the call stays on while the app joins again, for a maximum of AUDIO_KEEP_MAX (60 s) (section 5.1.6, flow 7.9).
-- The time between two logins is elapsed time: a change of the date of the device does not change it.
-- When the service leaves the room, the app first waits for it in the room (section 6.1), then the same flow applies.
-- The conversation and its agent session stay in the service (QAS-003).
-- Not verified: the events of the SDK on a network change. In the spike, a silent stall of 42 s gave no event. A hard cut of 5 s gave no Reconnecting event.
+### KF-04 — Replaced by a second device
 
-### 7.4 Replaced by a second device
+- **Story, requirements or operations:** REQ-005
 
 ```mermaid
 sequenceDiagram
-    participant A1 as App on device 1
+    participant A1 as App
     participant LK as LiveKit server
-    participant A2 as App on device 2
-    A2->>LK: join with the same identity
+    Note over LK: the app on a second device joins with the same identity
     LK-->>A1: disconnected, reason duplicate identity
     A1->>A1: state Replaced, message replaced by another device
     A1->>A1: end the foreground service, no rejoin
 ```
 
-### 7.5 Change of a setting
+### KF-05 — Change of a setting
+
+- **Story, requirements or operations:** REQ-025
 
 ```mermaid
 sequenceDiagram
     actor U as App user
-    participant UI as ui
-    participant VL as logic of Settings
+    participant UI as screens
+    participant VL as view logic
     participant CFG as configuration
     participant CS as config files
+    participant CF as config.json
     U->>UI: new value of a key
     UI->>VL: action Set(key, value)
     VL->>CFG: check the value
     alt valid
-        CFG->>CS: write config.json with the local values
+        CFG->>CS: write the local values, through ConfigStore
+        CS->>CF: write a temporary file, then replace the file
         VL-->>UI: state with the value, local, pendingConnect
     else not valid
         VL-->>UI: state with the reason, old value
     end
 ```
 
-- The session reads the effective configuration before each login, also a login of a rejoin (REQ-025): a change applies at the next login, also at an automatic one. A change of APP_GUARD or APP_GUARD_PHRASE sets the attributes at once during a connection (REQ-030). The view Conversation takes CHAT_ENTRIES_MAX only at a Connect of the user.
+### KF-06 — The audio of the call: states and transitions
 
-### 7.6 The audio of the call: states and transitions
+- **Story, requirements or operations:** REQ-007, REQ-010
 
-The audio of the call is off, on, kept without a room, or off by the user (section 5.1.5, section 5.1.6):
+The audio of the call is off, on, kept without a room, or off by the user (section 5.1.5, section 5.1.6, section 6.2.1):
 
 ```mermaid
 stateDiagram-v2
@@ -815,9 +998,6 @@ stateDiagram-v2
     VoiceOff --> On: the user switches the voice on
     VoiceOff --> Off: the connection ended for good
 ```
-
-- `Kept`: the audio mode, the device and the voice link stay. The app plays silence and records nothing.
-- `VoiceOff`: no audio mode, no device and no voice link. The app sees only if a call is active.
 
 The voice link of the Bluetooth device that the app wants, while the audio is on or kept:
 
@@ -844,39 +1024,31 @@ stateDiagram-v2
     InCall --> LeftAlone: the call ended, the device was left alone before
 ```
 
-| State | Device in use | Mark in the list |
-| --- | --- | --- |
-| `Asked` | The next device that is not a Bluetooth device, until the route shows the Bluetooth device | — |
-| `InUse` | The Bluetooth device | — |
-| `Waiting`, `LeftAlone` | The next device of the automatic order that is not a Bluetooth device | "no voice link" |
-| `NextRoom` | No selection goes out until the next room | — |
-| `InCall` | The app selects no device | "no voice link" if the device was left alone before |
+### KF-07 — The user moves the headphones to another host and back
 
-- When the app wants another device, the states start again for the new device. With a device that is no Bluetooth device, the app has no voice link.
-
-### 7.7 The user moves the headphones to another host and back
+- **Story, requirements or operations:** REQ-007, REQ-010
 
 The headphones are in use. Android gives no event of the button of the headphones while the voice link is open (section 5.1.5). Thus the user switches the voice off first.
 
 ```mermaid
 sequenceDiagram
     actor U as App user
-    participant UI as ui
+    participant UI as screens
     participant SES as session
     participant ROOM as room link
     participant AUD as audio devices
-    participant SYS as Android, device switch
-    participant VC as Voice Code, through the LiveKit server
+    participant SYS as Android
+    participant LK as LiveKit server
     U->>UI: Voice, off
     UI->>SES: SetVoice(off), through the view logic
     SES->>ROOM: mute the microphone
     SES->>ROOM: attribute voice_code.hold true
-    ROOM->>VC: participant attributes
+    ROOM->>LK: participant attributes, for Voice Code
     SES->>ROOM: voice off
     ROOM->>AUD: voice off
     AUD->>SYS: stop the device switch: the mode, the focus and the voice link end
     U->>SYS: button of the headphones: to the other host, later back
-    VC-->>UI: texts of the replies, as content items
+    LK-->>ROOM: texts of the replies of Voice Code, as content items
     U->>UI: Voice, on
     UI->>SES: SetVoice(on), through the view logic
     SES->>ROOM: voice on
@@ -885,31 +1057,29 @@ sequenceDiagram
     SYS-->>AUD: the route is the headphones
     SES->>ROOM: unmute the microphone, if its setting is on
     SES->>ROOM: attribute voice_code.hold false
-    ROOM->>VC: participant attributes
+    ROOM->>LK: participant attributes, for Voice Code
 ```
 
-- The service speaks nothing of the time with the voice off. The user can replay an entry (REQ-028).
-- The headphones do not take the link: the app asks one more time, then uses the next device and marks the headphones with "no voice link". A tap on them asks again.
-- The user moves the headphones with the voice on, e.g. from a host that gives the button: the link ends, and the app leaves the headphones alone in the same way.
+### KF-08 — A phone call
 
-### 7.8 A phone call
+- **Story, requirements or operations:** REQ-010
 
 The headphones are in use.
 
 ```mermaid
 sequenceDiagram
-    participant SYS as Android, device switch
+    participant SYS as Android
     participant AUD as audio devices
     participant AOG as call gate
     participant SES as session
     participant ROOM as room link
-    participant VC as Voice Code, through the LiveKit server
+    participant LK as LiveKit server
     SYS-->>AUD: audio mode ringtone or in call
     AUD->>AOG: closed
     AOG-->>SES: closed, through VoiceGate
     SES->>ROOM: mute the microphone
     SES->>ROOM: attribute voice_code.hold true
-    ROOM->>VC: participant attributes
+    ROOM->>LK: participant attributes, for Voice Code
     AOG-->>ROOM: closed: mute the playback of the SDK
     SYS-->>AUD: the call takes the voice link
     SYS-->>AUD: audio mode normal
@@ -917,7 +1087,7 @@ sequenceDiagram
     AOG-->>SES: open, through VoiceGate
     SES->>ROOM: unmute the microphone, if its setting is on
     SES->>ROOM: attribute voice_code.hold false
-    ROOM->>VC: participant attributes
+    ROOM->>LK: participant attributes, for Voice Code
     AOG-->>ROOM: open: play the track speech again
     opt the call closed the voice link
         AUD->>SYS: select the speaker, then the headphones after 1 s
@@ -925,13 +1095,9 @@ sequenceDiagram
     end
 ```
 
-- The service speaks nothing of the time of the call. Its texts are in the view (REQ-010).
-- An ask that does not open the link gives the next asks of CALL_RESTORE_WAITS. After the last one, the app leaves the headphones alone.
-- A call of another app shows as a loss of the audio focus for a time or as a recording of another app, in place of the audio mode. The steps are the same.
-- With the voice off, the hold is active already: the call sends nothing. During the call the voice cannot go on.
-- A Hello during the call: the attributes before it carry the hold (section 6.1).
+### KF-09 — A lost connection with a rejoin
 
-### 7.9 A lost connection with a rejoin
+- **Story, requirements or operations:** REQ-004
 
 The headphones are in use, and the voice is on.
 
@@ -941,12 +1107,12 @@ sequenceDiagram
     participant SES as session
     participant ROOM as room link
     participant AUD as audio devices
-    participant SYS as Android, device switch
+    participant SYS as Android
     ROOM->>SES: disconnected
     SES->>ROOM: leave, through ServiceLink
     ROOM->>AUD: the room ended
     AUD->>SYS: play silence for voice communication
-    loop tries of the session (flow 7.3)
+    loop tries of the session (KF-03)
         SES->>ROOM: login, join, Hello
         ROOM->>LK: join, RPC voice_code.hello
     end
@@ -967,20 +1133,17 @@ sequenceDiagram
     end
 ```
 
-- The report of the end of the old voice link can come after the new start of the audio. In the settle time it does not give the device up (section 5.1.5).
-- Android closes the voice link while the app has no room: the app selects no other device, and the next room asks for the link again.
-- A microphone that is not published leaves the audio as it was: off, or kept with its running time limit.
-- With the voice off, the rejoin publishes the muted track and starts no audio.
+### KF-10 — Unlock and the end of a connection by the app
 
-### 7.10 Unlock and the end of a connection by the app
+- **Story, requirements or operations:** REQ-031, REQ-033, REQ-034, REQ-035
 
 ```mermaid
 sequenceDiagram
-    participant U as User
-    participant VL as View logic Conversation
-    participant ACC as Access of core
-    participant PAC as Access of the phone
-    participant SES as Session
+    actor U as App user
+    participant VL as view logic
+    participant ACC as access
+    participant PAC as access of the phone
+    participant SES as session
     U->>VL: Connect
     VL->>ACC: unlock
     alt the phone has no lock, or the last unlock is younger than UNLOCK_VALID_TIME
@@ -991,7 +1154,7 @@ sequenceDiagram
     end
     alt unlocked
         ACC-->>VL: unlocked
-        VL->>SES: connect (flow 7.1)
+        VL->>SES: connect (KF-01)
     else failed
         ACC->>SES: stop with the reason
         ACC->>PAC: close the screen, through AppExit
@@ -1006,23 +1169,20 @@ sequenceDiagram
     end
 ```
 
-- A login that fails, a block, a second device and an end of the foreground service by the system also give the alert (REQ-035). Disconnect of the user gives none.
-- Only one prompt shows at a time: a second request waits for the first one, and a valid unlock then approves it.
-- The renewal after UNLOCK_RENEW_TIME (12 h) waits while the app is invisible or not connected. A prompt that shows when the app goes to the background ends, and the app asks again when it comes to the front.
-- Each time limit stops while its condition does not hold, and starts again from zero.
+### KF-11 — The car view: unlock and time limits
 
-### 7.12 The car view: unlock and time limits
+- **Story, requirements or operations:** REQ-037
 
 ```mermaid
 sequenceDiagram
-    participant U as User
+    actor U as App user
     participant AA as Android Auto
-    participant CSV as Car service
-    participant CSC as Car screen
-    participant VL as View logic Conversation
-    participant ACC as Access of core
-    participant PAC as Access of the phone
-    participant SES as Session
+    participant CSV as car service
+    participant CSC as car screen
+    participant VL as view logic
+    participant ACC as access
+    participant PAC as access of the phone
+    participant SES as session
     U->>AA: selects the app in the launcher of the car
     AA->>CSV: bind
     CSV->>CSV: verifies the signing certificate of Android Auto
@@ -1033,7 +1193,7 @@ sequenceDiagram
     U->>AA: touches Connect on the car screen
     AA->>CSC: the touch
     CSC->>VL: ConnectWithoutUnlock
-    VL->>SES: connect, with no unlock (flow 7.1)
+    VL->>SES: connect, with no unlock (KF-01)
     VL->>ACC: the connection started without an unlock
     Note over ACC,SES: a time limit ends (REQ-032 to REQ-034) and the access holds its effect
     opt the phone screen comes to the front
@@ -1041,7 +1201,7 @@ sequenceDiagram
             Note over ACC: the connection is approved with no prompt
         else
             ACC->>PAC: ask for the lock, through DeviceLock
-            PAC-->>ACC: unlocked or failed (flow 7.11)
+            PAC-->>ACC: unlocked or failed (KF-10)
         end
     end
     AA->>CSC: the screen stopped
@@ -1049,8 +1209,20 @@ sequenceDiagram
     ACC->>SES: the held effects, the voice off, then one stop with the reason
 ```
 
-- Section 6.2.3 gives the rules of the unlock and of the time limits.
-- The session starts the foreground service at this Connect as section 5.1.6 says.
+### KF-12 — The owner installs the app and puts the local configuration
+
+- **Story, requirements or operations:** REQ-024
+
+```mermaid
+sequenceDiagram
+    actor O as Owner at the PC
+    participant APP as App
+    participant CF as config.json
+    O->>APP: install the debug build, adb install
+    O->>CF: put the file into the folder of the app, adb
+    Note over APP: the app starts, or comes onto the screen
+    APP->>CF: read the local values
+```
 
 ## 8. Data model
 
@@ -1115,7 +1287,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 ## 9. Deployment
 
 - The app runs on the target device: a phone of the user. The owner builds the debug build on a PC and installs it with adb.
-- The build tools are inside the repository, in `.local_assets/` (gitignored). `run.sh` of the repository installs them there and uses them. Nothing is installed globally.
+- `run.sh` of the repository installs the build tools and uses them (DC-04).
 - The phone is attached to a Windows PC. adb is `adb.exe` of Windows, also from WSL.
 
 | Command | Use |
@@ -1153,7 +1325,7 @@ Test phases of `run.sh test`:
 | Functional tests | `unitTests` | `tests/core/`, class `FunctionalTest` |
 | QAS tests | `moduleChecks`, `secondUiCheck` | `tests/ui_minimal/`, the root build file, the build file of `app` |
 
-- Each phase runs, also after a failure. The manual tests are in [STP.md](STP.md).
+- Each phase runs, also after a failure.
 
 | Tool | Version |
 | --- | --- |
@@ -1197,7 +1369,7 @@ Test phases of `run.sh test`:
 - The manifest removes the permissions `CAMERA` and `FOREGROUND_SERVICE_MEDIA_PROJECTION` and the screen capture service that the LiveKit SDK merges in.
 - The app allows only HTTPS and WSS. It has no cleartext traffic.
 - The manifest turns off the backup of Android for the app, and its data extraction rules exclude each domain from the cloud backup and from the device transfer: the local file holds the password.
-- The foreground service holds a partial wake lock while it runs: the connection continues with the screen off, on battery too (QAS-004). It holds it during the timed tries to join again too: without it the processor sleeps with the screen off, and the next try does not start. It releases it while the app makes no timed try (flow 7.3).
+- The foreground service holds a partial wake lock while it runs: the connection continues with the screen off, on battery too (QAS-004). It holds it during the timed tries to join again too: without it the processor sleeps with the screen off, and the next try does not start. It releases it while the app makes no timed try (KF-03).
 - The design tool reads and writes the design file with the Python package `zstandard` 0.26.0; mypy 1.20.2 and pytest 9.0.2 check and test it, and pytest-cov 7.0.0 measures the line coverage of its tests. It runs only at the build, not in the app.
 - The measuring program of the audio round trip uses the LiveKit Python SDK `livekit` 1.3.0, `livekit-api` 2.0.1 and `numpy` 2.5.4; mypy 1.20.2 checks it.
 - The Gradle task `manifestCheck` of `moduleChecks` checks these items in the merged manifest. Of the permissions it checks `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_PHONE_CALL`, `MANAGE_OWN_CALLS` and `WAKE_LOCK` by name, and that `CAMERA` is not there.
@@ -1206,94 +1378,59 @@ Test phases of `run.sh test`:
 - `run.sh` checks the SHA-256 of `gradle/wrapper/gradle-wrapper.jar` before each call of Gradle, against the value that Gradle publishes for the version.
 - The release key is an RSA key of 4096 bits. The owner keeps it in a vault. An update of the installed app needs the same key.
 
-## 10. Architecture decisions
+## 10. Open issues
 
-The decisions are in the [ADL](ADL.md). The project has one ADR: [ADR-20261221-android_auto_view](adr/ADR-20261221-android_auto_view.md).
+- **DESIGN-OI-01** — [#1](https://github.com/npstash/gustav_voice_code_android/issues/1): The password is plain text in `config.json`.
+- **DESIGN-OI-02** — Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB): Wi-Fi, a mobile network and a cell change.
+- **DESIGN-OI-03** — Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB): A car, echo by ear, long runs and the battery.
+- **DESIGN-OI-04** — Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB): The events of the SDK on a network change (KF-03).
+- **DESIGN-OI-05** — Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB): The release APK on the phone.
+- **DESIGN-OI-06** — Not verified with the service (debug build of 2026-12-15; the service was not deployed): The error of the service for a Hello that comes too early.
+- **DESIGN-OI-07** — Not verified with the service (debug build of 2026-12-15; the service was not deployed): The wake lock, the data extraction rules and the refused start of the foreground service on a device.
+- **DESIGN-OI-08** — Not verified with the service (debug build of 2026-12-15; the service was not deployed): `run.sh config FILE --internal` and `run.sh config-show` with a device.
+- **DESIGN-OI-09** — Not verified with the service (debug build of 2026-12-15; the service was not deployed): The views, the permissions dialog and the foreground service on the target device: the device was locked. The tests draw each view on the JVM.
+- **DESIGN-OI-10** — Not verified on a device (version 0.1.1): The logic of section 5.1.5 on the target device, except the loss of the link and the connect of a headset, which the log of the version 0.1.1 shows: that a new selection opens a link again without a new connect of the device, the route during a try, a phone call and its end, a call of another app with the audio focus, a car kit, and the closed voice gate and the muted playback during a call. The logic follows the log of the S23 of 2026-12-15 and the source of the audio service of Android 14 (`AudioDeviceBroker`, `BtHelper`); the source of Android 15 and 16 was not read. The tests use a fake of these events.
+- **DESIGN-OI-11** — Not verified on a device (version 0.1.1): The times CALL_WINDOW, START_RESTORE_WAITS and CALL_RESTORE_WAITS with a real headset and a real call. LINK_OPEN_WAIT follows the logs of the S23 with a headset and a car.
+- **DESIGN-OI-12** — Not verified on a device (version 0.1.1): If Android gives the app the audio of the microphone during a call. The app does not use it: the voice gate is closed.
+- **DESIGN-OI-13** — Not verified on a device (version 0.1.4): Section 5.1.6 on the target device: that a try that fails shows no microphone sign and changes no route; the release after AUDIO_KEEP_MAX.
+- **DESIGN-OI-14** — Not verified on a device (version 0.1.4): The network watch: the events of Android at a change from Wi-Fi to the mobile network and at a return of the network.
+- **DESIGN-OI-15** — Not verified on a device (version 0.1.5): The call audio machine on the target device: the tries at the start of the audio; the start of the audio less than 0.5 s after its end. The tests give the orders of the events of the logs of the S23 with the versions 0.1.0, 0.1.1 and 0.1.3.
+- **DESIGN-OI-16** — Not verified on a device (version 0.1.5): If the type of the communication device that Android reports without a voice link is a Bluetooth type. The log of the S23 does not tell it; the settle time covers the case.
+- **DESIGN-OI-17** — Not verified on a device (version 0.1.5): The idle state: the release of the wake lock, the change of the network with a sleeping processor.
+- **DESIGN-OI-18** — Limits of the rule of the microphone (section 5.1.5): Android does not tell which app has a recording or an audio mode. The app sees a call of another app only through a loss of the focus for a time, or through a recording with the source for voice communication that is not its own. A call of another app that takes the focus with no end, or that had the focus before the start of the audio, and that records with another audio source or does not record: the app does not see it, and the voice gate is open.
+- **DESIGN-OI-19** — Limits of the rule of the microphone (section 5.1.5): The source "another app records" starts and ends OTHER_RECORDING_WAIT (500 ms) after the report: audio of the microphone can go out for this time after the start of a recording of another app, if no other source closed the gate before. The first reading after a start of the audio has no wait.
+- **DESIGN-OI-20** — Limits of the rule of the microphone (section 5.1.5): The first reading takes a recording as the one of another app at once. A recording of the app that no recorder of a room reports, and that runs at a start of the audio, is then a call at once, until it ends. Not seen in the tests; not verified on a device.
+- **DESIGN-OI-21** — Limits of the rule of the microphone (section 5.1.5): A recorder of the app whose room ended while it ran is a stopping recorder until its stop comes, or until Android reports no more recordings than the recorders that run. In this time, at a start of the audio, one recording of another app is not a call at once: the wait of 500 ms applies.
+- **DESIGN-OI-22** — Limits of the rule of the microphone (section 5.1.5): At each start of the audio the voice gate closes and, with no call, opens again in the same turn. The session does not watch the gate then. Not verified on a device: that the user sees or hears nothing of this change.
+- **DESIGN-OI-23** — Limits of the rule of the microphone (section 5.1.5): A Bluetooth device whose link the user took away is left alone: the app uses it again after a tap in the list, after a new connection of the device, or when Android reports its route. Seen in the log of the S23 of 2026-12-16 with headphones with two hosts: the headphones stayed connected, and no event reached Android when they were free again. Thus the app cannot know when the headphones are back at the phone.
+- **DESIGN-OI-24** — Limits of the rule of the microphone (section 5.1.5): While the voice is off, the app has no audio focus: a call of another app that shows only in the focus is not seen, and the voice can go on during it.
+- **DESIGN-OI-25** — Limits of the rule of the microphone (section 5.1.5): The machine takes the recordings of the app out of the number by the reports of its recorders. A recording of the app that no recorder of a room reports, or a recorder whose room ended and that still records, counts as another app after OTHER_RECORDING_WAIT (500 ms). Not seen in the tests; not verified on a device.
+- **DESIGN-OI-26** — Limits of the rule of the microphone (section 5.1.5): After each publish of the track with the microphone off, the recorder of the SDK runs for about RECORDER_OFF_WAIT (300 ms), and the microphone sign of Android can show (section 5.1.6). The public API of the SDK gives no way to avoid this start. Seen on the S23 with the version 0.1.8: the recorder stopped about 0.4 s after a rejoin with the switch off, after the flight mode and after a new start of the service; 0 of 8 clicks were heard with the switch off; the audio round trip with the switch on was 416 ms, and 434 ms after a rejoin.
+- **DESIGN-OI-27** — Limits of the rule of the microphone (section 5.1.5): The app makes one stop for each start of the recorder. If the recorder still runs after it, the app writes the WARNING "The recorder of the SDK still runs while the microphone is off" and makes no other try: the recorder then runs until the next change of the microphone switch.
+- **DESIGN-OI-28** — Limits of the rule of the microphone (section 5.1.5): The reports of the start and of the stop come from the threads of the recorder. When the SDK stops a recorder, it waits a maximum of 2 s for the end of its thread. After this time the report of the stop of the old thread can come after the report of the start of the next one: the app then has the recorder of the room as stopped while it runs. The next report corrects it. Not seen on a device.
+- **DESIGN-OI-29** — Limits of the rule of the microphone (section 5.1.5): Not verified on a device: the stop of the recorder after a full reconnect of the SDK with the switch off, and after the end of a call with the switch off.
+- **DESIGN-OI-30** — Limits of the rule of the microphone (section 5.1.5): The audio mode "in communication" of another app is no source of a call: the app has this mode itself, and Android gives no owner.
+- **DESIGN-OI-31** — Limits of the rule of the microphone (section 5.1.5): The request for the focus at the start of the audio is the one of the device switch. If Android refuses it or delays it, e.g. during a phone call, the machine has the focus as held; the audio mode shows the phone call.
+- **DESIGN-OI-32** — Limits of the rule of the microphone (section 5.1.5): After a loss of the focus with no end the app stays without the focus until the next start of the audio from `Off` (a Connect, or the first room after AUDIO_KEEP_MAX). In this time Android tells the app no loss of the focus for a time: a call of another app that does not record for voice communication and is no phone call is not seen.
+- **DESIGN-OI-33** — Limits of the rule of the microphone (section 5.1.5): Not verified on a device: each event of the focus of this rule, a recording of another app, and the state callback of the recorder. Seen on the S23 with the version 0.1.6: with the own recording alone the gate is open (audio round trip of 442 ms). The tests use a fake of these events, in which the recorder of the app stops at a mute.
+- **DESIGN-OI-34** — Not verified on a device (version 0.1.6): That the voice link of a headset stays while the app has no room (section 5.1.6). The mode stayed in the test of the version 0.1.6.
+- **DESIGN-OI-35** — Not verified on a device (version 0.1.6): That a voice link that ended without a room opens again at the next room.
+- **DESIGN-OI-36** — Not verified on a device (version 0.1.6): The start rule with headphones that are at another host: one new ask, and the next device after about 11 s.
+- **DESIGN-OI-37** — Not verified on a device (version 0.1.6): `run.sh config FILE` with `run-as`, and the check that the app can read the file.
+- **DESIGN-OI-38** — Not verified on a device (version 0.3.0): The car with hearing aids and Android Auto: if the car plays the sound of the call of the app, and what it shows.
+- **DESIGN-OI-39** — Not verified on a device (version 0.3.0): The button of a car or of a headset that ends the call.
+- **DESIGN-OI-40** — Not verified on a device (version 0.3.0): A phone call that rings during the call of the app: if Android reports it before the user takes it.
+- **DESIGN-OI-41** — Not verified on a device (version 0.3.0): The battery use of the background "Flames", and the look of the flames during speech for a long time.
+- **DESIGN-OI-42** — Not verified on a device (version 0.3.0): That the noise gate of the phone, which gives exact silence between words, cuts the start of a quiet word.
+- **DESIGN-OI-43** — Not verified (version 0.6.0): The car view on the screen of a real car. The tests used the Desktop Head Unit.
+- **DESIGN-OI-44** — Not verified on a device (version 0.2.0): The voice off and on with headphones with two hosts: that the button of the headphones works while the voice is off, and that the muted track of the SDK does not hold the headphones.
+- **DESIGN-OI-45** — Not verified on a device (version 0.2.0): The voice link of a car with LINK_OPEN_WAIT (5 s).
+- **DESIGN-OI-46** — Not verified on a device (version 0.2.0): The replay of an entry, and the list with hearing aids.
+- **DESIGN-OI-47** — Not verified: the events of the SDK on a network change. In the spike, a silent stall of 42 s gave no event. A hard cut of 5 s gave no Reconnecting event.
 
-## 11. Open issues
+## 11. Default values
 
-The open issues are in the [GitHub issues](https://github.com/npstash/gustav_voice_code_android/issues) of the repository.
-
-- The password is plain text in `config.json` ([#1](https://github.com/npstash/gustav_voice_code_android/issues/1)).
-
-Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
-
-- Wi-Fi, a mobile network and a cell change.
-- A car, echo by ear, long runs and the battery.
-- The events of the SDK on a network change (flow 7.3).
-- The release APK on the phone.
-
-Not verified with the service (debug build of 2026-12-15; the service was not deployed):
-
-- The error of the service for a Hello that comes too early.
-- The wake lock, the data extraction rules and the refused start of the foreground service on a device.
-- `run.sh config FILE --internal` and `run.sh config-show` with a device.
-- The views, the permissions dialog and the foreground service on the target device: the device was locked. The tests draw each view on the JVM.
-
-Not verified on a device (version 0.1.1):
-
-- The logic of section 5.1.5 on the target device, except the loss of the link and the connect of a headset, which the log of the version 0.1.1 shows: that a new selection opens a link again without a new connect of the device, the route during a try, a phone call and its end, a call of another app with the audio focus, a car kit, and the closed voice gate and the muted playback during a call. The logic follows the log of the S23 of 2026-12-15 and the source of the audio service of Android 14 (`AudioDeviceBroker`, `BtHelper`); the source of Android 15 and 16 was not read. The tests use a fake of these events.
-- The times CALL_WINDOW, START_RESTORE_WAITS and CALL_RESTORE_WAITS with a real headset and a real call. LINK_OPEN_WAIT follows the logs of the S23 with a headset and a car.
-- If Android gives the app the audio of the microphone during a call. The app does not use it: the voice gate is closed.
-
-Not verified on a device (version 0.1.4):
-
-- Section 5.1.6 on the target device: that a try that fails shows no microphone sign and changes no route; the release after AUDIO_KEEP_MAX.
-- The network watch: the events of Android at a change from Wi-Fi to the mobile network and at a return of the network.
-
-Not verified on a device (version 0.1.5):
-
-- The call audio machine on the target device: the tries at the start of the audio; the start of the audio less than 0.5 s after its end. The tests give the orders of the events of the logs of the S23 with the versions 0.1.0, 0.1.1 and 0.1.3.
-- If the type of the communication device that Android reports without a voice link is a Bluetooth type. The log of the S23 does not tell it; the settle time covers the case.
-- The idle state: the release of the wake lock, the change of the network with a sleeping processor.
-
-Limits of the rule of the microphone (section 5.1.5):
-
-- Android does not tell which app has a recording or an audio mode. The app sees a call of another app only through a loss of the focus for a time, or through a recording with the source for voice communication that is not its own. A call of another app that takes the focus with no end, or that had the focus before the start of the audio, and that records with another audio source or does not record: the app does not see it, and the voice gate is open.
-- The source "another app records" starts and ends OTHER_RECORDING_WAIT (500 ms) after the report: audio of the microphone can go out for this time after the start of a recording of another app, if no other source closed the gate before. The first reading after a start of the audio has no wait.
-- The first reading takes a recording as the one of another app at once. A recording of the app that no recorder of a room reports, and that runs at a start of the audio, is then a call at once, until it ends. Not seen in the tests; not verified on a device.
-- A recorder of the app whose room ended while it ran is a stopping recorder until its stop comes, or until Android reports no more recordings than the recorders that run. In this time, at a start of the audio, one recording of another app is not a call at once: the wait of 500 ms applies.
-- At each start of the audio the voice gate closes and, with no call, opens again in the same turn. The session does not watch the gate then. Not verified on a device: that the user sees or hears nothing of this change.
-- A Bluetooth device whose link the user took away is left alone: the app uses it again after a tap in the list, after a new connection of the device, or when Android reports its route. Seen in the log of the S23 of 2026-12-16 with headphones with two hosts: the headphones stayed connected, and no event reached Android when they were free again. Thus the app cannot know when the headphones are back at the phone.
-- While the voice is off, the app has no audio focus: a call of another app that shows only in the focus is not seen, and the voice can go on during it.
-- The machine takes the recordings of the app out of the number by the reports of its recorders. A recording of the app that no recorder of a room reports, or a recorder whose room ended and that still records, counts as another app after OTHER_RECORDING_WAIT (500 ms). Not seen in the tests; not verified on a device.
-- After each publish of the track with the microphone off, the recorder of the SDK runs for about RECORDER_OFF_WAIT (300 ms), and the microphone sign of Android can show (section 5.1.6). The public API of the SDK gives no way to avoid this start. Seen on the S23 with the version 0.1.8: the recorder stopped about 0.4 s after a rejoin with the switch off, after the flight mode and after a new start of the service; 0 of 8 clicks were heard with the switch off; the audio round trip with the switch on was 416 ms, and 434 ms after a rejoin.
-- The app makes one stop for each start of the recorder. If the recorder still runs after it, the app writes the WARNING "The recorder of the SDK still runs while the microphone is off" and makes no other try: the recorder then runs until the next change of the microphone switch.
-- The reports of the start and of the stop come from the threads of the recorder. When the SDK stops a recorder, it waits a maximum of 2 s for the end of its thread. After this time the report of the stop of the old thread can come after the report of the start of the next one: the app then has the recorder of the room as stopped while it runs. The next report corrects it. Not seen on a device.
-- Not verified on a device: the stop of the recorder after a full reconnect of the SDK with the switch off, and after the end of a call with the switch off.
-- The audio mode "in communication" of another app is no source of a call: the app has this mode itself, and Android gives no owner.
-- The request for the focus at the start of the audio is the one of the device switch. If Android refuses it or delays it, e.g. during a phone call, the machine has the focus as held; the audio mode shows the phone call.
-- After a loss of the focus with no end the app stays without the focus until the next start of the audio from `Off` (a Connect, or the first room after AUDIO_KEEP_MAX). In this time Android tells the app no loss of the focus for a time: a call of another app that does not record for voice communication and is no phone call is not seen.
-- Not verified on a device: each event of the focus of this rule, a recording of another app, and the state callback of the recorder. Seen on the S23 with the version 0.1.6: with the own recording alone the gate is open (audio round trip of 442 ms). The tests use a fake of these events, in which the recorder of the app stops at a mute.
-
-Not verified on a device (version 0.1.6):
-
-- That the voice link of a headset stays while the app has no room (section 5.1.6). The mode stayed in the test of the version 0.1.6.
-- That a voice link that ended without a room opens again at the next room.
-- The start rule with headphones that are at another host: one new ask, and the next device after about 11 s.
-- `run.sh config FILE` with `run-as`, and the check that the app can read the file.
-
-Not verified on a device (version 0.3.0):
-
-- The car with hearing aids and Android Auto: if the car plays the sound of the call of the app, and what it shows.
-- The button of a car or of a headset that ends the call.
-- A phone call that rings during the call of the app: if Android reports it before the user takes it.
-- The battery use of the background "Flames", and the look of the flames during speech for a long time.
-- That the noise gate of the phone, which gives exact silence between words, cuts the start of a quiet word.
-
-Not verified (version 0.6.0):
-
-- The car view on the screen of a real car. The tests used the Desktop Head Unit.
-
-Not verified on a device (version 0.2.0):
-
-- The voice off and on with headphones with two hosts: that the button of the headphones works while the voice is off, and that the muted track of the SDK does not hold the headphones.
-- The voice link of a car with LINK_OPEN_WAIT (5 s).
-- The replay of an entry, and the list with hearing aids.
-
-## 12. Default values
-
-The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md#default-values) and in this table. The values of the service, e.g. LIVEKIT_IDENTITY (`voice_code.bot`) and TOKEN_TTL (60 s), are in the documents of the project gustav_voice_code.
+Values are uppercase names. The values of the app are in [SRS.md](SRS.md#default-values), in [QAS.md](QAS.md#default-values) and in this table. The values of the service, e.g. LIVEKIT_IDENTITY (`voice_code.bot`) and TOKEN_TTL (60 s), are in the documents of the project gustav_voice_code.
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |

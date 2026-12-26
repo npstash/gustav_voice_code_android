@@ -20,7 +20,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 
-/** The requirements of the app, through the logic of `core` with a fake of each port. */
+/** The behaviour of the app for the user, through the logic of `core` with a fake of each port. */
 class FunctionalTest {
     private fun TestScope.connect(app: TestApp) {
         app.core.conversation.onAction(ConversationAction.Connect)

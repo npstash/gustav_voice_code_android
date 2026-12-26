@@ -28,13 +28,13 @@ private data class TimerKey(val generation: Long, val timeout: Duration)
 
 /** The time limits, in the order of their effects when more than one is due at the same time. */
 private enum class Limit {
-    /** REQ-032: the voice goes off. */
+    /** The voice was on without a reply: the voice goes off. */
     VoiceIdle,
 
-    /** REQ-033: the app disconnects. */
+    /** The voice was off: the app disconnects. */
     VoiceOff,
 
-    /** REQ-034: the app disconnects. */
+    /** The app was in the background: the app disconnects. */
     Background,
 }
 
@@ -42,8 +42,8 @@ private enum class Limit {
 private data class Due(val timeout: Duration, val since: Duration)
 
 /**
- * The time limits of a connection: the voice goes off without replies (REQ-032), and the app disconnects after the
- * voice was off (REQ-033) or after a time in the background (REQ-034).
+ * The time limits of a connection: the voice goes off without replies, and the app disconnects after the
+ * voice was off or after a time in the background.
  * The timers run also while the car view is visible. A limit that is due then waits until the car view goes away.
  * A held limit goes away when its timer starts again, e.g. after a new entry.
  */

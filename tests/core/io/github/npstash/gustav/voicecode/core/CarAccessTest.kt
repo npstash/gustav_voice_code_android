@@ -18,7 +18,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
-/** The unlock (REQ-031) and the time limits (REQ-032 to REQ-034) with the car view. */
+/** The unlock and the time limits with the car view. */
 class CarAccessTest {
     private val TestApp.state: SessionState
         get() = core.session.state.value

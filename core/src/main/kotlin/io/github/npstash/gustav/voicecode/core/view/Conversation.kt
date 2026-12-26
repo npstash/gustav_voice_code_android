@@ -69,7 +69,7 @@ data class ReplayFailure(val entryId: Long, val message: String)
 data class ConversationState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionMessage: String? = null,
-    /** A note of the app for the status area, e.g. that the voice went off without replies (REQ-032). */
+    /** A note of the app for the status area, e.g. that the voice went off without replies. */
     val notice: String? = null,
     /** The setting of the microphone. It can differ from the fact, e.g. while the voice is off. */
     val micOn: Boolean = true,
@@ -209,7 +209,7 @@ class ConversationLogic(
             start()
             return
         }
-        // A Connect asks for the lock of the phone (REQ-031).
+        // A Connect asks for the lock of the phone.
         scope.launch {
             if (unlock()) {
                 start()

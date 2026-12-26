@@ -26,7 +26,7 @@ internal val ConnectionState.active: Boolean
     get() = this == ConnectionState.Connecting || this == ConnectionState.Connected || this == ConnectionState.Reconnecting
 
 /**
- * The unlock of the app with the lock of the phone (REQ-031), and the visibility of the app.
+ * The unlock of the app with the lock of the phone, and the visibility of the app.
  * A successful unlock approves each later request for UNLOCK_VALID_TIME. It does not survive a restart.
  */
 class AccessLogic(

@@ -89,7 +89,7 @@ class PhoneLock(private val context: Context, private val holder: ActivityHolder
     }
 }
 
-/** The disconnect sound and the notification of an end of the connection (REQ-035). */
+/** The disconnect sound and the notification of an end of the connection. */
 class PhoneDisconnectAlert(private val context: Context, private val log: AppLog) : DisconnectAlert {
     override fun playSound() {
         val pcm: ShortArray = tones()

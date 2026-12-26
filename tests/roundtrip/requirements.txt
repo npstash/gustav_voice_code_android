@@ -1,4 +1,4 @@
-# The measuring program of the audio round trip (the manual test M-07) and its type check.
+# The measuring program of the audio round trip and its type check.
 livekit==1.3.0
 livekit-api==2.0.1
 maya-creds @ https://github.com/npstash/maya-creds/releases/download/maya-creds-v0.0.6/maya_creds-0.0.6-py3-none-any.whl

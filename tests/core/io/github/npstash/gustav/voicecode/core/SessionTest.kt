@@ -1298,7 +1298,7 @@ class SessionTest {
         repeat(times = 100) { setup.app.link.loginAnswers += LoginOutcome.Unavailable(message = "no network") }
         setup.session.connect()
         runCurrent()
-        // With the voice on, the time limit of the voice off (REQ-033) does not end the tries.
+        // With the voice on, the time limit of the voice off does not end the tries.
         setup.session.setVoice(on = true)
         // REJOIN_TIME_MAX (5 min): the tries come at 0, 5, 15, 35 s, then each 30 s, until 4 min 35 s.
         advanceTimeBy(delayTime = 5.minutes - 1.seconds)

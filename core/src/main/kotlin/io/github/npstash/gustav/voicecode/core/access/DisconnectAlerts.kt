@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 const val DISCONNECTED_TEXT: String = "Disconnected"
 
 /**
- * Tells the user each end of the connection without a Disconnect of the user (REQ-035): the disconnect sound with the
+ * Tells the user each end of the connection without a Disconnect of the user: the disconnect sound with the
  * voice on, else a notification.
  */
 class DisconnectAlerts(session: Session, alert: DisconnectAlert, log: AppLog, scope: CoroutineScope) {

@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val core: AppCore = graph.core
-        // The start of the app asks for the lock of the phone (REQ-031).
+        // The start of the app asks for the lock of the phone.
         core.access.appStarted()
         setContent {
             val navigation by core.navigation.state.collectAsState()

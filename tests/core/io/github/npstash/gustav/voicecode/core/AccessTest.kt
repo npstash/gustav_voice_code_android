@@ -23,7 +23,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
-/** The unlock (REQ-031), the time limits of a connection (REQ-032 to REQ-034) and the disconnect alert (REQ-035). */
+/** The unlock, the time limits of a connection and the disconnect alert. */
 class AccessTest {
     private val TestApp.state: SessionState
         get() = core.session.state.value

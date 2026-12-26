@@ -2,6 +2,13 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service.
+- **Agent session:** as in the requirements of the project gustav_voice_code.
+- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
+- **Connection:** only the network link: the app in the LiveKit room of its user.
+
 ---
 
 ## QAS-001 — Audio round trip
@@ -84,10 +91,10 @@
 | D-02 | QAS-005 |
 | D-03 | QAS-003, QAS-004 |
 | D-04 | QAS-006 |
-| D-05 | QAS-008 |
 | C-01 | QAS-003 |
 | C-02 | none |
 | C-03 | none |
+| C-04 | QAS-008 |
 
 ## Open issues
 

@@ -2,6 +2,10 @@
 
 **SDD template version:** 2
 
+## Terms
+
+None.
+
 ## 1. Requirements
 
 | Requirement | Container | Component | Module |

@@ -385,6 +385,8 @@ The layers above use auto layout where the app reads a gap, a padding or a direc
 | D-02 | REQ-008, REQ-009, REQ-010, REQ-011 |
 | D-03 | REQ-004, REQ-006 |
 | D-04 | none |
+| D-06 | REQ-032, REQ-007, REQ-030 |
+| D-07 | REQ-031, REQ-033, REQ-034, REQ-027 |
 | no PRD entry | none |
 
 ---

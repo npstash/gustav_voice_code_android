@@ -31,6 +31,8 @@
 | D-02 | AC-04, KF-02 |
 | D-03 | AC-02, AC-03, KF-03, KF-09 |
 | D-04 | AC-05, 5.1.1, 6.2.2 |
+| D-06 | 5.1.4, 5.1.6, 6.1 |
+| D-07 | KF-10, KF-11, 6.2.1, 6.2.3, 8.1, 9.2 |
 | C-01 | AC-02, 3, 6.1 |
 | C-02 | DC-01, 9.1 |
 | C-03 | KF-12, 6.1, 9 |
@@ -48,7 +50,7 @@
 - **Requirements:** REQ-008, REQ-011
 - **ADRs:** none
 
-The audio goes as WebRTC media over UDP between the app and the LiveKit server (DC-02). The LiveKit server runs on the target host of the service. Caddy carries only the login and the signalling: it is not in the media path. The app finds its public address with the STUN servers.
+The audio goes as WebRTC media over UDP between the app and the LiveKit server (DC-02). The LiveKit server runs on the target host of the service. The reverse proxy of the service carries only the login and the signalling: it is not in the media path. The app finds its public address with the STUN servers.
 
 ```mermaid
 sequenceDiagram
@@ -162,14 +164,14 @@ flowchart TD
 
 ## 3. System context (C4 level 1)
 
-System boundary: the app is inside the system. Voice Code, Caddy, the LiveKit server, the STUN servers, Android, Android Auto and the audio devices are outside.
+System boundary: the app is inside the system. Voice Code, its reverse proxy, the LiveKit server, the STUN servers, Android, Android Auto and the audio devices are outside.
 
 ```mermaid
 flowchart TD
     U["App user<br/><i>person</i>"]
     O["Owner at the PC<br/><i>person, adb</i>"]
     S["Voice Code Android app<br/><i>this system</i>"]
-    CA["Caddy<br/><i>external system, reverse proxy of the target host</i>"]
+    CA["Reverse proxy<br/><i>external system, of the service</i>"]
     VC["Voice Code<br/><i>external system, front end livekit_bot</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
     ST["STUN servers<br/><i>external system, public</i>"]
@@ -196,7 +198,7 @@ flowchart TD
 
 - **App user:** A user of the user store of Voice Code. Speaks, listens and uses the views.
 - **Owner at the PC:** Installs the debug build and puts the local configuration file onto the phone with adb.
-- **Caddy:** Gives the public HTTPS of the login endpoint and of the signalling of the LiveKit server.
+- **Reverse proxy:** Gives the public HTTPS of the login endpoint and of the signalling of the LiveKit server. The design of the project gustav_voice_code gives it.
 - **Voice Code:** The service. Its front end livekit_bot checks the login, gives the token and is the other participant of the room. It has the conversation, the history and the commands.
 - **LiveKit server:** Carries the audio and the data of the room.
 - **STUN servers:** The LiveKit SDK finds the public address of the phone with them.
@@ -209,7 +211,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     U["App user"]
-    CA["Caddy<br/><i>external system</i>"]
+    CA["Reverse proxy<br/><i>external system</i>"]
     VC["Voice Code<br/><i>external system, front end livekit_bot</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
     AA["Android Auto<br/><i>external system</i>"]
@@ -615,7 +617,7 @@ Other rules:
 - The time between two logins is elapsed time: a change of the date of the device does not change it.
 - The conversation and its agent session stay in the service (QAS-003).
 
-**App: LiveKit server.** Signalling over WSS to the `url` of `LoginResult`, through Caddy. Media over UDP to the media port of the server.
+**App: LiveKit server.** Signalling over WSS to the `url` of `LoginResult`, through the reverse proxy of the service. Media over UDP to the media port of the server.
 
 **App: configuration files.** The app reads two files (REQ-024). Section 8.1 gives the keys.
 
@@ -862,7 +864,7 @@ sequenceDiagram
     participant PER as permissions
     participant FGS as foreground service
     participant TR as room link
-    participant CA as Caddy
+    participant CA as Reverse proxy
     participant LK as LiveKit server
     U->>UI: Connect
     UI->>VL: action Connect
@@ -947,7 +949,7 @@ sequenceDiagram
     participant NWW as network watch
     participant TR as room link
     participant SES as session
-    participant CA as Caddy
+    participant CA as Reverse proxy
     participant LK as LiveKit server
     NET->>TR: Wi-Fi to mobile network, seen by the LiveKit SDK
     TR->>SES: reconnecting

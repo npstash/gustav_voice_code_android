@@ -6,12 +6,8 @@
 
 ## Terms
 
-- **Service:** Voice Code: its front end livekit_bot and its voice client. The requirements of the project gustav_voice_code give the behaviour of the service.
-- **Owner:** the person who installs the app with adb and puts the local configuration file onto the phone.
 - **Agent chat:** as in the requirements of the project gustav_voice_code.
 - **Guard:** the guard of the spoken commands of the service, as in the requirements of the project gustav_voice_code.
-- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
-- **Connection:** only the network link: the app in the LiveKit room of its user.
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
 - **Car view:** the view Conversation on the car screen of Android Auto.
 - **Hello:** the first call of the app to the service after each join of the room.
@@ -22,7 +18,6 @@
 - **Voice gate:** decides if the audio of the microphone goes out. It is closed during a call.
 - **Rejoin:** a new login and a new join of the room after the connection ended without a request of the user.
 - **Local file:** the configuration file `config.json` in the folder of the app on the phone. It holds the values that differ from the default values.
-- **Design file:** the Figma file `figma/design.fig`. It gives the look of the views.
 - **Tone:** the colour of the background of the view Conversation for a state.
 
 ---
@@ -43,8 +38,8 @@
   6. A try that fails before the answer to Hello shall switch no audio on: no audio mode for calls, no audio device, no voice link of a Bluetooth device, no recording and no microphone sign of Android.
 - **Alternative Flow:** The configuration has no SERVICE_URL, user or password → the app does not connect. It shows the view Settings with the missing value (UI-04).
 - **Exception Flow:**
-  - The login failed → the app shows "login failed" and does not try again.
-  - The user is blocked → the app shows "blocked" and the time until the end of the block. It does not try again.
+  - The login failed → the app shows "Login failed" and does not try again.
+  - The user is blocked → the app shows "Blocked for" and the time until the end of the block, in seconds or in minutes. If the service gives no time, the app shows "Blocked". It does not try again.
   - The service is not available, or no answer comes in LOGIN_TIMEOUT (10 s) → the app shows the reason. It tries again as REQ-004 says.
 
 #### REQ-002 — Disconnect
@@ -88,7 +83,7 @@
 #### REQ-005 — Replaced by a second device
 
 - **Trigger:** The service ends the connection because a second device of the same user joined (gustav_voice_code:REQ-172).
-- **Basic Flow:** The app shall show "replaced by another device" and end the connection as REQ-002 says. It shall not try to connect again.
+- **Basic Flow:** The app shall show "Replaced by another device" and end the connection as REQ-002 says. It shall not try to connect again.
 
 ### 1.3 Background
 
@@ -381,12 +376,16 @@ The layers above use auto layout where the app reads a gap, a padding or a direc
 
 ---
 
-## Story map
+## PRD map
 
-| Story | Requirements |
+| PRD entry | Requirements |
 | --- | --- |
 | S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, UI-01, UI-02, UI-04 |
-| no story | none |
+| D-01 | REQ-007, REQ-008, REQ-010 |
+| D-02 | REQ-008, REQ-009, REQ-010, REQ-011 |
+| D-03 | REQ-004, REQ-006 |
+| D-04 | none |
+| no PRD entry | none |
 
 ---
 

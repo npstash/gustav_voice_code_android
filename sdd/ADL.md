@@ -1,5 +1,7 @@
 # Architecture Decision Log (ADL)
 
+**SDD template version:** 2
+
 ## Log
 
 - 20261214-01 Nestor f234473eef92 The Android app is the project gustav_voice_code_android in its own public repository, with the full SDD

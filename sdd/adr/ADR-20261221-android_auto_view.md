@@ -1,5 +1,6 @@
 # ADR-20261221-android_auto_view: A view of the app on Android Auto
 
+- SDD template version: 2
 - ADL entry: `20261225-05` in [ADL.md](../ADL.md)
 - Name: Fable-5.2
 - Commit: 558b7480278b

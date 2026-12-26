@@ -4,29 +4,15 @@
 
 ## Terms
 
-- **Agent session, agent chat:** as in the requirements of the project gustav_voice_code.
-- **Guard:** the guard of the spoken commands of the service, as in the requirements of the project gustav_voice_code.
-- **Conversation:** the conversation of the user at the service. The service keeps it when the connection ends.
-- **Connection:** only the network link: the app in the LiveKit room of its user.
-- **Conversation entry:** a spoken command, a typed command, a reply or a notice of the conversation.
 - **Content item:** one message of the service with content for the views: a state, a conversation entry or a command output.
-- **Car view:** the view Conversation on the car screen of Android Auto.
-- **Hello:** the first call of the app to the service after each join of the room.
 - **Welcome:** the answer of the service to Hello. It starts the content of the views.
 - **Load:** the content that the service gives after one Welcome. Each Welcome gives the number of its load, and each content item has this number.
 - **Hold:** the time in which the service speaks nothing for the app and drops the speech of this time. The app sets it with the participant attribute `voice_code.hold`.
-- **Replay:** the service speaks a reply or a notice again.
-- **Voice:** the audio in both directions: the audio of the microphone to the service and the speech of the service. The user switches it on or off.
-- **Call:** a phone call, a call of another app that takes the audio focus for a time, or another app that records for voice communication.
-- **Voice link:** the link of a Bluetooth device for the audio of a call (SCO). It can close while the device stays connected.
 - **Settle time:** the time CALL_WINDOW in which the end of a voice link is not an action of the user.
-- **Rejoin:** a new login and a new join of the room after the connection ended without a request of the user.
 - **Resume:** a reconnect of the LiveKit SDK that keeps the publications and gives no event.
 - **Full reconnect:** a reconnect of the LiveKit SDK that gives the events reconnecting and reconnected, and makes a new connection.
 - **Idle state:** the state in which the app makes no timed try to connect. The wake lock is released, and the notification says that the app waits for the network.
-- **Design file:** the Figma file `figma/design.fig`. It gives the look of the views.
 - **Design tool:** the program in `design/` that reads the design file and writes `theme/tokens.json`.
-- **Tone:** the colour of the background of the view Conversation for a state.
 
 ## 1. Constraints
 
@@ -37,10 +23,14 @@
 - **DC-03** — The APK of a release is a debug build with the signature of the release key.
 - **DC-04** — The build tools are inside the repository, in the gitignored `.local_assets/`. Nothing is installed globally.
 
-### 1.2 Constraint map
+### 1.2 PRD map
 
-| Constraint | DESIGN items |
+| Entry | DESIGN items |
 | --- | --- |
+| D-01 | AC-01, AC-04, 5.1.3, 5.1.5 |
+| D-02 | AC-04, KF-02 |
+| D-03 | AC-02, AC-03, KF-03, KF-09 |
+| D-04 | AC-05, 5.1.1, 6.2.2 |
 | C-01 | AC-02, 3, 6.1 |
 | C-02 | DC-01, 9.1 |
 | C-03 | KF-12, 6.1, 9 |
@@ -722,7 +712,7 @@ The states of the voice link of the Bluetooth device that the app wants (KF-06):
 
 Each view has one state type and one action type in `core`. The state is immutable. A new state replaces the old one. The action is a sealed type.
 
-**Conversation (UI-01, REQ-017, REQ-019):**
+**Conversation** (UI-01, REQ-017, REQ-019):
 
 | State field | Content |
 | --- | --- |
@@ -757,7 +747,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `SetVoice(on)` | REQ-007. The notification sends the same action |
 | `Replay(entryId)` | REQ-028: starts the replay, or stops it if the entry is the one in `replay` |
 
-**Commands (UI-02):**
+**Commands** (UI-02):
 
 | State field | Content |
 | --- | --- |
@@ -775,7 +765,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Choose(number, value)` | REQ-021; `value` is null for a choice without input |
 | `Back` | The choice `0` |
 
-**Audio devices (the lists in the view Conversation, UI-01, and in the view Settings, UI-04):**
+**Audio devices** (the lists in the view Conversation, UI-01, and in the view Settings, UI-04):
 
 | State field | Content |
 | --- | --- |
@@ -793,7 +783,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `SetEnabled(deviceId, enabled)` | REQ-010; not for the speaker |
 | `Remove(deviceId)` | REQ-010; only for a device that is not connected |
 
-**Settings (UI-04):**
+**Settings** (UI-04):
 
 | State field | Content |
 | --- | --- |

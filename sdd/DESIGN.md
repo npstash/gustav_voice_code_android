@@ -30,7 +30,7 @@
 | D-01 | AC-01, AC-04, 5.1.3, 5.1.5 |
 | D-02 | AC-04, KF-02 |
 | D-03 | AC-02, AC-03, KF-03, KF-09 |
-| D-04 | AC-05, 5.1.1, 6.2.2 |
+| D-04 | AC-05, 5.1.1, 6.2.2, 9.3 |
 | D-06 | 5.1.4, 5.1.6, 6.1 |
 | D-07 | KF-10, KF-11, 6.2.1, 6.2.3, 8.1, 9.2 |
 | C-01 | AC-02, 3, 6.1 |
@@ -386,7 +386,7 @@ Module `theme`:
 
 | Part | Responsibility |
 | --- | --- |
-| design tokens | The look of the views as named tokens in one file `tokens.json`: the colours, the text styles, the spacing and the corners of the theme, and the look of each part and state of the view Conversation, the seven tones and the flames of the background (REQ-029). The format is that of the Design Tokens Community Group, with the added types `boolean` and `axis`. The design tool `design/` writes the file from the design file `figma/design.fig` (SRS "Design file"). It stops with the name and the use of each layer that the design file does not have. `run.sh build` runs it before the build; `run.sh test` checks that the file agrees with the design file. The app has one dark theme. |
+| design tokens | The look of the views as named tokens in one file `tokens.json`: the colours, the text styles, the spacing and the corners of the theme, and the look of each part and state of the view Conversation, the seven tones and the flames of the background (REQ-029). The format is that of the Design Tokens Community Group, with the added types `boolean` and `axis`. The design tool `design/` writes the file from the design file `figma/design.fig` (section 9.3). `run.sh build` runs it before the build; `run.sh test` checks that the file agrees with the design file. The app has one dark theme. |
 | Compose theme | A Gradle task makes Kotlin constants from `tokens.json`. The theme maps them to the Material theme of Compose and gives the look of each part of the view Conversation as typed values. |
 
 Module `background`:
@@ -1323,7 +1323,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `run.sh test` | The static analysis, the tests on the JVM, the checks of the module dependencies, the check of a second UI module, and the type check, the tests and the check of the design tool. It measures the line coverage of the tests and writes the reports into `.local_assets/coverage/`: the modules of the app in `html/` and `coverage.xml`, the design tool in `design/`, and the two runs together in `summary.txt`: the project, each folder and each file. CI runs it. |
 | `run.sh lint` | The static analysis only. |
 | `run.sh build` | Runs `run.sh design-import`, then the debug build with the Gradle wrapper: `.local_assets/build/app/outputs/apk/debug/app-debug.apk`. |
-| `run.sh design-import` | Reads `figma/design.fig`, stops with the list of the missing layers, prints a warning for each layer that the app does not read, and writes `theme/tokens.json`. It makes the Python runtime of the design tool in `.local_assets/design/`. |
+| `run.sh design-import` | Reads `figma/design.fig` and writes `theme/tokens.json` (section 9.3). A stop gives the list of all missing layers. It makes the Python runtime of the design tool in `.local_assets/design/`. |
 | `run.sh design-seed SOURCE` | Writes a new `figma/design.fig` with the pages, the components and the screen of the app. SOURCE is an earlier Figma file with the icons. |
 | `run.sh release --vault NAME --system NAME` | Makes the APK of a release in `.local_assets/release/`, signed with the release key from the vault. It stops if the work tree has changes that are not in a commit, or if the library file of the Gustav Android Auto SDK is missing or is not the version of the commit: a release has the car view. On a branch that is not `main`, the version is `<x.y.z>-<branch>-<commit>`. It publishes nothing. |
 | `run.sh install` | `adb install -r` of the debug build. |
@@ -1404,6 +1404,38 @@ Test phases of `run.sh test`:
 - In a build without the car view, the manifest has the meta-data with an empty descriptor, and no car service.
 - `run.sh` checks the SHA-256 of `gradle/wrapper/gradle-wrapper.jar` before each call of Gradle, against the value that Gradle publishes for the version.
 - The release key is an RSA key of 4096 bits. The owner keeps it in a vault. An update of the installed app needs the same key.
+
+### 9.3 Design file
+
+The Figma file `figma/design.fig` gives the look of the views: each colour, size, gap, padding, corner, outline and text style. The owner edits it in Figma and saves it with "Save local copy" under the same name. The build reads it. A layer that this list names and the file does not have stops the build with the name of the layer and its use. A layer that the app does not read gives a warning. The sizes are in dp, the text sizes in sp.
+
+A path names a layer from its page. `>` separates two layers. `[name=value]` selects a variant of a component set.
+
+| Page | Layer | The app reads |
+| --- | --- | --- |
+| Tokens | `color/primary`, `color/onPrimary`, `color/primaryContainer`, `color/onPrimaryContainer`, `color/background`, `color/onBackground`, `color/surface`, `color/onSurface`, `color/surfaceVariant`, `color/onSurfaceVariant`, `color/outline`, `color/error`, `color/onError`, `color/positive`, `color/caution`, `color/active`, `color/onSignal`, `color/agentIdle`, `color/agentWorking`, `color/agentStopped`, `color/agentOther` | The fill: the colours of the theme; the colour of the state of the agent: idle, working, stopped, and another state or no connection |
+| Tokens | `spacing/xs`, `spacing/s`, `spacing/m`, `spacing/l`, `spacing/xl` | The width |
+| Tokens | `radius/s`, `radius/m`, `radius/l` | The corner radius |
+| Tokens | `text/titleLarge`, `text/titleMedium`, `text/bodyLarge`, `text/bodyMedium`, `text/bodySmall`, `text/labelLarge`, `text/labelMedium`, `text/labelSmall` | The text size and the font weight: the text styles of the theme |
+| Tokens | `opacity/disabled` | The layer opacity of a part that the user cannot use now |
+| Components | `ControlButton[kind=connection, state=active\|inactive\|connecting]`, `ControlButton[kind=mic\|voice, state=active\|inactive]`, each with `label`; `mic` and `voice` with `icon` | The buttons Connection, Mic and Voice: fill, outline and the colour of `label` per state; height, corners, outline width, gap and side padding of `kind=connection, state=active`; size of `icon` of `kind=mic, state=active`; text style of `label` |
+| Components | `DevicePanel` with `title` | A device list: fill, outline, corners, gap, padding, the text style of the title |
+| Components | `DeviceItem[chosen=true\|false, inUse=true\|false]` with `label`; `chosen=false, inUse=false` also with `note` | A device in a list: the fill per choice, the colour and the weight of the name per use; height, corners, side padding and text size of `chosen=false, inUse=false`; the text style of the note "no voice link" |
+| Components | `ConversationPanel` | The frame of the conversation: fill, outline, corners, gap between entries, padding |
+| Components | `Bubble[kind=spoken\|typed\|reply\|notice]` with `body > header` and `body > text`; `kind=reply` also with `actions > copy > glyph` | An entry of each kind: fill, corners, padding, hug or fill width, max width (required for a hug width), the text styles of the header and of the text; the direction, the gap and the icon colour of `actions`, the touch size of `copy` and the size of `glyph` |
+| Components | `CommandField` with `placeholder` | The command field: fill, outline, corners, height, padding, the text style of the hint |
+| Components | `SendButton[state=enabled\|disabled]` with `icon` | The button Send: fill and icon colour per state; the width and the icon size of `state=enabled` |
+| Components | `StatusArea` with `lines > agent`, `lines > action` and `lines > error` | The text style, the line height in px and the italic font of each status line; the largest line height is the height of one line of the status area |
+| Components | `NavBar`; `NavItem[selected=true\|false]` with `indicator > icon` and `label` | The bar of the views: its fill; the mark, the icon colour and the text style of a selected and of another view |
+| Components | `NavRail` | The bar of the views in landscape: its fill and its width. Its items have the look of `NavItem` |
+| Components | `Background[tone=green\|lime\|red\|orange\|blue\|gray\|dark]` | The fill: the tone of each state (REQ-029) |
+| Components | `Flames` with `flame/edge`, `flame/middle`, `flame/core` and `flame/baseline` | The fill of the edge, the middle and the core of a flame; the line of the flames: the middle of `flame/baseline` as a part of the height of `Flames`, from the bottom, above the bottom and not above the middle |
+| Screens | `screen/Conversation > Content` with `StatusArea`, `ButtonRow`, `DeviceRow`, `ConversationPanel` and `CommandBar` | The padding of the view and the gap between its parts; the gaps in `ButtonRow`, `DeviceRow` and `CommandBar` |
+| Screens | `screen/Conversation > slot/background`, `screen/Conversation > NavBar` | The area of the animated background: the distances of the slot from the left, top and right edges of the screen and from the top of `NavBar`. The slot lies inside the screen and above `NavBar` |
+| Screens | `screen/ConversationLandscape > Content` with `MainColumn` (with `StatusArea`, `ConversationPanel` and `CommandBar`), `DeviceColumn` and `ButtonColumn`; `screen/ConversationLandscape > NavRail` | The view Conversation in landscape: the padding of the view and the gap between its columns; the gap in each column; the width of `DeviceColumn` and of `ButtonColumn` |
+| Screens | `screen/ConversationLandscape > slot/background` | The area of the animated background in landscape: the distances of the slot from the four edges of the screen. The slot lies inside the screen |
+
+The layers above use auto layout where the app reads a gap, a padding or a direction. A colour that the app reads is a solid paint. The colours of the page Tokens, the tones and the colours of the flames must have one; another part without a fill is transparent. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
 
 ## 10. Open issues
 

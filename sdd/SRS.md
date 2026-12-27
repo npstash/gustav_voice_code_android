@@ -262,7 +262,7 @@
 - **Basic Flow:**
   1. The app shall show the view Conversation (UI-01) on the car screen. This is the car view.
   2. The car view shall show the same content as the view Conversation of the phone: the state lines, the conversation entries, the device lists and the background that the user selected (REQ-017, REQ-019, REQ-029).
-  3. The car view shall have the controls of the connection, the microphone, the voice and the audio devices. Each control shall work as on the phone screen (REQ-001, REQ-002, REQ-007, REQ-010).
+  3. The car view shall have the controls of the connection, the microphone, the voice and the audio devices. Each control shall work as on the phone screen (REQ-001, REQ-002, REQ-007, REQ-010). The car view shall also have the command field with Send, and Copy and Replay at the entries (REQ-018, REQ-028).
   4. The car view shall fill the area that Android Auto gives the app. It shall have no bar of the views.
 - **Alternative Flow:**
   - The app does not run → Android Auto starts it. The app does not come to the front on the phone screen.

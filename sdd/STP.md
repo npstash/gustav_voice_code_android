@@ -343,8 +343,10 @@ Preconditions: as M-01; the library file of the projection view is in `.local_as
 4. Tap the Voice button and the Mic button. Expected: the buttons, the colour of the background and the phone app agree.
 5. Tap the speaker, then the car in the output list. Expected: the audio goes to each one, and the list marks it.
 6. Drag the entries down and up. Expected: the older entries show, then the newest entry again.
-7. Open another app on the car screen, then HoViCo. Expected: the view shows the current state, and the connection stays.
-8. Open HoViCo on the phone. Expected: the prompt of the lock shows; after the unlock the connection stays.
+7. Tap the command field, type a command, and tap Send. Expected: the command shows as an entry.
+8. Tap Copy at a reply, then Replay. Expected: the clipboard of the phone has the text, and the reply is spoken again.
+9. Open another app on the car screen, then HoViCo. Expected: the view shows the current state, and the connection stays.
+10. Open HoViCo on the phone. Expected: the prompt of the lock shows; after the unlock the connection stays.
 
 ### M-23 — Car view with a locked phone
 

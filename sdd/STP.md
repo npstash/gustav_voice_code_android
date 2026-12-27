@@ -391,6 +391,7 @@ Preconditions: as M-22; hearing aids and a car or a headset are connected to the
 | QAS-003 | M-03 |
 | QAS-004 | M-04 |
 | QAS-005 | M-02 |
+| DESIGN 6.1: App: LiveKit server | M-01, M-07 |
 | DESIGN 6.1: App: Android Auto | M-22 |
 
 ## 3. Tests with the service on the target device

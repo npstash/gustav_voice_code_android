@@ -14,6 +14,11 @@ import io.github.npstash.gustav.voicecode.core.model.HistoryEndItem
 import io.github.npstash.gustav.voicecode.core.model.Hello
 import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.Parsed
+import io.github.npstash.gustav.voicecode.core.model.PasswordChange
+import io.github.npstash.gustav.voicecode.core.model.PasswordItem
+import io.github.npstash.gustav.voicecode.core.model.SettingChange
+import io.github.npstash.gustav.voicecode.core.model.SettingKind
+import io.github.npstash.gustav.voicecode.core.model.SettingsItem
 import io.github.npstash.gustav.voicecode.core.model.SpeechTimingItem
 import io.github.npstash.gustav.voicecode.core.model.SpokenWord
 import io.github.npstash.gustav.voicecode.core.model.StateItem
@@ -162,10 +167,10 @@ class WireTest {
     @Test
     fun helloHasTheProtocolAndTheVersionAndWelcomeNeedsItsLoad() {
         assertEquals(
-            expected = parse(text = """{"protocol": 1, "app_version": "1.2.3"}"""),
-            actual = parse(text = Wire.hello(hello = Hello(protocol = 1, appVersion = "1.2.3"))),
+            expected = parse(text = """{"protocol": 1, "session": "example-session", "app_version": "1.2.3"}"""),
+            actual = parse(text = Wire.hello(hello = Hello(protocol = 1, session = "example-session", appVersion = "1.2.3"))),
         )
-        val welcome = """{"protocol": 1, "conversation": "livekit/tester", "user": "tester", "administrator": true,
+        val welcome = """{"protocol": 1, "conversation": "livekit/tester", "username": "tester",
             "load": 7}"""
         assertEquals(expected = 7, actual = Wire.parseWelcome(text = welcome)?.load)
         assertEquals(expected = null, actual = Wire.parseWelcome(text = without(json = welcome, field = "load")))
@@ -215,6 +220,28 @@ class WireTest {
     }
 
     @Test
+    fun theSettingsAndThePasswordOfTheServiceHaveTheirMessages() {
+        val parsed: Parsed<ContentItem> = Wire.parseContent(text = Examples.settings(seq = 1, request = "r-1", value = "en-2"))
+        assertIs<Parsed.Item<ContentItem>>(parsed)
+        val item: ContentItem = parsed.item
+        assertIs<SettingsItem>(item)
+        assertEquals(expected = listOf(SettingKind.Choice, SettingKind.Text), actual = item.settings?.map { it.kind })
+        assertEquals(expected = listOf(false, true), actual = item.settings?.map { it.isDefault })
+        val refused: Parsed<ContentItem> = Wire.parseContent(text = Examples.password(seq = 2, request = "r-2", error = "No"))
+        assertTrue(actual = refused is Parsed.Item && (refused.item as PasswordItem).error == "No")
+        assertEquals(
+            expected = parse(text = """{"request": "r-3", "name": "guard_phrase", "value": null}"""),
+            actual = parse(text = Wire.settingChange(change = SettingChange(request = "r-3", name = "guard_phrase"))),
+        )
+        val change = PasswordChange(request = "r-4", current = "example-old", new = "example-new")
+        assertEquals(
+            expected = parse(text = """{"request": "r-4", "current": "example-old", "new": "example-new"}"""),
+            actual = parse(text = Wire.passwordChange(change = change)),
+        )
+        assertTrue(actual = "example-" !in change.toString())
+    }
+
+    @Test
     fun theNoteOfAChoiceIsAnOptionalField() {
         val parsed: Parsed<ContentItem> = Wire.parseContent(text = Examples.commandOutput(seq = 1, request = "r-1"))
         assertIs<Parsed.Item<ContentItem>>(parsed)
@@ -230,20 +257,22 @@ class WireTest {
     fun theLoginMessagesKeepTheSecretsOutOfTheirText() {
         val result = Wire.parseLoginResult(
             text = """{"url": "wss://livekit.example.org", "room": "voice_code.tester", "identity": "tester",
-                "token": "example-token", "expires_in_s": 60}""",
+                "token": "example-token", "session": "example-session", "expires_in_s": 60}""",
         )
         assertEquals(expected = "example-token", actual = result?.token)
-        assertTrue(actual = "example-token" !in result.toString())
+        assertEquals(expected = "example-session", actual = result?.session)
+        assertTrue(actual = "example-token" !in result.toString() && "example-session" !in result.toString())
+        assertTrue(actual = "example-session" !in Hello(protocol = 1, session = "example-session").toString())
         assertEquals(expected = null, actual = Wire.parseLoginResult(text = """{"url": "wss://livekit.example.org"}"""))
         val error = Wire.parseLoginError(text = """{"error": "blocked", "message": "Blocked", "retry_after_s": 1700}""")
         assertEquals(expected = 1700L, actual = error?.retryAfterS)
     }
 
     @Test
-    fun theLoginRequestHasTheUserAndThePasswordAndItsTextHasNoPassword() {
-        val request = LoginRequest(user = "tester", password = "example-password")
+    fun theLoginRequestHasTheUsernameAndThePasswordAndItsTextHasNoPassword() {
+        val request = LoginRequest(username = "tester", password = "example-password")
         assertEquals(
-            expected = Json.parseToJsonElement("""{"user": "tester", "password": "example-password"}"""),
+            expected = Json.parseToJsonElement("""{"username": "tester", "password": "example-password"}"""),
             actual = Json.parseToJsonElement(Wire.loginRequest(request = request)),
         )
         assertTrue(actual = "tester" in request.toString())

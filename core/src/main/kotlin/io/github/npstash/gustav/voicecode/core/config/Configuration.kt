@@ -17,14 +17,13 @@ import kotlinx.serialization.json.doubleOrNull
 /** The keys of the configuration files. */
 enum class ConfigKey(val wireName: String, val secret: Boolean = false) {
     ServiceUrl(wireName = "service_url"),
-    User(wireName = "user"),
+    Username(wireName = "username"),
     Password(wireName = "password", secret = true),
     LoginTimeoutS(wireName = "login_timeout_s"),
     RejoinIntervalS(wireName = "rejoin_interval_s"),
     ChatEntriesMax(wireName = "chat_entries_max"),
     Background(wireName = "background"),
     GuardEnabled(wireName = "guard_enabled"),
-    GuardPhrase(wireName = "guard_phrase"),
     VoiceIdleTimeoutMin(wireName = "voice_idle_timeout_min"),
     VoiceOffTimeoutMin(wireName = "voice_off_timeout_min"),
     BackgroundTimeMaxMin(wireName = "background_time_max_min"),
@@ -41,25 +40,10 @@ val GUARD_CHOICES: List<String> = listOf(GUARD_SERVICE, "on", "off")
 val LIVE_KEYS: Set<ConfigKey> = setOf(
     ConfigKey.Background,
     ConfigKey.GuardEnabled,
-    ConfigKey.GuardPhrase,
     ConfigKey.VoiceIdleTimeoutMin,
     ConfigKey.VoiceOffTimeoutMin,
     ConfigKey.BackgroundTimeMaxMin,
 )
-
-/**
- * Tells why the text is not a valid guard phrase, or null if it is valid. The phrase uses the syntax of Python: the
- * check reads its named groups in the syntax of Java.
- */
-fun guardPhraseProblem(text: String): String? {
-    val java: String = text.replace("(?P<", "(?<").replace(Regex("""\(\?P=(\w+)\)""")) { "\\k<${it.groupValues[1]}>" }
-    return try {
-        Regex(pattern = java)
-        null
-    } catch (error: IllegalArgumentException) {
-        "Must be a valid regular expression: ${error.message?.lineSequence()?.firstOrNull() ?: ""}"
-    }
-}
 
 enum class ValueSource {
     Default,
@@ -69,7 +53,7 @@ enum class ValueSource {
 /** The effective configuration. */
 data class AppConfig(
     val serviceUrl: String,
-    val user: String,
+    val username: String,
     val password: String,
     val loginTimeout: Duration,
     val rejoinInterval: Duration,
@@ -77,8 +61,6 @@ data class AppConfig(
     val background: String,
     /** The guard on or off for the conversation of the app. Null: the configuration of the service. */
     val guardEnabled: Boolean?,
-    /** The guard phrase for the conversation of the app. Empty: the configuration of the service. */
-    val guardPhrase: String,
     /** The time without a new conversation entry until the voice goes off. */
     val voiceIdleTimeout: Duration,
     /** The time with the voice off until the app disconnects. */
@@ -90,14 +72,14 @@ data class AppConfig(
     val missingForConnect: List<ConfigKey>
         get() = buildList {
             if (serviceUrl.isEmpty()) add(ConfigKey.ServiceUrl)
-            if (user.isEmpty()) add(ConfigKey.User)
+            if (username.isEmpty()) add(ConfigKey.Username)
             if (password.isEmpty()) add(ConfigKey.Password)
         }
 
     override fun toString(): String =
-        "AppConfig(serviceUrl=$serviceUrl, user=$user, loginTimeout=$loginTimeout, " +
+        "AppConfig(serviceUrl=$serviceUrl, username=$username, loginTimeout=$loginTimeout, " +
             "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax, background=$background, " +
-            "guardEnabled=$guardEnabled, guardPhrase=$guardPhrase, voiceIdleTimeout=$voiceIdleTimeout, " +
+            "guardEnabled=$guardEnabled, voiceIdleTimeout=$voiceIdleTimeout, " +
             "voiceOffTimeout=$voiceOffTimeout, backgroundTimeMax=$backgroundTimeMax)"
 }
 
@@ -240,7 +222,7 @@ class Configuration(private val store: ConfigStore) {
 
     private fun toConfig(values: Map<ConfigKey, JsonPrimitive>): AppConfig = AppConfig(
         serviceUrl = values.getValue(ConfigKey.ServiceUrl).content,
-        user = values.getValue(ConfigKey.User).content,
+        username = values.getValue(ConfigKey.Username).content,
         password = values.getValue(ConfigKey.Password).content,
         loginTimeout = number(values = values, key = ConfigKey.LoginTimeoutS).seconds,
         rejoinInterval = number(values = values, key = ConfigKey.RejoinIntervalS).seconds,
@@ -251,7 +233,6 @@ class Configuration(private val store: ConfigStore) {
             "off" -> false
             else -> null
         },
-        guardPhrase = values.getValue(ConfigKey.GuardPhrase).content,
         voiceIdleTimeout = number(values = values, key = ConfigKey.VoiceIdleTimeoutMin).minutes,
         voiceOffTimeout = number(values = values, key = ConfigKey.VoiceOffTimeoutMin).minutes,
         backgroundTimeMax = number(values = values, key = ConfigKey.BackgroundTimeMaxMin).minutes,
@@ -270,8 +251,8 @@ class Configuration(private val store: ConfigStore) {
     }
 
     private fun fromText(key: ConfigKey, text: String): JsonElement = when (key) {
-        ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Background, ConfigKey.GuardEnabled -> JsonPrimitive(text.trim())
-        ConfigKey.Password, ConfigKey.GuardPhrase -> JsonPrimitive(text)
+        ConfigKey.ServiceUrl, ConfigKey.Username, ConfigKey.Background, ConfigKey.GuardEnabled -> JsonPrimitive(text.trim())
+        ConfigKey.Password -> JsonPrimitive(text)
         ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS, ConfigKey.ChatEntriesMax, ConfigKey.VoiceIdleTimeoutMin,
         ConfigKey.VoiceOffTimeoutMin, ConfigKey.BackgroundTimeMaxMin ->
             text.trim().toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(text)
@@ -281,8 +262,8 @@ class Configuration(private val store: ConfigStore) {
         ConfigKey.ServiceUrl -> checkText(element = element) { text ->
             if (text.isEmpty() || isServiceUrl(text = text)) null else "Must be an https:// address with a host and no path"
         }
-        ConfigKey.User -> checkText(element = element) { text ->
-            if (text.isEmpty() || userId.matches(text)) null else "Must be 1 to 32 characters of a-z, 0-9, _ and -"
+        ConfigKey.Username -> checkText(element = element) { text ->
+            if (text.isEmpty() || usernames.matches(text)) null else "Must be 1 to 32 characters of a-z, 0-9, _ and -"
         }
         ConfigKey.Password -> checkText(element = element) { null }
         ConfigKey.Background -> checkText(element = element) { text ->
@@ -291,7 +272,6 @@ class Configuration(private val store: ConfigStore) {
         ConfigKey.GuardEnabled -> checkText(element = element) { text ->
             if (text in GUARD_CHOICES) null else "Must be ${GUARD_CHOICES.joinToString(separator = ", ")}"
         }
-        ConfigKey.GuardPhrase -> checkText(element = element) { text -> if (text.isEmpty()) null else guardPhraseProblem(text = text) }
         ConfigKey.LoginTimeoutS -> checkNumber(element = element, min = 1.0, max = 60.0, integer = false)
         ConfigKey.RejoinIntervalS -> checkNumber(element = element, min = 1.0, max = 300.0, integer = false)
         ConfigKey.ChatEntriesMax -> checkNumber(element = element, min = 50.0, max = 5000.0, integer = true)
@@ -337,6 +317,6 @@ class Configuration(private val store: ConfigStore) {
     }
 
     private companion object {
-        val userId: Regex = Regex("[a-z0-9_-]{1,32}")
+        val usernames: Regex = Regex("[a-z0-9_-]{1,32}")
     }
 }

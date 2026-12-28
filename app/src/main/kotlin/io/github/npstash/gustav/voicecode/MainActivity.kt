@@ -33,18 +33,21 @@ class MainActivity : ComponentActivity() {
             val commands by core.commands.state.collectAsState()
             val devices by core.devices.state.collectAsState()
             val settings by core.settings.state.collectAsState()
+            val serviceSettings by core.serviceSettings.state.collectAsState()
             AppUi(
                 navigation = navigation,
                 conversation = conversation,
                 commands = commands,
                 devices = devices,
                 settings = settings,
+                serviceSettings = serviceSettings,
                 sound = core::sound,
                 onNavigation = core.navigation::onAction,
                 onConversation = core.conversation::onAction,
                 onCommands = core.commands::onAction,
                 onDevices = core.devices::onAction,
                 onSettings = core.settings::onAction,
+                onServiceSettings = core.serviceSettings::onAction,
             )
         }
     }

@@ -54,9 +54,9 @@ object Examples {
 
     fun catalog(seq: Int, load: Int = 1): String =
         """{"type": "catalog", "seq": $seq, "time": "$TIME", "load": $load, "commands": [
-            {"id": "status", "number": 1, "title": "Status", "global": false},
-            {"id": "restart_bot", "number": 5, "title": "Restart bot", "global": true},
-            {"id": "agent", "number": 6, "title": "Agent", "global": false}]}"""
+            {"id": "status", "number": 1, "title": "Status"},
+            {"id": "new_chat", "number": 3, "title": "New chat"},
+            {"id": "agent", "number": 2, "title": "Agent"}]}"""
 
     fun commandOutput(seq: Int, request: String, command: String = "agent", load: Int = 1): String =
         """{"type": "command_output", "seq": $seq, "time": "$TIME", "load": $load, "request": "$request", "command": "$command",
@@ -64,6 +64,22 @@ object Examples {
             {"number": 0, "label": "Back", "current": null, "note": null, "input": "none"},
             {"number": 1, "label": "codex", "current": null, "note": null, "input": "none"},
             {"number": 2, "label": "Model", "current": "default", "note": "Applies to a new chat", "input": "text"}]}"""
+
+    fun settings(seq: Int, request: String, value: String = "en-1", error: String? = null, load: Int = 1): String =
+        """{"type": "settings", "seq": $seq, "time": "$TIME", "load": $load, "request": "$request",
+            "error": ${quote(error)}, "settings": [
+            {"name": "voice_pair_en", "title": "Voices for English", "kind": "choice", "value": "$value", "default": "en-1",
+             "is_default": ${value == "en-1"}, "values": [{"value": "en-1", "title": "Ryan"}, {"value": "en-2", "title": "Amy"}]},
+            {"name": "guard_phrase", "title": "Guard phrase", "kind": "text", "value": "^go", "default": "^go",
+             "is_default": true, "values": []}]}"""
+
+    fun settingsError(seq: Int, request: String, error: String, load: Int = 1): String =
+        """{"type": "settings", "seq": $seq, "time": "$TIME", "load": $load, "request": "$request",
+            "error": ${quote(error)}, "settings": null}"""
+
+    fun password(seq: Int, request: String, error: String? = null, load: Int = 1): String =
+        """{"type": "password", "seq": $seq, "time": "$TIME", "load": $load, "request": "$request",
+            "error": ${quote(error)}}"""
 
     private fun list(items: List<String>?): String =
         items?.joinToString(separator = ", ", prefix = "[", postfix = "]") ?: "null"

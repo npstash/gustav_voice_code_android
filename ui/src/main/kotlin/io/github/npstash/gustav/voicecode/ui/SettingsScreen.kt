@@ -34,6 +34,8 @@ import io.github.npstash.gustav.voicecode.core.config.GUARD_CHOICES
 import io.github.npstash.gustav.voicecode.core.config.ValueSource
 import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsAction
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsState
 import io.github.npstash.gustav.voicecode.core.view.SettingValue
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
@@ -50,8 +52,10 @@ private fun choices(key: ConfigKey): List<String>? = when (key) {
 @Composable
 internal fun SettingsScreen(
     state: SettingsState,
+    service: ServiceSettingsState,
     devices: DevicesState,
     onAction: (SettingsAction) -> Unit,
+    onService: (ServiceSettingsAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
 ) {
     var editing: ConfigKey? by rememberSaveable { mutableStateOf(null) }
@@ -78,6 +82,7 @@ internal fun SettingsScreen(
                 onReset = { onAction(SettingsAction.Reset(key = value.key)) },
             )
         }
+        ServiceSettings(state = service, onAction = onService)
         DeviceSettings(devices = devices.known, onAction = onDevices)
     }
     val key: ConfigKey? = editing
@@ -171,14 +176,13 @@ private fun shownValue(value: SettingValue): String = when {
 
 private fun keyLabel(key: ConfigKey): String = when (key) {
     ConfigKey.ServiceUrl -> "Address of the service"
-    ConfigKey.User -> "User"
+    ConfigKey.Username -> "Username"
     ConfigKey.Password -> "Password"
     ConfigKey.LoginTimeoutS -> "Login timeout (s)"
     ConfigKey.RejoinIntervalS -> "Rejoin interval (s)"
     ConfigKey.ChatEntriesMax -> "Conversation entries"
     ConfigKey.Background -> "Background"
     ConfigKey.GuardEnabled -> "Guard"
-    ConfigKey.GuardPhrase -> "Guard phrase (empty: the service)"
     ConfigKey.VoiceIdleTimeoutMin -> "Voice off without replies (min)"
     ConfigKey.VoiceOffTimeoutMin -> "Disconnect with the voice off (min)"
     ConfigKey.BackgroundTimeMaxMin -> "Disconnect in the background (min)"
@@ -190,5 +194,5 @@ private fun keyboardType(key: ConfigKey): KeyboardType = when (key) {
     ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS -> KeyboardType.Decimal
     ConfigKey.ChatEntriesMax, ConfigKey.VoiceIdleTimeoutMin, ConfigKey.VoiceOffTimeoutMin, ConfigKey.BackgroundTimeMaxMin ->
         KeyboardType.Number
-    ConfigKey.User, ConfigKey.Background, ConfigKey.GuardEnabled, ConfigKey.GuardPhrase -> KeyboardType.Ascii
+    ConfigKey.Username, ConfigKey.Background, ConfigKey.GuardEnabled -> KeyboardType.Ascii
 }

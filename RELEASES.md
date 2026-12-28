@@ -1,5 +1,19 @@
 # Releases
 
+## 0.7.0 — 2026-12-28 — 44f986333949
+
+### Functional changes
+- The app needs Voice Code 0.6.0. The login uses the username of the account at the service: enter it again in the view Settings after the update (REQ-001, REQ-024).
+- The app shows and changes your settings at the service, e.g. the voice pair of each language and the guard phrase (REQ-038).
+- The app changes your password at the service and stores the new one (REQ-039).
+- The app logs in again at once when its session at the service ended (REQ-040).
+- The guard phrase is not a setting of the app any more; the guard on or off stays one (REQ-030, REQ-025).
+- The view Commands has no commands for the administration of the service (REQ-021).
+
+### UI changes
+- The view Settings has the section "Your settings at the service" with a card for the password (UI-04).
+- The view Commands is only for the conversation (UI-02).
+
 ## 0.6.1 — 2026-12-25 — f743a913f3d6
 
 ### Functional changes

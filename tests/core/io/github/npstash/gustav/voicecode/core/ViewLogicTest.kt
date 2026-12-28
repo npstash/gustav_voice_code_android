@@ -42,10 +42,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 class ViewLogicTest {
-    private fun TestScope.connected(local: String = LOCAL_JSON, administrator: Boolean = true): TestApp {
+    private fun TestScope.connected(local: String = LOCAL_JSON): TestApp {
         val app = TestApp(scope = this)
         app.configStore.local = local
-        app.link.administrator = administrator
         app.core.conversation.onAction(ConversationAction.Connect)
         runCurrent()
         assertEquals(expected = ConnectionState.Connected, actual = app.core.conversation.state.value.connection)
@@ -60,7 +59,7 @@ class ViewLogicTest {
     @Test
     fun conversationShowsTheHistoryThenEachNewEntry() = runTest {
         val app: TestApp = connected(
-            local = """{"service_url": "https://voice-code.example.org", "user": "tester",
+            local = """{"service_url": "https://voice-code.example.org", "username": "tester",
                 "password": "example-password", "chat_entries_max": 50}""",
         )
         val conversation = app.core.conversation
@@ -234,7 +233,7 @@ class ViewLogicTest {
     @Test
     fun conversationOpensSettingsWhenAValueForTheConnectIsMissing() = runTest {
         val app = TestApp(scope = this)
-        app.configStore.local = """{"user": "tester"}"""
+        app.configStore.local = """{"username": "tester"}"""
         app.core.conversation.onAction(ConversationAction.Connect)
         runCurrent()
         assertEquals(expected = AppView.Settings, actual = app.core.navigation.state.value.view)
@@ -258,7 +257,7 @@ class ViewLogicTest {
         val app: TestApp = connected()
         val commands = app.core.commands
         assertEquals(
-            expected = CommandsState(available = true, administrator = true, load = 1),
+            expected = CommandsState(available = true, load = 1),
             actual = commands.state.value,
         )
         app.link.content(json = Examples.catalog(seq = 1))
@@ -266,8 +265,8 @@ class ViewLogicTest {
         assertEquals(
             expected = listOf(
                 CommandView(id = "status", number = 1, title = "Status"),
-                CommandView(id = "restart_bot", number = 5, title = "Restart bot"),
-                CommandView(id = "agent", number = 6, title = "Agent"),
+                CommandView(id = "new_chat", number = 3, title = "New chat"),
+                CommandView(id = "agent", number = 2, title = "Agent"),
             ),
             actual = commands.state.value.commands,
         )
@@ -327,12 +326,12 @@ class ViewLogicTest {
     }
 
     @Test
-    fun commandsHideTheGlobalCommandsAndStartEmptyAtEachConnect() = runTest {
-        val app: TestApp = connected(administrator = false)
+    fun commandsStartEmptyAtEachConnect() = runTest {
+        val app: TestApp = connected()
         val commands = app.core.commands
         app.link.content(json = Examples.catalog(seq = 1))
         runCurrent()
-        assertEquals(expected = listOf("status", "agent"), actual = commands.state.value.commands.map { it.id })
+        assertEquals(expected = listOf("status", "new_chat", "agent"), actual = commands.state.value.commands.map { it.id })
         commands.onAction(CommandsAction.Run(commandId = "status"))
         runCurrent()
         app.link.content(
@@ -349,7 +348,7 @@ class ViewLogicTest {
         assertEquals(expected = emptyList(), actual = commands.state.value.commands)
         app.link.content(json = Examples.catalog(seq = 1, load = 2))
         runCurrent()
-        assertEquals(expected = 2, actual = commands.state.value.commands.size)
+        assertEquals(expected = 3, actual = commands.state.value.commands.size)
 
         app.core.conversation.onAction(ConversationAction.Disconnect)
         runCurrent()
@@ -391,7 +390,7 @@ class ViewLogicTest {
     @Test
     fun aLocalFileThatTheAppCannotReadOrWriteIsAProblemOfTheViewSettings() = runTest {
         val app = TestApp(scope = this)
-        val before = """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password"}"""
+        val before = """{"service_url": "https://voice-code.example.org", "username": "tester", "password": "example-password"}"""
         app.configStore.local = before
         app.configStore.readFailure = "config.json: open failed: EACCES (Permission denied)"
         // The app starts with the default values, and the view says why.
@@ -409,18 +408,18 @@ class ViewLogicTest {
         runCurrent()
         assertEquals(expected = AppView.Settings, actual = app.core.navigation.state.value.view)
         assertEquals(
-            expected = listOf(null, ConfigKey.ServiceUrl, ConfigKey.User, ConfigKey.Password),
+            expected = listOf(null, ConfigKey.ServiceUrl, ConfigKey.Username, ConfigKey.Password),
             actual = settings.state.value.errors.map { it.key },
         )
         assertEquals(expected = emptyList(), actual = app.link.calls)
 
         // A write does not replace the file that the app cannot read.
-        settings.onAction(SettingsAction.Set(key = ConfigKey.User, value = "other"))
-        settings.onAction(SettingsAction.Reset(key = ConfigKey.User))
+        settings.onAction(SettingsAction.Set(key = ConfigKey.Username, value = "other"))
+        settings.onAction(SettingsAction.Reset(key = ConfigKey.Username))
         assertEquals(expected = 0, actual = app.configStore.writes)
         assertEquals(expected = before, actual = app.configStore.local)
         assertEquals(
-            expected = listOf(problem, SettingError(key = ConfigKey.User, reason = problem.reason + ". The value is not written")),
+            expected = listOf(problem, SettingError(key = ConfigKey.Username, reason = problem.reason + ". The value is not written")),
             actual = settings.state.value.errors,
         )
         assertFalse(actual = settings.state.value.pendingConnect)
@@ -428,31 +427,31 @@ class ViewLogicTest {
         // The file can be read again, and a write fails: the view says so, and the value is as before.
         app.configStore.readFailure = null
         app.configStore.writeFailure = "config.json.tmp: open failed: EROFS (Read-only file system)"
-        settings.onAction(SettingsAction.Set(key = ConfigKey.User, value = "other"))
+        settings.onAction(SettingsAction.Set(key = ConfigKey.Username, value = "other"))
         assertEquals(
             expected = listOf(
                 SettingError(
-                    key = ConfigKey.User,
+                    key = ConfigKey.Username,
                     reason = "The local file cannot be written: config.json.tmp: open failed: EROFS (Read-only file system)",
                 ),
             ),
             actual = settings.state.value.errors,
         )
-        assertEquals(expected = "tester", actual = settings.state.value.values.single { it.key == ConfigKey.User }.value)
+        assertEquals(expected = "tester", actual = settings.state.value.values.single { it.key == ConfigKey.Username }.value)
         assertEquals(expected = before, actual = app.configStore.local)
     }
 
     @Test
     fun settingsWriteAValidValueAndKeepTheOldValueOtherwise() = runTest {
         val app = TestApp(scope = this)
-        app.configStore.local = """{"user": "tester", "password": "example-password", "rejoin_interval_s": 0,
+        app.configStore.local = """{"username": "tester", "password": "example-password", "rejoin_interval_s": 0,
             "later_key": 1}"""
         val settings = app.core.settings
         fun value(key: ConfigKey): SettingValue = settings.state.value.values.single { it.key == key }
 
         var state: SettingsState = settings.state.value
         assertEquals(expected = ConfigKey.entries, actual = state.values.map { it.key })
-        assertEquals(expected = ValueSource.Local, actual = value(key = ConfigKey.User).source)
+        assertEquals(expected = ValueSource.Local, actual = value(key = ConfigKey.Username).source)
         assertEquals(expected = ValueSource.Default, actual = value(key = ConfigKey.LoginTimeoutS).source)
         // The key that the app does not know gives no error.
         assertEquals(expected = listOf(ConfigKey.RejoinIntervalS), actual = state.errors.map { it.key })
@@ -473,7 +472,7 @@ class ViewLogicTest {
         assertEquals(expected = emptyList(), actual = state.errors)
         assertTrue(actual = state.pendingConnect)
         assertEquals(
-            expected = setOf("user", "password", "login_timeout_s", "later_key"),
+            expected = setOf("username", "password", "login_timeout_s", "later_key"),
             actual = Json.parseToJsonElement(app.configStore.local.orEmpty()).jsonObject.keys,
         )
 
@@ -490,7 +489,7 @@ class ViewLogicTest {
         assertEquals(expected = "10", actual = value(key = ConfigKey.LoginTimeoutS).value)
         assertFalse(actual = value(key = ConfigKey.Password).isSet)
         assertEquals(
-            expected = setOf("user", "later_key"),
+            expected = setOf("username", "later_key"),
             actual = Json.parseToJsonElement(app.configStore.local.orEmpty()).jsonObject.keys,
         )
 

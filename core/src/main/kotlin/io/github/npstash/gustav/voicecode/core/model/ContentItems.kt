@@ -123,7 +123,6 @@ data class Command(
     val id: String,
     val number: Int,
     val title: String,
-    val global: Boolean,
 )
 
 @Serializable
@@ -249,11 +248,69 @@ data class CommandOutputItem(
     val choices: List<Choice>,
 ) : ContentItem
 
+/** The kind of the value of a user setting. */
+@Serializable(with = SettingKindSerializer::class)
+enum class SettingKind {
+    Choice,
+    Text,
+
+    /** A value of the service that the app does not know. */
+    Unknown,
+}
+
+internal object SettingKindSerializer : FallbackEnumSerializer<SettingKind>(
+    name = "SettingKind",
+    values = mapOf("choice" to SettingKind.Choice, "text" to SettingKind.Text),
+    fallback = SettingKind.Unknown,
+)
+
+/** One permitted value of a user setting. */
+@Serializable
+data class SettingOption(
+    val value: String,
+    val title: String,
+)
+
+/** One setting of the user at the service. */
+@Serializable
+data class UserSetting(
+    val name: String,
+    val title: String,
+    val kind: SettingKind,
+    val value: String,
+    val default: String,
+    @SerialName("is_default") val isDefault: Boolean,
+    val values: List<SettingOption>,
+)
+
+/** The user settings after a request. With an error, the service refused the request. */
+@Serializable
+@SerialName("settings")
+data class SettingsItem(
+    override val seq: Long,
+    override val time: String,
+    override val load: Int,
+    val request: String,
+    val error: String? = null,
+    /** Null: the settings did not change. */
+    val settings: List<UserSetting>? = null,
+) : ContentItem
+
+/** The result of a change of the password. With an error, the password did not change. */
+@Serializable
+@SerialName("password")
+data class PasswordItem(
+    override val seq: Long,
+    override val time: String,
+    override val load: Int,
+    val request: String,
+    val error: String? = null,
+) : ContentItem
+
 /** One change of the connection state. `load` is the load of the last Welcome, or 0 while the session has no load. */
 data class ConnectionChange(
     val load: Int = 0,
     val connection: ConnectionState,
     val message: String? = null,
-    val user: String? = null,
-    val administrator: Boolean? = null,
+    val username: String? = null,
 )

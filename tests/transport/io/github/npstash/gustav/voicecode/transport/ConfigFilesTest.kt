@@ -35,7 +35,7 @@ class ConfigFilesTest {
         assertEquals(expected = emptyList(), actual = loaded.problems)
         assertTrue(actual = loaded.values.all { it.source == ValueSource.Default })
         assertEquals(expected = "", actual = loaded.config.serviceUrl)
-        assertEquals(expected = "", actual = loaded.config.user)
+        assertEquals(expected = "", actual = loaded.config.username)
         assertEquals(expected = "", actual = loaded.config.password)
         assertEquals(
             expected = ConfigKey.entries.map { it.wireName }.toSet(),
@@ -45,16 +45,16 @@ class ConfigFilesTest {
 
     @Test
     fun aWriteReplacesTheLocalFileInOneStepAndKeepsOnlyTheLocalKeys() {
-        localFile.writeText("""{"user": "tester", "login_timeout_s": 10}""")
+        localFile.writeText("""{"username": "tester", "login_timeout_s": 10}""")
         val configuration = Configuration(store = files)
-        assertEquals(expected = "tester", actual = configuration.load().config.user)
+        assertEquals(expected = "tester", actual = configuration.load().config.username)
 
         assertEquals(
             expected = SetResult.Written,
             actual = configuration.set(key = ConfigKey.ServiceUrl, text = "https://voice-code.example.org"),
         )
         assertEquals(
-            expected = setOf("user", "service_url"),
+            expected = setOf("username", "service_url"),
             actual = Json.parseToJsonElement(localFile.readText()).jsonObject.keys,
         )
         assertEquals(expected = "https://voice-code.example.org", actual = configuration.load().config.serviceUrl)
@@ -72,7 +72,7 @@ class ConfigFilesTest {
     @Test
     fun aLocalFileThatCannotBeReadIsAProblemAndTheDefaultValuesApply() {
         val secret = "example-password"
-        val content = """{"user": "tester", "password": "$secret"}"""
+        val content = """{"username": "tester", "password": "$secret"}"""
 
         // The file has no read permission for the app.
         localFile.writeText(content)
@@ -85,7 +85,7 @@ class ConfigFilesTest {
             assertNull(actual = loaded.problems.single().key)
             assertTrue(actual = loaded.values.all { it.source == ValueSource.Default })
             // A write does not replace the file.
-            val result: SetResult = Configuration(store = files).set(key = ConfigKey.User, text = "other")
+            val result: SetResult = Configuration(store = files).set(key = ConfigKey.Username, text = "other")
             assertIs<SetResult.NotWritten>(result)
         } finally {
             localFile.setReadable(true, false)
@@ -110,12 +110,12 @@ class ConfigFilesTest {
 
     @Test
     fun aWriteThatFailsKeepsTheLocalFileFromBefore() {
-        val content = """{"user": "tester"}"""
+        val content = """{"username": "tester"}"""
         localFile.writeText(content)
         assertTrue(actual = folder.setWritable(false, false))
         try {
             assertNotNull(actual = files.writeLocal(text = "{}"))
-            val result: SetResult = Configuration(store = files).set(key = ConfigKey.User, text = "other")
+            val result: SetResult = Configuration(store = files).set(key = ConfigKey.Username, text = "other")
             assertTrue(actual = assertIs<SetResult.NotWritten>(result).reason.startsWith(prefix = "The local file cannot be written: "))
         } finally {
             folder.setWritable(true, false)

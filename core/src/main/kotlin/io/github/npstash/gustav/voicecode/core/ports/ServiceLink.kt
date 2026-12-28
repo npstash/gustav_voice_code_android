@@ -14,6 +14,9 @@ enum class RpcMethod(val wireName: String) {
     Typed(wireName = "voice_code.typed"),
     Run(wireName = "voice_code.run"),
     Replay(wireName = "voice_code.replay"),
+    Settings(wireName = "voice_code.settings"),
+    SetSetting(wireName = "voice_code.set_setting"),
+    ChangePassword(wireName = "voice_code.change_password"),
 }
 
 /** The participant attributes of the app. An empty value is no value. */
@@ -23,15 +26,12 @@ object AppAttribute {
 
     /** `true` or `false`: the guard on or off. No value: the configuration of the service. */
     const val GUARD_ENABLED: String = "voice_code.guard_enabled"
-
-    /** The guard phrase as a Python regular expression. No value: the configuration of the service. */
-    const val GUARD_PHRASE: String = "voice_code.guard_phrase"
 }
 
 sealed interface LoginOutcome {
     data class Success(val result: LoginResult) : LoginOutcome
 
-    /** The service refused the user ID or the password. */
+    /** The service refused the username or the password. */
     data class Rejected(val message: String) : LoginOutcome
 
     /** The user is blocked for a time. */

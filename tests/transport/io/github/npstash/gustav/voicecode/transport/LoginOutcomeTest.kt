@@ -15,15 +15,15 @@ class LoginOutcomeTest {
         val success: LoginOutcome = outcome(
             status = 200,
             body = """{"url": "wss://livekit.example.org", "room": "voice_code.tester", "identity": "tester",
-                "token": "example-token", "expires_in_s": 60}""",
+                "token": "example-token", "session": "example-session", "expires_in_s": 60}""",
         )
         assertIs<LoginOutcome.Success>(success)
         assertEquals(expected = "voice_code.tester", actual = success.result.room)
-        assertTrue(actual = "example-token" !in success.toString())
+        assertTrue(actual = "example-token" !in success.toString() && "example-session" !in success.toString())
 
         assertEquals(
-            expected = LoginOutcome.BadRequest(message = "The user ID is not valid"),
-            actual = outcome(status = 400, body = """{"error": "bad_request", "message": "The user ID is not valid"}"""),
+            expected = LoginOutcome.BadRequest(message = "The username is not valid"),
+            actual = outcome(status = 400, body = """{"error": "bad_request", "message": "The username is not valid"}"""),
         )
         assertEquals(
             expected = LoginOutcome.Rejected(message = "Unknown user or wrong password"),

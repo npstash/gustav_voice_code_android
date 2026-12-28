@@ -32,6 +32,8 @@ object Wire {
             "delivery",
             "catalog",
             "command_output",
+            "settings",
+            "password",
         )
 
     private val json: Json = Json {
@@ -100,6 +102,12 @@ object Wire {
     fun commandRun(run: CommandRun): String = json.encodeToString(CommandRun.serializer(), run)
 
     fun replay(replay: Replay): String = json.encodeToString(Replay.serializer(), replay)
+
+    fun settingsRequest(request: SettingsRequest): String = json.encodeToString(SettingsRequest.serializer(), request)
+
+    fun settingChange(change: SettingChange): String = json.encodeToString(SettingChange.serializer(), change)
+
+    fun passwordChange(change: PasswordChange): String = json.encodeToString(PasswordChange.serializer(), change)
 
     private fun <T> parseOrNull(text: String, strategy: DeserializationStrategy<T>): T? =
         try {

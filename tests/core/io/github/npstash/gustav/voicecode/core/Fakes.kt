@@ -44,13 +44,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 
-const val DEFAULTS_JSON: String = """{"service_url": "", "user": "", "password": "",
+const val DEFAULTS_JSON: String = """{"service_url": "", "username": "", "password": "",
     "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500, "background": "flames",
-    "guard_enabled": "service", "guard_phrase": "", "voice_idle_timeout_min": 15, "voice_off_timeout_min": 15,
+    "guard_enabled": "service", "voice_idle_timeout_min": 15, "voice_off_timeout_min": 15,
     "background_time_max_min": 60}"""
 
 const val LOCAL_JSON: String =
-    """{"service_url": "https://voice-code.example.org", "user": "tester", "password": "example-password"}"""
+    """{"service_url": "https://voice-code.example.org", "username": "tester", "password": "example-password"}"""
 
 class RpcCall(val method: RpcMethod, val payload: String)
 
@@ -80,7 +80,6 @@ class FakeServiceLink : ServiceLink {
 
     /** The audio of the call is on. The call `stopAudio` is in the list only if it switched the audio off. */
     var audioOn: Boolean = false
-    var administrator: Boolean = true
     var rpcAnswer: (RpcCall) -> RpcOutcome? = { null }
 
     /** The load of the last answer Welcome. Each Welcome has the next number. */
@@ -94,6 +93,7 @@ class FakeServiceLink : ServiceLink {
         room = "voice_code.tester",
         identity = "tester",
         token = "example-token",
+        session = "example-session",
         expiresInS = 60,
     )
 
@@ -113,7 +113,7 @@ class FakeServiceLink : ServiceLink {
         calls += "login"
         loginRequests += request
         if (loginAnswers.isEmpty()) {
-            return LoginOutcome.Success(result = loginResult)
+            return LoginOutcome.Success(result = loginResult.copy(session = "session-${loginRequests.size}"))
         }
         // A null answer is a service that never answers.
         return loginAnswers.removeFirst() ?: awaitCancellation()
@@ -181,8 +181,8 @@ class FakeServiceLink : ServiceLink {
             delay(duration = helloTime)
             load += 1
             return RpcOutcome.Answer(
-                payload = """{"protocol": 1, "conversation": "livekit/tester", "user": "tester",
-                    "administrator": $administrator, "load": $load, "later_field": 1}""",
+                payload = """{"protocol": 1, "conversation": "livekit/tester", "username": "tester",
+                    "load": $load, "later_field": 1}""",
             )
         }
         return RpcOutcome.Answer(payload = """{"request": null}""")

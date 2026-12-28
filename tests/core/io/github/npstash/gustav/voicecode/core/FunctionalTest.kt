@@ -163,13 +163,11 @@ class FunctionalTest {
     @Test
     fun theViewCommandsRunsACommandOfTheServiceAndShowsItsOutput() = runTest {
         val app = TestApp(scope = this)
-        app.link.administrator = false
         connect(app = app)
         assertEquals(expected = emptyList(), actual = app.core.commands.state.value.commands)
         startItems(app = app)
         runCurrent()
-        // The user is not an administrator: no global command.
-        assertEquals(expected = listOf("Status", "Agent"), actual = app.core.commands.state.value.commands.map { it.title })
+        assertEquals(expected = listOf("Status", "New chat", "Agent"), actual = app.core.commands.state.value.commands.map { it.title })
 
         app.core.commands.onAction(CommandsAction.Run(commandId = "agent"))
         runCurrent()

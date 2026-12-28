@@ -7,6 +7,7 @@ import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ContentItem
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustav.voicecode.core.model.EntryItem
+import io.github.npstash.gustav.voicecode.core.model.ServiceErrorCode
 import io.github.npstash.gustav.voicecode.core.ports.AppAttribute
 import io.github.npstash.gustav.voicecode.core.ports.DisconnectReason
 import io.github.npstash.gustav.voicecode.core.ports.JoinOutcome
@@ -128,14 +129,14 @@ class SessionTest {
             actual = setup.app.link.calls,
         )
         assertEquals(
-            expected = mapOf(AppAttribute.HOLD to "true", AppAttribute.GUARD_ENABLED to "", AppAttribute.GUARD_PHRASE to ""),
+            expected = mapOf(AppAttribute.HOLD to "true", AppAttribute.GUARD_ENABLED to ""),
             actual = setup.app.link.attributes.first(),
         )
         assertFalse(actual = setup.state.voiceOn)
         assertTrue(actual = setup.state.micOn)
-        assertEquals(expected = "tester", actual = setup.app.link.loginRequests.single().user)
+        assertEquals(expected = "tester", actual = setup.app.link.loginRequests.single().username)
         val hello: JsonObject = Json.parseToJsonElement(setup.app.link.rpc(method = RpcMethod.Hello).single()).jsonObject
-        assertEquals(expected = Json.parseToJsonElement("""{"protocol": 1, "app_version": "0.0.0-test"}"""), actual = hello)
+        assertEquals(expected = Json.parseToJsonElement("""{"protocol": 1, "session": "session-1", "app_version": "0.0.0-test"}"""), actual = hello)
         assertEquals(expected = listOf("start", "update:Connected"), actual = setup.app.foreground.calls)
 
         // The start items follow the change Connected, in their order.
@@ -146,8 +147,7 @@ class SessionTest {
         runCurrent()
         assertEquals(expected = listOf(ConnectionState.Connecting, ConnectionState.Connected), actual = setup.connections)
         val connected: ConnectionChange = setup.given.filterIsInstance<Given.Connection>().last().change
-        assertEquals(expected = "tester", actual = connected.user)
-        assertEquals(expected = true, actual = connected.administrator)
+        assertEquals(expected = "tester", actual = connected.username)
         assertEquals(expected = listOf<Long?>(1L, 2L, 3L, 4L), actual = setup.given.drop(2).map { it.seq })
         assertEquals(expected = emptyList(), actual = setup.app.log.warnings)
     }
@@ -316,7 +316,7 @@ class SessionTest {
         setup.app.link.emit(event = LinkEvent.Reconnecting)
         runCurrent()
         assertEquals(expected = ConnectionState.Reconnecting, actual = setup.state.connection)
-        assertEquals(expected = "tester", actual = setup.state.user)
+        assertEquals(expected = "tester", actual = setup.state.username)
         // The reconnect of the SDK can be a new join at the server: the service then waits for a Hello.
         setup.app.link.emit(event = LinkEvent.Reconnected)
         runCurrent()
@@ -600,7 +600,7 @@ class SessionTest {
     @Test
     fun aConnectNeedsTheConfigurationAndThePermissionToRecord() = runTest {
         val missing = Setup(scope = this)
-        missing.app.configStore.local = """{"user": "tester"}"""
+        missing.app.configStore.local = """{"username": "tester"}"""
         assertEquals(
             expected = ConnectStart.Missing(keys = listOf(ConfigKey.ServiceUrl, ConfigKey.Password)),
             actual = missing.session.connect(),
@@ -1365,37 +1365,79 @@ class SessionTest {
     }
 
     @Test
+    fun aUserSessionThatEndedGivesANewLoginAndTheHelloHasItsSession() = runTest {
+        fun sessions(setup: Setup): List<String> = setup.app.link.rpc(method = RpcMethod.Hello)
+            .map { Json.parseToJsonElement(it).jsonObject.getValue("session").toString().trim('"') }
+
+        // The service refuses a call.
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        advanceTimeBy(delayTime = 1.minutes)
+        setup.app.link.rpcAnswer = { call ->
+            if (call.method == RpcMethod.Hello) null else RpcOutcome.Error(code = ServiceErrorCode.SESSION_ENDED, message = "Log in again")
+        }
+        assertEquals(
+            expected = CallResult.Failed(message = "Log in again"),
+            actual = setup.session.sendTyped(request = setup.session.newRequest(), text = "hello"),
+        )
+        runCurrent()
+        assertEquals(expected = 2, actual = setup.app.link.loginRequests.size)
+        assertEquals(expected = listOf("session-1", "session-2"), actual = sessions(setup = setup))
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+
+        // The service started again: it does not know the session of the Hello.
+        setup.app.link.content(json = Examples.catalog(seq = 1, load = 2))
+        advanceTimeBy(delayTime = 1.minutes)
+        setup.app.link.rpcAnswer = { call ->
+            if (call.method == RpcMethod.Hello && "session-2" in call.payload) {
+                RpcOutcome.Error(code = ServiceErrorCode.SESSION_ENDED, message = "Log in again")
+            } else {
+                null
+            }
+        }
+        setup.app.link.emit(event = LinkEvent.ServiceLeft)
+        setup.app.link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = listOf("session-1", "session-2", "session-2", "session-3"), actual = sessions(setup = setup))
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+    }
+
+    @Test
+    fun aUserSessionThatEndedWithAChangedPasswordGivesFailed() = runTest {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        advanceTimeBy(delayTime = 1.minutes)
+        setup.app.link.loginAnswers += LoginOutcome.Rejected(message = "Unknown user or wrong password")
+        setup.app.link.rpcAnswer = { RpcOutcome.Error(code = ServiceErrorCode.SESSION_ENDED, message = "Log in again") }
+        setup.session.sendTyped(request = setup.session.newRequest(), text = "hello")
+        runCurrent()
+        assertEquals(expected = ConnectionState.Failed, actual = setup.state.connection)
+        assertEquals(expected = "Login failed", actual = setup.state.message)
+    }
+
+    @Test
     fun aChangeOfTheGuardInTheSettingsGoesToTheServiceAtOnceWithoutAConnect() = runTest {
         val setup: Setup = connected()
         val link = setup.app.link
         val settings = setup.app.core.settings
         link.attributes.clear()
         settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "on"))
-        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardPhrase, value = "^go(?P<command>.*)"))
         runCurrent()
         assertFalse(actual = settings.state.value.pendingConnect)
         assertEquals(
-            expected = listOf(
-                mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to "true", AppAttribute.GUARD_PHRASE to ""),
-                mapOf(
-                    AppAttribute.HOLD to "false",
-                    AppAttribute.GUARD_ENABLED to "true",
-                    AppAttribute.GUARD_PHRASE to "^go(?P<command>.*)",
-                ),
-            ),
+            expected = listOf(mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to "true")),
             actual = link.attributes,
         )
 
-        // A phrase that is not valid is not written and goes nowhere. A reset gives the values of the service again.
-        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardPhrase, value = "(go"))
-        assertEquals(expected = 2, actual = link.attributes.size)
+        // A value that is not valid is not written and goes nowhere. A reset gives the value of the service again.
+        settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "maybe"))
+        assertEquals(expected = 1, actual = link.attributes.size)
         settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "off"))
         settings.onAction(SettingsAction.Reset(key = ConfigKey.GuardEnabled))
-        settings.onAction(SettingsAction.Reset(key = ConfigKey.GuardPhrase))
         runCurrent()
-        assertEquals(expected = "false", actual = link.attributes[2][AppAttribute.GUARD_ENABLED])
+        assertEquals(expected = "false", actual = link.attributes[1][AppAttribute.GUARD_ENABLED])
         assertEquals(
-            expected = mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to "", AppAttribute.GUARD_PHRASE to ""),
+            expected = mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to ""),
             actual = link.attributes.last(),
         )
         assertFalse(actual = settings.state.value.pendingConnect)

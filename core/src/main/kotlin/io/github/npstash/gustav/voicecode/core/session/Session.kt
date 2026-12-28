@@ -24,10 +24,13 @@ import io.github.npstash.gustav.voicecode.core.model.ContentPlace
 import io.github.npstash.gustav.voicecode.core.model.Hello
 import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.Parsed
+import io.github.npstash.gustav.voicecode.core.model.PasswordChange
 import io.github.npstash.gustav.voicecode.core.model.ROOM_PROTOCOL
 import io.github.npstash.gustav.voicecode.core.model.Replay
 import io.github.npstash.gustav.voicecode.core.model.RpcErrorCode
 import io.github.npstash.gustav.voicecode.core.model.ServiceErrorCode
+import io.github.npstash.gustav.voicecode.core.model.SettingChange
+import io.github.npstash.gustav.voicecode.core.model.SettingsRequest
 import io.github.npstash.gustav.voicecode.core.model.TypedCommand
 import io.github.npstash.gustav.voicecode.core.model.Welcome
 import io.github.npstash.gustav.voicecode.core.model.Wire
@@ -75,8 +78,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class SessionState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val message: String? = null,
-    val user: String? = null,
-    val administrator: Boolean? = null,
+    val username: String? = null,
     /** The setting of the user for the microphone. */
     val micOn: Boolean = true,
     /** The setting of the user for the audio in both directions. */
@@ -151,7 +153,7 @@ class Session(
         data class Lost(val reason: String) : End
     }
 
-    /** The end of a wait of the session. It goes through the same loop as the events of the room. */
+    /** The end of a wait or of the user session. It goes through the same loop as the events of the room. */
     private sealed interface Timeout {
         /** No first item of the load came. */
         data class LoadStart(val load: Int) : Timeout
@@ -161,6 +163,9 @@ class Session(
 
         /** The SDK started a reconnect and gave no event after it. */
         data object SdkReconnect : Timeout
+
+        /** The service refused a call: the user session of the app ended. */
+        data object UserSession : Timeout
     }
 
     private sealed interface HelloResult {
@@ -189,7 +194,9 @@ class Session(
     private val helloLock: Mutex = Mutex()
     private var job: Job? = null
     private var teardown: Job? = null
-    private val helloPayload: String = Wire.hello(hello = Hello(protocol = ROOM_PROTOCOL, appVersion = appVersion))
+
+    /** The session ID of the last login. */
+    private var sessionId: String = ""
 
     /** The load of the last Welcome, or null without one. The app takes only the items of this load. */
     private var currentLoad: Int? = null
@@ -370,6 +377,21 @@ class Session(
     suspend fun replay(entry: Long, active: Boolean): CallResult =
         call(method = RpcMethod.Replay, payload = Wire.replay(replay = Replay(entry = entry, active = active)))
 
+    /** Asks for the user settings: they come as a content item. */
+    suspend fun requestSettings(request: String): CallResult =
+        call(method = RpcMethod.Settings, payload = Wire.settingsRequest(request = SettingsRequest(request = request)))
+
+    /** Changes a user setting. Without a value, it goes back to the default of the service. */
+    suspend fun changeSetting(request: String, name: String, value: String?): CallResult = call(
+        method = RpcMethod.SetSetting,
+        payload = Wire.settingChange(change = SettingChange(request = request, name = name, value = value)),
+    )
+
+    suspend fun changePassword(request: String, current: String, new: String): CallResult = call(
+        method = RpcMethod.ChangePassword,
+        payload = Wire.passwordChange(change = PasswordChange(request = request, current = current, new = new)),
+    )
+
     private fun end(state: SessionState) {
         val active: Job? = job
         val before: Job? = teardown
@@ -388,7 +410,12 @@ class Session(
         }
         return when (val outcome: RpcOutcome = callAfterHello(method = method, payload = payload)) {
             is RpcOutcome.Answer -> CallResult.Done
-            is RpcOutcome.Error -> CallResult.Failed(message = outcome.message)
+            is RpcOutcome.Error -> {
+                if (outcome.code == ServiceErrorCode.SESSION_ENDED) {
+                    timeouts.trySend(Timeout.UserSession)
+                }
+                CallResult.Failed(message = outcome.message)
+            }
         }
     }
 
@@ -609,7 +636,7 @@ class Session(
         val login: LoginOutcome = withTimeoutOrNull(timeout = config.loginTimeout) {
             link.login(
                 serviceUrl = config.serviceUrl,
-                request = LoginRequest(user = config.user, password = config.password),
+                request = LoginRequest(username = config.username, password = config.password),
                 timeout = config.loginTimeout,
             )
         } ?: return Attempt.Retry(message = "The service did not answer in ${config.loginTimeout.inWholeSeconds} s")
@@ -621,6 +648,7 @@ class Session(
             is LoginOutcome.NotPossible -> return Attempt.Stop(message = login.message)
             is LoginOutcome.Unavailable -> return Attempt.Retry(message = "The service is not available: ${login.message}")
         }
+        sessionId = result.session
         when (val join: JoinOutcome = link.join(login = result)) {
             is JoinOutcome.Joined -> Unit
             is JoinOutcome.NotPossible -> return Attempt.Stop(message = join.message)
@@ -695,7 +723,12 @@ class Session(
             }
             // A new participant of the app has no attributes: they go before each Hello.
             sendAttributes()
-            val outcome: RpcOutcome = link.call(method = RpcMethod.Hello, payload = helloPayload)
+            val outcome: RpcOutcome = link.call(
+                method = RpcMethod.Hello,
+                payload = Wire.hello(
+                    hello = Hello(protocol = ROOM_PROTOCOL, session = sessionId, appVersion = appVersion),
+                ),
+            )
             if (hasEnded(connection = connection)) {
                 return HelloResult.Ended
             }
@@ -710,6 +743,10 @@ class Session(
                     message = outcome.message
                     if (outcome.code == ServiceErrorCode.UNSUPPORTED_PROTOCOL) {
                         return HelloResult.Refused(message = outcome.message)
+                    }
+                    if (outcome.code == ServiceErrorCode.SESSION_ENDED) {
+                        // A Hello for a call has no path to the end of the connection.
+                        timeouts.trySend(Timeout.UserSession)
                     }
                     if (outcome.code != ServiceErrorCode.BAD_REQUEST && outcome.code != RpcErrorCode.METHOD_NOT_SUPPORTED) {
                         return HelloResult.Failed(message = "The service did not answer Hello: ${outcome.message}")
@@ -784,8 +821,7 @@ class Session(
             state = mutableState.value.copy(
                 connection = ConnectionState.Connected,
                 message = message,
-                user = welcome.user,
-                administrator = welcome.administrator,
+                username = welcome.username,
             ),
         )
     }
@@ -854,19 +890,18 @@ class Session(
         }
     }
 
-    /** Sets the participant attributes of the app: the hold and the guard values of the configuration. */
+    /** Sets the participant attributes of the app: the hold and the guard of the configuration. */
     private fun sendAttributes() {
         val config: AppConfig = configuration.load().config
         link.setAttributes(
             attributes = mapOf(
                 AppAttribute.HOLD to holdActive.toString(),
                 AppAttribute.GUARD_ENABLED to (config.guardEnabled?.toString() ?: ""),
-                AppAttribute.GUARD_PHRASE to config.guardPhrase,
             ),
         )
     }
 
-    /** The guard values of the configuration changed: the service uses them from the next utterance. */
+    /** The guard of the configuration changed: the service uses it from the next utterance. */
     fun guardChanged() {
         if (isJoined()) {
             sendAttributes()
@@ -956,6 +991,7 @@ class Session(
     }
 
     private suspend fun onTimeout(timeout: Timeout): End? = when (timeout) {
+        is Timeout.UserSession -> End.Lost(reason = "the login is not valid any more")
         is Timeout.SdkReconnect ->
             if (sdkReconnecting) End.Lost(reason = "the reconnect of the SDK did not end") else null
         // During a reconnect of the SDK, the Hello after it tells if the service is there.
@@ -1077,8 +1113,7 @@ class Session(
                 load = currentLoad ?: 0,
                 connection = state.connection,
                 message = state.message,
-                user = state.user,
-                administrator = state.administrator,
+                username = state.username,
             ),
         )
     }

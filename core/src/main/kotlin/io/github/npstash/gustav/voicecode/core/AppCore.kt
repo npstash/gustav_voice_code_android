@@ -28,6 +28,7 @@ import io.github.npstash.gustav.voicecode.core.view.ConversationLogic
 import io.github.npstash.gustav.voicecode.core.view.DeviceMemory
 import io.github.npstash.gustav.voicecode.core.view.DevicesLogic
 import io.github.npstash.gustav.voicecode.core.view.NavigationLogic
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
 import kotlinx.coroutines.CoroutineScope
@@ -80,11 +81,17 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     )
     val navigation: NavigationLogic = NavigationLogic()
     val settings: SettingsLogic = SettingsLogic(configuration = configuration) { key ->
-        if (key == ConfigKey.GuardEnabled || key == ConfigKey.GuardPhrase) {
+        if (key == ConfigKey.GuardEnabled) {
             session.guardChanged()
         }
         sessionLimits.configChanged()
     }
+    val serviceSettings: ServiceSettingsLogic = ServiceSettingsLogic(
+        session = session,
+        configuration = configuration,
+        scope = scope,
+        onPasswordStored = settings::reload,
+    )
     val devices: DevicesLogic = DevicesLogic(
         devices = ports.audioDevices,
         memory = DeviceMemory(store = ports.configStore, log = ports.log),
@@ -133,6 +140,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     private fun giveContent(item: ContentItem) {
         guarded(log = log, taker = "The view Conversation") { conversation.receive(item = item) }
         guarded(log = log, taker = "The view Commands") { commands.receive(item = item) }
+        guarded(log = log, taker = "The view Settings") { serviceSettings.receive(item = item) }
         if (item is EntryItem) {
             guarded(log = log, taker = "The time limits") { sessionLimits.entryCame() }
         }
@@ -141,6 +149,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
     private fun giveConnection(change: ConnectionChange) {
         guarded(log = log, taker = "The view Conversation") { conversation.connectionChanged(change = change) }
         guarded(log = log, taker = "The view Commands") { commands.connectionChanged(change = change) }
+        guarded(log = log, taker = "The view Settings") { serviceSettings.connectionChanged(change = change) }
     }
 }
 

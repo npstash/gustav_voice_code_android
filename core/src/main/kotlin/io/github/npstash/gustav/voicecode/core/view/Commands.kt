@@ -39,8 +39,6 @@ data class CommandOutputView(
 
 data class CommandsState(
     val available: Boolean = false,
-    /** The user gets the global commands. */
-    val administrator: Boolean = false,
     val commands: List<CommandView> = emptyList(),
     val output: CommandOutputView? = null,
     val running: String? = null,
@@ -121,13 +119,12 @@ class CommandsLogic(
                 val kept: Boolean = lastRequest in calls.keptIn(load = change.load)
                 CommandsState(
                     available = true,
-                    administrator = change.administrator ?: false,
                     running = if (kept) state.running else null,
                     error = if (kept) state.error else null,
                     load = change.load,
                 )
             } else {
-                state.copy(available = true, administrator = change.administrator ?: false)
+                state.copy(available = true)
             }
             ConnectionState.Reconnecting -> state.copy(available = false, load = change.load)
             else -> CommandsState()
@@ -138,9 +135,7 @@ class CommandsLogic(
         val start: CommandsState = state
         return when (item) {
             is CatalogItem -> start.copy(
-                commands = item.commands
-                    .filter { start.administrator || !it.global }
-                    .map { CommandView(id = it.id, number = it.number, title = it.title) },
+                commands = item.commands.map { CommandView(id = it.id, number = it.number, title = it.title) },
             )
             is CommandOutputItem -> start.copy(
                 output = CommandOutputView(

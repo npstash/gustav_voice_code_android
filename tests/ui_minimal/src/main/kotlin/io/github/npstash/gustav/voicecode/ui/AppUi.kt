@@ -16,6 +16,8 @@ import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import io.github.npstash.gustav.voicecode.core.view.NavigationAction
 import io.github.npstash.gustav.voicecode.core.view.NavigationState
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsAction
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsState
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import io.github.npstash.gustav.voicecode.theme.VoiceCodeTheme
@@ -31,12 +33,14 @@ fun AppUi(
     commands: CommandsState,
     devices: DevicesState,
     settings: SettingsState,
+    serviceSettings: ServiceSettingsState,
     sound: () -> SoundLevel,
     onNavigation: (NavigationAction) -> Unit,
     onConversation: (ConversationAction) -> Unit,
     onCommands: (CommandsAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
     onSettings: (SettingsAction) -> Unit,
+    onServiceSettings: (ServiceSettingsAction) -> Unit,
 ) {
     VoiceCodeTheme {
         Column(modifier = Modifier.safeDrawingPadding()) {

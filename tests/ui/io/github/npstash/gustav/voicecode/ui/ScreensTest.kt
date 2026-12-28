@@ -4,9 +4,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,6 +32,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -59,6 +66,9 @@ import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustav.voicecode.core.model.EntryKind
+import io.github.npstash.gustav.voicecode.core.model.SettingKind
+import io.github.npstash.gustav.voicecode.core.model.SettingOption
+import io.github.npstash.gustav.voicecode.core.model.UserSetting
 import io.github.npstash.gustav.voicecode.core.ports.AudioDeviceKind
 import io.github.npstash.gustav.voicecode.core.ports.AudioInput
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
@@ -80,14 +90,19 @@ import io.github.npstash.gustav.voicecode.core.view.EntryDelivery
 import io.github.npstash.gustav.voicecode.core.view.NavigationAction
 import io.github.npstash.gustav.voicecode.core.view.NavigationState
 import io.github.npstash.gustav.voicecode.core.view.ReplayFailure
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingError
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsAction
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsState
 import io.github.npstash.gustav.voicecode.core.view.SettingError
 import io.github.npstash.gustav.voicecode.core.view.SettingValue
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import io.github.npstash.gustav.voicecode.theme.Design
+import io.github.npstash.gustav.voicecode.theme.VoiceCodeTheme
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -131,7 +146,6 @@ class ScreensTest {
 
     private val commands = CommandsState(
         available = true,
-        administrator = true,
         commands = listOf(
             CommandView(id = "status", number = 1, title = "Status"),
             CommandView(id = "agent", number = 6, title = "Agent"),
@@ -164,7 +178,7 @@ class ScreensTest {
     private val settings = SettingsState(
         values = listOf(
             SettingValue(key = ConfigKey.ServiceUrl, value = "https://voice-code.example.org", source = ValueSource.Local, isSet = true),
-            SettingValue(key = ConfigKey.User, value = "tester", source = ValueSource.Local, isSet = true),
+            SettingValue(key = ConfigKey.Username, value = "tester", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.Password, value = "", source = ValueSource.Default, isSet = false),
             SettingValue(key = ConfigKey.LoginTimeoutS, value = "20", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.RejoinIntervalS, value = "5", source = ValueSource.Default, isSet = true),
@@ -177,6 +191,32 @@ class ScreensTest {
         pendingConnect = true,
     )
 
+    private val service = ServiceSettingsState(
+        available = true,
+        settings = listOf(
+            UserSetting(
+                name = "voice_pair_en",
+                title = "Voices for English",
+                kind = SettingKind.Choice,
+                value = "en-2",
+                default = "en-1",
+                isDefault = false,
+                values = listOf(SettingOption(value = "en-1", title = "Ryan"), SettingOption(value = "en-2", title = "Amy")),
+            ),
+            UserSetting(
+                name = "guard_phrase",
+                title = "Guard phrase",
+                kind = SettingKind.Text,
+                value = "^go",
+                default = "^go",
+                isDefault = true,
+                values = emptyList(),
+            ),
+        ),
+        error = ServiceSettingError(name = "guard_phrase", reason = "The phrase is not valid"),
+        load = 1,
+    )
+
     private fun show(view: AppView, conversation: ConversationState = connected, devices: DevicesState = this.devices, background: String = "flames") {
         rule.setContent {
             AppUi(
@@ -185,12 +225,14 @@ class ScreensTest {
                 commands = commands,
                 devices = devices,
                 settings = settings.copy(background = background),
+                serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
                 onNavigation = { actions += it.toString() },
                 onConversation = { actions += it.toString() },
                 onCommands = { actions += it.toString() },
                 onDevices = { actions += it.toString() },
                 onSettings = { actions += it.toString() },
+                onServiceSettings = { actions += it.toString() },
             )
         }
     }
@@ -499,6 +541,57 @@ class ScreensTest {
     }
 
     @Test
+    fun theSettingsOfTheServiceShowTheirTitlesAndSendAChange() {
+        val sent: MutableList<ServiceSettingsAction> = mutableListOf()
+        rule.setContent {
+            VoiceCodeTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ServiceSettings(state = service, onAction = { sent += it })
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText(text = "Amy").assertIsDisplayed()
+        rule.onNodeWithText(text = "The phrase is not valid").assertIsDisplayed()
+        picture(name = "settings_service")
+        rule.onAllNodesWithText(text = "Reset")[1].assertIsNotEnabled()
+        rule.onAllNodesWithText(text = "Reset")[0].performClick()
+        rule.onAllNodesWithText(text = "Change")[0].performClick()
+        rule.onNodeWithText(text = "Ryan").performClick()
+        rule.onNodeWithText(text = "Set").performClick()
+        rule.onNodeWithText(text = "Change password").assertExists()
+        assertEquals(
+            expected = listOf(
+                ServiceSettingsAction.Refresh,
+                ServiceSettingsAction.Set(name = "voice_pair_en", value = null),
+                ServiceSettingsAction.Set(name = "voice_pair_en", value = "en-1"),
+            ),
+            actual = sent,
+        )
+    }
+
+    /** The fields have no dialog here: a dialog with a text field is never idle in the Android runtime of the test. */
+    @Test
+    fun theFieldsOfTheNewPasswordHideTheirTextsAndGiveAChange() {
+        var change: ServiceSettingsAction.ChangePassword by mutableStateOf(
+            ServiceSettingsAction.ChangePassword(current = "", new = "", repeated = ""),
+        )
+        rule.setContent { VoiceCodeTheme { PasswordFields(change = change, onChange = { change = it }) } }
+        for ((label, text) in listOf("Current password" to "example-old", "New password" to "example-new", "New password again" to "example-again")) {
+            assertFalse(actual = isComplete(change = change))
+            rule.onNodeWithText(text = label).performTextInput(text = text)
+            rule.waitForIdle()
+            val shown: String = rule.onNodeWithText(text = label).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+            assertEquals(expected = "•".repeat(n = text.length), actual = shown)
+        }
+        assertTrue(actual = isComplete(change = change))
+        assertEquals(
+            expected = ServiceSettingsAction.ChangePassword(current = "example-old", new = "example-new", repeated = "example-again"),
+            actual = change,
+        )
+    }
+
+    @Test
     fun aTypedCommandShowsOnlyTheCaptionsWaitsAndFailed() {
         fun typed(id: Long, text: String, stage: DeliveryStage, reason: String? = null): ConversationEntry = ConversationEntry(
             id = id,
@@ -572,12 +665,14 @@ class ScreensTest {
                 commands = commands,
                 devices = devices,
                 settings = settings,
+                serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
                 onNavigation = { actions += it.toString() },
                 onConversation = { actions += it.toString() },
                 onCommands = { actions += it.toString() },
                 onDevices = { actions += it.toString() },
                 onSettings = { actions += it.toString() },
+                onServiceSettings = { actions += it.toString() },
             )
         }
         val top: () -> Dp = { rule.onNodeWithContentDescription(label = "Microphone").getUnclippedBoundsInRoot().top }
@@ -615,12 +710,14 @@ class ScreensTest {
                     commands = commands,
                     devices = devices,
                     settings = settings,
+                    serviceSettings = ServiceSettingsState(),
                     sound = { SoundLevel.Silence },
                     onNavigation = { actions += it.toString() },
                     onConversation = { actions += it.toString() },
                     onCommands = { actions += it.toString() },
                     onDevices = { actions += it.toString() },
                     onSettings = { actions += it.toString() },
+                    onServiceSettings = { actions += it.toString() },
                 )
             }
         }
@@ -769,12 +866,14 @@ class ScreensTest {
                     values = settings.values +
                         SettingValue(key = ConfigKey.Background, value = "flames", source = ValueSource.Default, isSet = true),
                 ),
+                serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
                 onNavigation = {},
                 onConversation = {},
                 onCommands = {},
                 onDevices = {},
                 onSettings = { sent += it },
+                onServiceSettings = { actions += it.toString() },
             )
         }
         // The cards have the order of the values: the login timeout is the fourth one, the background the sixth one.

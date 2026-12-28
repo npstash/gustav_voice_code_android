@@ -42,6 +42,8 @@ import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import io.github.npstash.gustav.voicecode.core.view.NavigationAction
 import io.github.npstash.gustav.voicecode.core.view.NavigationState
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsAction
+import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsState
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import io.github.npstash.gustav.voicecode.core.view.Tone
@@ -65,12 +67,14 @@ fun AppUi(
     commands: CommandsState,
     devices: DevicesState,
     settings: SettingsState,
+    serviceSettings: ServiceSettingsState,
     sound: () -> SoundLevel,
     onNavigation: (NavigationAction) -> Unit,
     onConversation: (ConversationAction) -> Unit,
     onCommands: (CommandsAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
     onSettings: (SettingsAction) -> Unit,
+    onServiceSettings: (ServiceSettingsAction) -> Unit,
 ) {
     VoiceCodeTheme {
         BackHandler(enabled = navigation.view != AppView.Conversation) { onNavigation(NavigationAction.Back) }
@@ -134,8 +138,10 @@ fun AppUi(
                             AppView.Commands -> CommandsScreen(state = commands, onAction = onCommands)
                             AppView.Settings -> SettingsScreen(
                                 state = settings,
+                                service = serviceSettings,
                                 devices = devices,
                                 onAction = onSettings,
+                                onService = onServiceSettings,
                                 onDevices = onDevices,
                             )
                         }

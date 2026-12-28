@@ -362,9 +362,9 @@ Module `core` (a Kotlin JVM module):
 | Part | Responsibility |
 | --- | --- |
 | ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog`, `DeviceLock`, `DisconnectAlert`, `AppExit` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
-| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (KF-01, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, KF-03). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay. Puts the content items in the order of `seq` and gives them to the view logics (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
+| session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (KF-01, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, KF-03). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay, user settings, password. Puts the content items in the order of `seq` and gives them to the view logics (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
 | model | The content items as Kotlin types. The room protocol of gustav_voice_code gives their schemas. Parses each item. |
-| view logic | One logic for each view: Conversation, Commands, Settings, and one for the list of the audio devices in the view Conversation. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation and Commands get each content item and each change of the connection state from the session. |
+| view logic | One logic for each view: Conversation, Commands, Settings, one for the list of the audio devices in the view Conversation, and one for the user settings and the password in the view Settings. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation, Commands and the user settings get each content item and each change of the connection state from the session. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
 | access | The unlock with the lock of the phone: at the first start of the screen in the process and at Connect, valid for UNLOCK_VALID_TIME (30 min), again after UNLOCK_RENEW_TIME (12 h) while the app is connected and visible. A Connect of the car view needs no unlock: the access asks when the phone screen comes to the front during this connection (section 6.2.3). A failed unlock stops the session and closes the screen (REQ-031). The visibility of the app, from the activity. The visibility of the car view, from the car screen. The time limits of a connection: the voice off without a new conversation entry, the disconnect after the voice off and after the time in the background (REQ-032 to REQ-034). Each running time starts again from zero at a change of its value. A time limit has no effect while the car view is visible (section 6.2.3). The disconnect alert for each end of the connection without a Disconnect of the user: the sound with the voice on and no call, else the notification (REQ-035). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The implementation is the call gate: closed during a call of the system (REQ-009, REQ-010). |
@@ -433,7 +433,7 @@ Module `app` (the Android application module):
 
 #### 5.1.2 The path of the content items
 
-- The session checks the schema and `seq` of each content item of the service. Then it gives the item to the view logics Conversation and Commands. It also gives them each change of the connection state (section 8.3).
+- The session checks the schema and `seq` of each content item of the service. Then it gives the item to the view logics Conversation, Commands and User settings. It also gives them each change of the connection state (section 8.3).
 - The session and the view logics run on the same thread. The session gives an item directly: no queue is between them.
 - After an error of a view logic on one item or on one change, the other view logic still gets it, and each view logic gets the next ones.
 - Each queue of `core` has a maximum of QUEUE_MAX (5000) items: the room events of the session and the changes of the hold. A full queue drops the new item. The event disconnected is never dropped: the oldest room event makes room for it. The two queues of the room link, for the events and for the text streams in their order, have no limit: the session takes each item at once.
@@ -578,22 +578,24 @@ Other rules:
 
 | Interface | Use by the app |
 | --- | --- |
-| Login endpoint (`POST /v1/login`) | The module `transport` sends `LoginRequest` with the user ID and the password. It gets `LoginResult`: the address of the LiveKit server, the room, the identity and the token. `401` gives "login failed", `429` gives "blocked" with the time of `retry_after_s` or of the header `Retry-After`, `400` gives the message of the service and no new try. `503`, each other status, an answer that is not valid and a network error give "not available" and a rejoin (REQ-001, REQ-004). The login goes only to an `https://` address. |
-| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.replay` of LIVEKIT_IDENTITY (`voice_code.bot`). It sets its participant attributes `voice_code.hold`, `voice_code.guard_enabled` and `voice_code.guard_phrase`. It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service on the audio device (REQ-011). |
+| Login endpoint (`POST /v1/login`) | The module `transport` sends `LoginRequest` with the username and the password. It gets `LoginResult`: the address of the LiveKit server, the room, the identity, the token and the session ID. `401` gives "login failed", `429` gives "blocked" with the time of `retry_after_s` or of the header `Retry-After`, `400` gives the message of the service and no new try. `503`, each other status, an answer that is not valid and a network error give "not available" and a rejoin (REQ-001, REQ-004). The login goes only to an `https://` address. |
+| Room protocol | The app is the participant with its user ID as identity. It publishes the track `microphone`. It calls the RPC methods `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.replay`, `voice_code.settings`, `voice_code.set_setting` and `voice_code.change_password` of LIVEKIT_IDENTITY (`voice_code.bot`). It sets its participant attributes `voice_code.hold` and `voice_code.guard_enabled`. It reads the text streams of the topic `voice_code.content`. It plays the track `speech` of the service on the audio device (REQ-011). |
 
 - The room protocol of gustav_voice_code gives the schemas of the messages. The module `core` has their Kotlin types.
-- The app sends Hello after each join (KF-01). It sends no other call before the answer `Welcome`.
+- The app sends Hello after each join (KF-01), with the session ID of its last login. It sends no other call before the answer `Welcome`.
 - The app sends Hello again after each event reconnected of the SDK: a reconnect of the SDK can be a new join at the server, and the service then waits for a Hello. A Hello that fails there gives a rejoin.
 - A full reconnect of the SDK that gives no event reconnected and no event disconnected for SDK_RECONNECT_MAX (90 s) ends the connection: the app leaves the room and logs in again (REQ-004).
 - The state `Connected` shows no reason of the state before it, e.g. "The service left the room". It shows only the functions that are off without a permission (REQ-003).
 - A call that the service refuses with the error `no_hello` (2002) gives a new Hello, then the same call one more time. Two calls with this error at the same time give one Hello. If the connection ends or the SDK starts a full reconnect before the answer, the app drops the answer, does not repeat the call and gives the call an error.
+- A call or a Hello that the service refuses with the error `session_ended` (2008) ends the connection: the app leaves the room and logs in again (REQ-040).
+- The answers to the requests of the user settings and of the password come as content items with the `request` of the call (section 8.3).
 - The service leaves the room, e.g. at its restart: the app mutes the microphone, shows `Reconnecting` and waits in the room for SERVICE_RETURN_WAIT (5 s). The service joins again in this time: the app sends Hello in the same room. It does not join: the app leaves the room and logs in again, which makes the service join (REQ-004). A full reconnect of the SDK also removes the service from the room: the end of this wait does not end a reconnect of the SDK.
 - The service joins while the app is in the room: the app sends Hello, because the service sends nothing before it. During a reconnect of the SDK, the Hello after the reconnect does this.
 - The two events can come in the other order. If the service leaves less than SERVICE_RETURN_WAIT (5 s) after its join, the app sends Hello at once: an answer shows that the service is there; an error gives a new login.
 - An RPC error of the service gives its message in the view of the call.
 - The app sets the attribute `voice_code.hold` to `true` when the voice gate closes or the user switches the voice off, and to `false` when both allow speech again (KF-08). The service speaks nothing during the hold and drops the speech of this time; the texts come as content items. The changes of the hold go out in their order. The user can replay an entry (REQ-028).
-- The app sets all three attributes before each Hello: a new participant of the app has no attributes. The service applies them at each Hello and at each change after it. An empty value is no value.
-- The attributes `voice_code.guard_enabled` and `voice_code.guard_phrase` carry APP_GUARD and APP_GUARD_PHRASE (REQ-030): `true`, `false` or empty for `service`, and the phrase or empty. A change in the view Settings sets them at once during a connection.
+- The app sets the two attributes before each Hello: a new participant of the app has no attributes. The service applies them at each Hello and at each change after it. An empty value is no value.
+- The attribute `voice_code.guard_enabled` carries APP_GUARD (REQ-030): `true`, `false` or empty for `service`. A change in the view Settings sets it at once during a connection.
 - The app sends `voice_code.replay` with the ID of a conversation entry and `active`. The item `state` shows the entry in the field `replay` while the replay plays or waits. A refused start gives its message at the entry. A service before the version 0.2.0 refuses the call.
 - The item `state` of the service has the field `hold`. The views do not use it (section 8.3).
 - A Hello after a join that the service refuses with `unsupported_protocol` (2003) gives the state `Failed` with its message and no new try. A Hello with the error `bad_request` (2001) comes again after HELLO_RETRY_WAIT (1 s), up to HELLO_TRIES (3) tries: the service gives it while it does not see the app in the room. The RPC error 1400 (method not supported) gets the same tries: the service joined and did not register its methods yet. After the tries, and after each other error of Hello, the app leaves the room and joins again. A Hello in a room that the app did not leave (after a reconnect of the SDK or a join of the service) that fails or is refused, also with 2003, gives the same rejoin. A Hello for a call with the error `no_hello` that fails or is refused only gives the call its error.
@@ -602,7 +604,7 @@ Other rules:
 - An address of the service that is not an `https://` address, and a room address that is not a `wss://` address, give the state `Failed` with the reason and no new try. The view Settings refuses such an address of the service.
 - A value of the service that the app does not know, e.g. a new entry kind or a new state, gives the value `unknown` in a valid item.
 - A choice of a command output can have a `note`: the view Commands shows it under the choice.
-- The app makes the `request` IDs of the typed commands and of the command runs: a counter of the connection with a random prefix.
+- The app makes the `request` IDs of the typed commands, of the command runs and of the requests for the user settings and the password: a counter of the connection with a random prefix.
 - The app uses public STUN servers, as the default of the SDK.
 - A disconnect with the reason "duplicate identity" of the SDK is a replaced connection: the app on a second device joined with the same identity. The session goes to the state `Replaced` with the message "Replaced by another device", ends the foreground service and does not join again (REQ-005).
 - A refused permission to record audio gives the state `Failed` (REQ-003).
@@ -755,7 +757,6 @@ Each view has one state type and one action type in `core`. The state is immutab
 | State field | Content |
 | --- | --- |
 | `available` | The app is connected |
-| `administrator` | The user gets the global commands |
 | `commands` | The commands of the catalog: ID, number, title |
 | `output` | The output of the last command: the command, its lines, its choices with their labels, current values, notes and inputs; or null |
 | `load` | The load of the content: the load of the last change `Connected` |
@@ -799,6 +800,24 @@ Each view has one state type and one action type in `core`. The state is immutab
 | --- | --- |
 | `Set(key, value)` | REQ-025. If the app cannot read or write the local file: the reason at the key, and the file stays (REQ-026) |
 | `Reset(key)` | Removes the key from the local file: the default applies. An error of the file: as `Set` |
+
+**User settings** (in the view Settings, UI-04):
+
+| State field | Content |
+| --- | --- |
+| `available` | The app is connected: a change is possible |
+| `settings` | The user settings of the last answer: name, title, kind (`choice` or `text`), value, default, if the default applies, and the permitted values with their titles |
+| `running` | A request waits for its answer |
+| `error` | The reason of a refused request, with the name of the setting, or null |
+| `password` | The change of the password: `Idle`, `Running`, `Changed`, or `Refused` with the reason |
+| `load` | The load of the content: the load of the last change `Connected` |
+
+| Action | Effect |
+| --- | --- |
+| `Refresh` | REQ-038: reads the user settings. The view sends it when it opens during a connection |
+| `Set(name, value)` | REQ-038; `value` is null for the default of the service |
+| `ChangePassword(current, new, repeated)` | REQ-039 |
+| `PasswordSeen` | Removes the result of the last change of the password |
 
 **Navigation:**
 
@@ -1260,7 +1279,7 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 ```json
 {
   "service_url": "https://<host name of the login endpoint>",
-  "user": "<user ID>",
+  "username": "<username>",
   "password": "<password>"
 }
 ```
@@ -1268,14 +1287,13 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 | Key | Type | Default | Check |
 | --- | --- | --- | --- |
 | `service_url` | string | empty: SERVICE_URL | An `https://` address with a host and no path |
-| `user` | string | empty | A user ID: 1 to 32 characters of `a-z`, `0-9`, `_` and `-` |
+| `username` | string | empty | A username: 1 to 32 characters of `a-z`, `0-9`, `_` and `-` |
 | `password` | string | empty | Not empty for a connect |
 | `login_timeout_s` | number | 10: LOGIN_TIMEOUT | 1 to 60 |
 | `rejoin_interval_s` | number | 5: REJOIN_INTERVAL | 1 to 300 |
 | `chat_entries_max` | integer | 500: CHAT_ENTRIES_MAX | 50 to 5000 |
 | `background` | string | `flames`: BACKGROUND | `flames` or `plain` |
 | `guard_enabled` | string | `service`: APP_GUARD | `service`, `on` or `off` |
-| `guard_phrase` | string | empty: APP_GUARD_PHRASE | Empty, or a valid regular expression: the check reads `(?P<name>` and `(?P=name)` of Python in the syntax of Java |
 | `voice_idle_timeout_min` | integer | 15: VOICE_IDLE_TIMEOUT | 1 to 60 |
 | `voice_off_timeout_min` | integer | 15: VOICE_OFF_TIMEOUT | 1 to 60 |
 | `background_time_max_min` | integer | 60: BACKGROUND_TIME_MAX | 1 to 240 |
@@ -1293,23 +1311,22 @@ The default file `defaults.json` holds each key. The local file `config.json` ho
 
 ### 8.2 View states
 
-The states and the actions of the views are in section 6.2.2. The view logics keep outside them only the calls that have no result yet, the last request of a command, and CHAT_ENTRIES_MAX. A new connection starts each state again, except Settings and the navigation. The list of the devices stays while the voice is off, and starts again when the audio goes off for another reason: the choice of the user is lost then.
+The states and the actions of the views are in section 6.2.2. The view logics keep outside them only the calls that have no result yet, the last request of a command, and CHAT_ENTRIES_MAX. A new connection starts each state again, except Settings and the navigation. The user settings stay in their state during a reconnect. The list of the devices stays while the voice is off, and starts again when the audio goes off for another reason: the choice of the user is lost then.
 
 ### 8.3 Content items as received
 
 - The content items are JSON objects. The room protocol of gustav_voice_code gives their schemas. Each text stream holds one item.
-- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `speech_timing`, `history_end`, `delivery`, `catalog` and `command_output`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type and an item that does not agree with its schema are dropped.
+- The model of `core` has one Kotlin type for each item type: `state`, `entry`, `speech_timing`, `history_end`, `delivery`, `catalog`, `command_output`, `settings` and `password`. An unknown field is ignored. A value of a field that the app does not know gives the value `unknown`. An item of an unknown type and an item that does not agree with its schema are dropped.
 - Each item of the service has the field `load` (section 5.1.2). An item without it is not valid.
 - The model reads the spoken text and the spoken words of an `entry`, and the item `speech_timing` with the words of one sentence of a reply. An `entry` without these fields is valid. No view uses them.
-- The session gives each change of the connection state to the view logics Conversation and Commands. A change is not a content item: it has no `seq`. It has these fields:
+- The session gives each change of the connection state to the view logics Conversation, Commands and User settings. A change is not a content item: it has no `seq`. It has these fields:
 
 | Field | Type | Content |
 | --- | --- | --- |
 | `load` | integer | The load of the last `Welcome`; `0` without one, and again `0` when the connection is lost, the service leaves or the session ends |
 | `connection` | string | `Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Replaced` or `Failed` |
 | `message` | string? | The reason of `Failed`, `Replaced` or `Reconnecting`; in `Connected` the functions that are off without a permission |
-| `user` | string? | The user ID |
-| `administrator` | boolean? | From `Welcome`: the user gets the global commands |
+| `username` | string? | From `Welcome`: the username |
 
 ## 9. Deployment
 

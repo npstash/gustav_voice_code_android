@@ -14,6 +14,8 @@
 - **Replay:** the service speaks a reply or a notice again.
 - **Voice:** the audio in both directions: the audio of the microphone to the service and the speech of the service. The user switches it on or off.
 - **Call:** a phone call, a call of another app that takes the audio focus for a time, or another app that records for voice communication.
+- **User settings:** the settings of the user at the service, as in the requirements of the project gustav_voice_code.
+- **User session:** the session of the user at the service from a login to its end, as in the requirements of the project gustav_voice_code.
 - **Voice link:** the link of a Bluetooth device for the audio of a call (SCO). It can close while the device stays connected.
 - **Voice gate:** decides if the audio of the microphone goes out. It is closed during a call.
 - **Rejoin:** a new login and a new join of the room after the connection ended without a request of the user.
@@ -31,13 +33,13 @@
 
 - **Trigger:** The user selects Connect (UI-01).
 - **Basic Flow:**
-  1. The app shall send a login with the user ID and the password of the configuration to SERVICE_URL (empty) (gustav_voice_code:REQ-169).
+  1. The app shall send a login with the username and the password of the configuration to SERVICE_URL (empty) (gustav_voice_code:REQ-169).
   2. The app shall join the LiveKit room of the answer with its token.
-  3. The app shall send Hello.
+  3. The app shall send Hello with the session ID of the answer (gustav_voice_code:REQ-203).
   4. After the answer of the service to Hello, the app shall switch the audio on: the audio mode for calls (REQ-008), the audio device (REQ-010) and the recording of the microphone. It shall publish the audio of the microphone.
   5. The app shall show the state "connected" and the content of the start (REQ-017, REQ-019, REQ-021).
   6. A try that fails before the answer to Hello shall switch no audio on: no audio mode for calls, no audio device, no voice link of a Bluetooth device, no recording and no microphone sign of Android.
-- **Alternative Flow:** The configuration has no SERVICE_URL, user or password → the app does not connect. It shows the view Settings with the missing value (UI-04).
+- **Alternative Flow:** The configuration has no SERVICE_URL, username or password → the app does not connect. It shows the view Settings with the missing value (UI-04).
 - **Exception Flow:**
   - The login failed → the app shows "Login failed" and does not try again.
   - The user is blocked → the app shows "Blocked for" and the time until the end of the block, in seconds or in minutes. If the service gives no time, the app shows "Blocked". It does not try again.
@@ -67,6 +69,12 @@
 - **Exception Flow:** The unlock fails → the app disconnects as REQ-002 says, plays the disconnect sound (REQ-035), and closes.
 
 ### 1.2 Loss of the connection
+
+#### REQ-040 — End of the user session
+
+- **Trigger:** The service refuses a call because the user session of the app ended (gustav_voice_code:REQ-203).
+- **Basic Flow:** The app shall end the connection and log in again at once, as REQ-004 says.
+- **Exception Flow:** The service refuses the new login, e.g. after a change of the password at another place → the app shows "Login failed" and does not try again (REQ-001).
 
 #### REQ-004 — Reconnect
 
@@ -253,7 +261,6 @@
 - **Basic Flow:** The app shall show the commands of the conversation in the view Commands, as the service gives them (gustav_voice_code:REQ-178). The user runs a command with a touch. The app shows the output lines and the choices of the next step. A choice that needs a value gets a field.
 - The commands include the agent commands and the agent chat commands: Agent, New chat, Chats and Delete chat (gustav_voice_code:REQ-141, gustav_voice_code:REQ-160, gustav_voice_code:REQ-188, gustav_voice_code:REQ-189, gustav_voice_code:REQ-196).
 - The view starts empty at each connect.
-- Only an administrator at the service gets the global commands (gustav_voice_code:REQ-167).
 
 #### REQ-037 — Car view
 
@@ -273,14 +280,14 @@
 
 #### REQ-024 — Default and local values
 
-- **Basic Flow:** The app shall have two configuration files: the default values inside the app, and the local file `config.json` in the folder of the app on the phone. A local value replaces the default value of the same key. The local file holds the values that differ, e.g. the address of the service, the user and the password.
+- **Basic Flow:** The app shall have two configuration files: the default values inside the app, and the local file `config.json` in the folder of the app on the phone. A local value replaces the default value of the same key. The local file holds the values that differ, e.g. the address of the service, the username and the password.
 - The owner puts the local file onto the phone with adb.
 - The password is plain text in the local file.
 
 #### REQ-025 — Settings
 
 - **Trigger:** The user changes a value in the view Settings (UI-04).
-- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of BACKGROUND, APP_GUARD, APP_GUARD_PHRASE, VOICE_IDLE_TIMEOUT, VOICE_OFF_TIMEOUT or BACKGROUND_TIME_MAX applies at once. A change of a time restarts its running time. The view shows for each value if it is a default value or a local value.
+- **Basic Flow:** The app shall check the value and write it into the local file. A change applies at the next login, also at a login of a reconnect (REQ-004); the view shows "Applies at the next login, also at an automatic one" until the next Connect of the user. A change of BACKGROUND, APP_GUARD, VOICE_IDLE_TIMEOUT, VOICE_OFF_TIMEOUT or BACKGROUND_TIME_MAX applies at once. A change of a time restarts its running time. The view shows for each value if it is a default value or a local value.
 - **Exception Flow:** A value is not valid → the app shows the reason and keeps the old value.
 
 #### REQ-026 — Configuration not valid
@@ -298,10 +305,35 @@
 
 #### REQ-030 — Guard of the spoken commands
 
-- **Basic Flow:** The app shall give the service APP_GUARD (`service`) and APP_GUARD_PHRASE (empty) for its conversation. The service uses them in place of its own guard, from the next spoken command. A change applies at once, also during a connection.
-- **Alternative Flow:** APP_GUARD is `service`, or APP_GUARD_PHRASE is empty → the service uses the value of its own configuration.
-- **Exception Flow:** APP_GUARD_PHRASE is not a valid regular expression → the app shows the reason and keeps the old value (REQ-025).
-- APP_GUARD_PHRASE uses the syntax of the regular expressions of Python, e.g. `(?P<command>...)` for the group of the command.
+- **Basic Flow:** The app shall give the service APP_GUARD (`service`) for its conversation. The service uses it in place of its own value, from the next spoken command (gustav_voice_code:REQ-195). A change applies at once, also during a connection.
+- **Alternative Flow:** APP_GUARD is `service` → the service uses the value of its own configuration.
+- The guard phrase is a user setting (REQ-038).
+
+#### REQ-038 — User settings
+
+- **Pre-condition:** The app is connected.
+- **Trigger:** The user opens the view Settings, or changes a user setting in it (UI-04).
+- **Basic Flow:**
+  1. The app shall read the user settings from the service and show each one with its title, its value and the mark default or own value (gustav_voice_code:REQ-202, gustav_voice_code:REQ-207).
+  2. The app shall send a change to the service and show the values of the answer.
+- **Alternative Flow:**
+  - The user resets a user setting → the default of the service applies.
+  - The app is not connected → the view shows no user settings and tells that they need a connection.
+- **Exception Flow:** The service refuses the request → the app shows the reason. The values stay.
+- The app does not keep the user settings on the phone.
+
+#### REQ-039 — Change of the password
+
+- **Pre-condition:** The app is connected.
+- **Trigger:** The user enters the current password, the new password and the new password again in the view Settings (UI-04).
+- **Basic Flow:**
+  1. The app shall send the current and the new password to the service (gustav_voice_code:REQ-201, gustav_voice_code:REQ-207).
+  2. After the service accepted the change, the app shall write the new password into the local file and show that the password changed.
+- **Exception Flow:**
+  - The two texts of the new password are different → the app sends nothing and shows the reason.
+  - The service refuses the change → the app shows the reason. The password in the local file stays.
+  - The connection ends before the result → the app tells that the password can be the new one.
+  - The app cannot write the local file → the app tells that the service has the new password and that the app did not store it.
 
 ---
 
@@ -326,7 +358,7 @@ The views follow the principles of the user interface of the requirements of the
 
 ### UI-02 — Commands
 
-- **Purpose:** Control the conversation and maintain the service.
+- **Purpose:** Control the conversation.
 - **Shows:** The commands of the conversation, the output of the last command and its choices (REQ-021; gustav_voice_code:REQ-178).
 - **Actions:**
   - Select a command → the output and the choices (gustav_voice_code:REQ-057, gustav_voice_code:REQ-141, gustav_voice_code:REQ-153, gustav_voice_code:REQ-160, gustav_voice_code:REQ-188).
@@ -337,10 +369,10 @@ The views follow the principles of the user interface of the requirements of the
 
 ### UI-04 — Settings
 
-- **Purpose:** Show and change the local configuration.
-- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029).
-- **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies. Switch a device on or off; swipe a device that is not connected to remove it (REQ-010).
-- **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid.
+- **Purpose:** Show and change the local configuration, the user settings and the password.
+- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029). During a connection, the user settings (REQ-038).
+- **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies. Switch a device on or off; swipe a device that is not connected to remove it (REQ-010). Change or reset a user setting (REQ-038). Change the password at the service (REQ-039).
+- **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid. The result of a change at the service, or its reason.
 - **Realization:** A screen of the app, in the tokens of the design file.
 
 ---
@@ -349,13 +381,13 @@ The views follow the principles of the user interface of the requirements of the
 
 | PRD entry | Requirements |
 | --- | --- |
-| S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, UI-01, UI-02, UI-04 |
+| S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-040, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, REQ-038, REQ-039, UI-01, UI-02, UI-04 |
 | D-01 | REQ-007, REQ-008, REQ-010 |
 | D-02 | REQ-008, REQ-009, REQ-010, REQ-011 |
-| D-03 | REQ-004, REQ-006 |
+| D-03 | REQ-004, REQ-006, REQ-040 |
 | D-04 | none |
 | D-06 | REQ-032, REQ-007, REQ-030 |
-| D-07 | REQ-031, REQ-033, REQ-034, REQ-027 |
+| D-07 | REQ-031, REQ-033, REQ-034, REQ-027, REQ-039 |
 | no PRD entry | none |
 
 ---
@@ -381,7 +413,6 @@ None.
 | CHAT_ENTRIES_MAX | 500 | entries | `chat_entries_max` | Conversation entries that the view Conversation keeps |
 | BACKGROUND | `flames` | — | `background` | The background of the view Conversation: `flames` or `plain`. It applies at once |
 | APP_GUARD | `service` | — | `guard_enabled` | The guard of the spoken commands: `service` (the configuration of the service), `on` or `off`. It applies at once |
-| APP_GUARD_PHRASE | empty | — | `guard_phrase` | The guard phrase as a Python regular expression. Empty: the phrase of the service. It applies at once |
 | VOICE_IDLE_TIMEOUT | 15 | min | `voice_idle_timeout_min` | Time without a new conversation entry until the voice goes off; 1 to 60. It applies at once |
 | VOICE_OFF_TIMEOUT | 15 | min | `voice_off_timeout_min` | Time with the voice off until the app disconnects; 1 to 60. It applies at once |
 | BACKGROUND_TIME_MAX | 60 | min | `background_time_max_min` | Time in the background until the app disconnects; 1 to 240. It applies at once |

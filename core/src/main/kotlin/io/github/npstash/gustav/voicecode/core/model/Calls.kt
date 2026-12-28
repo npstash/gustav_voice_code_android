@@ -8,10 +8,10 @@ const val ROOM_PROTOCOL: Int = 1
 
 @Serializable
 data class LoginRequest(
-    val user: String,
+    val username: String,
     val password: String,
 ) {
-    override fun toString(): String = "LoginRequest(user=$user)"
+    override fun toString(): String = "LoginRequest(username=$username)"
 }
 
 @Serializable
@@ -20,6 +20,8 @@ data class LoginResult(
     val room: String,
     val identity: String,
     val token: String,
+    /** The session ID of this login. Each Hello has it. */
+    val session: String,
     @SerialName("expires_in_s") val expiresInS: Int,
 ) {
     override fun toString(): String = "LoginResult(url=$url, room=$room, identity=$identity)"
@@ -35,15 +37,18 @@ data class LoginError(
 @Serializable
 data class Hello(
     val protocol: Int,
+    /** The session ID of the login. */
+    val session: String,
     @SerialName("app_version") val appVersion: String? = null,
-)
+) {
+    override fun toString(): String = "Hello(protocol=$protocol, appVersion=$appVersion)"
+}
 
 @Serializable
 data class Welcome(
     val protocol: Int,
     val conversation: String,
-    val user: String,
-    val administrator: Boolean,
+    val username: String,
     /** A new value for each accepted Hello. Each item of the service has the value of its load. */
     val load: Int,
 )
@@ -69,6 +74,29 @@ data class Replay(
     val active: Boolean,
 )
 
+/** Asks for the user settings. The answer comes as a content item. */
+@Serializable
+data class SettingsRequest(
+    val request: String,
+)
+
+/** Changes one user setting. Without a value, the setting goes back to the default of the service. */
+@Serializable
+data class SettingChange(
+    val request: String,
+    val name: String,
+    val value: String? = null,
+)
+
+@Serializable
+data class PasswordChange(
+    val request: String,
+    val current: String,
+    val new: String,
+) {
+    override fun toString(): String = "PasswordChange(request=$request)"
+}
+
 @Serializable
 data class Accepted(
     val request: String? = null,
@@ -85,9 +113,11 @@ object ServiceErrorCode {
     const val BAD_REQUEST: Int = 2001
     const val NO_HELLO: Int = 2002
     const val UNSUPPORTED_PROTOCOL: Int = 2003
-    const val NOT_ALLOWED: Int = 2004
     const val UNKNOWN_COMMAND: Int = 2005
     const val UNKNOWN_ENTRY: Int = 2006
     const val SPEECH_OFF: Int = 2007
-    val all: IntRange = BAD_REQUEST..SPEECH_OFF
+
+    /** The user session of the app ended: the app must log in again. */
+    const val SESSION_ENDED: Int = 2008
+    val all: IntRange = BAD_REQUEST..SESSION_ENDED
 }

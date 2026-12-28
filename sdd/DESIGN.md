@@ -638,8 +638,8 @@ Other rules:
 | Operation | Description |
 | --- | --- |
 | Discovery | The manifest has the application meta-data `com.google.android.gms.car.application` with an XML descriptor. The descriptor names the uses `service` and `projection`. Android Auto then has the app in its launcher. |
-| Bind | Android Auto binds to the exported car service, from its own app. The service has the action `android.intent.action.MAIN` with the categories `com.google.android.gms.car.category.CATEGORY_PROJECTION` and `CATEGORY_PROJECTION_OEM`. The bind starts the process of the app if it does not run. It starts no activity: the app does not come to the front on the phone. |
-| Check of the caller | Before the car view shows, the app verifies the signing certificate of the Android Auto app. It trusts the first release certificate of Android Auto, as the current signer or as a part of the proven signing history. A caller that fails the check gets no car view. |
+| Bind | Android Auto binds to the exported car service, from its own app. The service has the action `android.intent.action.MAIN` with the categories `com.google.android.gms.car.category.CATEGORY_PROJECTION` and `CATEGORY_PROJECTION_OEM`. The bind starts the process of the app if it does not run. It starts no activity: the app does not come to the front on the phone. The service does not check which app binds to it. |
+| Check of Android Auto | The app loads code of the Android Auto app that is on the phone. Before the load, it verifies the signing certificate of that app. It trusts the first release certificate of Android Auto, as the current signer or as a part of the proven signing history. If the check fails, the app loads no code and shows no car view. |
 | Car screen | The app draws the car view in its own process, on the area that Android Auto gives it. Android Auto gives the touches of the user and the state of the screen. The car view is visible from the state started until the screen stops, the screen ends or the car service ends. |
 
 - The app needs no lock of the phone for this interface (REQ-031). Section 6.2.3 gives the rules.

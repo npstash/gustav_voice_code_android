@@ -36,6 +36,7 @@ enum class BackgroundStyle(val id: String, val title: String) {
 
 /**
  * Draws the background of a view. `color` is the base colour: a change of it fades.
+ * `circle` is the colour from which the circle gets its tone and its brightness.
  * `flames` gives the look of the flames.
  * `moving`: false stops the picture. `sound` gives the latest sound: the background reads it for each picture.
  */
@@ -47,6 +48,7 @@ fun VoiceBackground(
     moving: Boolean,
     sound: () -> SoundFrame,
     modifier: Modifier = Modifier,
+    circle: Color = color,
 ) {
     // The views read this state only when they draw. Thus the fade causes no composition for each picture.
     val shown: State<Color> = animateColorAsState(
@@ -54,8 +56,20 @@ fun VoiceBackground(
         animationSpec = tween(durationMillis = COLOR_FADE_MILLIS, easing = LinearEasing),
         label = "background colour",
     )
+    val shownCircle: State<Color> = animateColorAsState(
+        targetValue = circle,
+        animationSpec = tween(durationMillis = COLOR_FADE_MILLIS, easing = LinearEasing),
+        label = "circle colour",
+    )
     when (style) {
-        BackgroundStyle.Flames -> FlamesBackground(color = shown, flames = flames, moving = moving, sound = sound, modifier = modifier)
+        BackgroundStyle.Flames -> FlamesBackground(
+            color = shown,
+            circle = shownCircle,
+            flames = flames,
+            moving = moving,
+            sound = sound,
+            modifier = modifier,
+        )
         BackgroundStyle.Plain -> Box(modifier = modifier.fillMaxSize().drawBehind { drawRect(color = shown.value) })
     }
 }

@@ -2,7 +2,7 @@
 
   python -m figma_design import [--check]   read figma/design.fig and write theme/tokens.json; with --check only
                                             compare the result with theme/tokens.json
-  python -m figma_design seed SOURCE        write figma/design.fig from SOURCE, an earlier Figma file with the icons
+  python -m figma_design seed SOURCE        write figma/design.fig from SOURCE, an earlier Figma file of the app
 """
 
 import argparse

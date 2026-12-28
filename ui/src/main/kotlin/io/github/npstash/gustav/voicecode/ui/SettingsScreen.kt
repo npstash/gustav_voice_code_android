@@ -49,6 +49,10 @@ private fun choices(key: ConfigKey): List<String>? = when (key) {
     else -> null
 }
 
+/** The values that a connect needs. */
+private val connectionKeys: Set<ConfigKey> = setOf(ConfigKey.ServiceUrl, ConfigKey.Username, ConfigKey.Password)
+
+/** While a value that a connect needs is missing, the view shows only the values of the connection. */
 @Composable
 internal fun SettingsScreen(
     state: SettingsState,
@@ -58,6 +62,7 @@ internal fun SettingsScreen(
     onService: (ServiceSettingsAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
 ) {
+    val incomplete: Boolean = state.values.any { it.key in connectionKeys && !it.isSet }
     var editing: ConfigKey? by rememberSaveable { mutableStateOf(null) }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.m),
@@ -74,7 +79,7 @@ internal fun SettingsScreen(
         for (error in state.errors.filter { it.key == null }) {
             Text(text = error.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
-        for (value in state.values) {
+        for (value in state.values.filter { !incomplete || it.key in connectionKeys }) {
             SettingCard(
                 value = value,
                 reasons = state.errors.filter { it.key == value.key }.map { it.reason },
@@ -82,8 +87,10 @@ internal fun SettingsScreen(
                 onReset = { onAction(SettingsAction.Reset(key = value.key)) },
             )
         }
-        ServiceSettings(state = service, onAction = onService)
-        DeviceSettings(devices = devices.known, onAction = onDevices)
+        if (!incomplete) {
+            ServiceSettings(state = service, onAction = onService)
+            DeviceSettings(devices = devices.known, onAction = onDevices)
+        }
     }
     val key: ConfigKey? = editing
     val edited: SettingValue? = state.values.firstOrNull { it.key == key }

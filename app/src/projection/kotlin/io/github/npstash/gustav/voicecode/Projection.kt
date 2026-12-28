@@ -9,11 +9,14 @@ internal fun connectProjection(core: AppCore) {
     setProjectionSource(
         source = ProjectionSource(
             conversation = core.conversation.state,
+            commands = core.commands.state,
             settings = core.settings.state,
             devices = core.devices.state,
             sound = core::sound,
             onConversation = core.conversation::onAction,
+            onCommands = core.commands::onAction,
             onDevices = core.devices::onAction,
+            onSettings = core.settings::onAction,
             onVisible = core.access::setCarVisible,
         ),
     )

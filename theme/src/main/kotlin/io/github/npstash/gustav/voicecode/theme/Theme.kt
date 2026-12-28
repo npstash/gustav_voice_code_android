@@ -26,14 +26,7 @@ object Spacing {
 }
 
 /** The colours that the Material theme does not have. */
-data class SignalColors(
-    val positive: Color,
-    val caution: Color,
-    /** The audio device in use. */
-    val active: Color,
-    /** The text and the icons on the colour `active`. */
-    val onSignal: Color,
-)
+data class SignalColors(val caution: Color)
 
 private val colors: ColorScheme = darkColorScheme(
     primary = Color(Tokens.colorPrimary),
@@ -56,12 +49,7 @@ private val colors: ColorScheme = darkColorScheme(
     onError = Color(Tokens.colorOnError),
 )
 
-private val signals: SignalColors = SignalColors(
-    positive = Color(Tokens.colorPositive),
-    caution = Color(Tokens.colorCaution),
-    active = Color(Tokens.colorActive),
-    onSignal = Color(Tokens.colorOnSignal),
-)
+private val signals: SignalColors = SignalColors(caution = Color(Tokens.colorCaution))
 
 /** The colours of the state of the agent in the status line. */
 object AgentColors {
@@ -73,15 +61,17 @@ object AgentColors {
     val other: Color = Color(Tokens.colorAgentOther)
 }
 
-/** The colours of the background of the view Conversation. */
+/** The colours of the view Conversation in one state: its background, and the animated circle on it. */
+data class ToneLook(val background: Color, val circle: Color)
+
 object ToneColors {
-    val green: Color = Color(Tokens.backgroundToneGreen)
-    val lime: Color = Color(Tokens.backgroundToneLime)
-    val red: Color = Color(Tokens.backgroundToneRed)
-    val orange: Color = Color(Tokens.backgroundToneOrange)
-    val blue: Color = Color(Tokens.backgroundToneBlue)
-    val gray: Color = Color(Tokens.backgroundToneGray)
-    val dark: Color = Color(Tokens.backgroundToneDark)
+    val green: ToneLook = ToneLook(background = Color(Tokens.backgroundToneGreenFill), circle = Color(Tokens.backgroundToneGreenCircle))
+    val lime: ToneLook = ToneLook(background = Color(Tokens.backgroundToneLimeFill), circle = Color(Tokens.backgroundToneLimeCircle))
+    val red: ToneLook = ToneLook(background = Color(Tokens.backgroundToneRedFill), circle = Color(Tokens.backgroundToneRedCircle))
+    val orange: ToneLook = ToneLook(background = Color(Tokens.backgroundToneOrangeFill), circle = Color(Tokens.backgroundToneOrangeCircle))
+    val blue: ToneLook = ToneLook(background = Color(Tokens.backgroundToneBlueFill), circle = Color(Tokens.backgroundToneBlueCircle))
+    val gray: ToneLook = ToneLook(background = Color(Tokens.backgroundToneGrayFill), circle = Color(Tokens.backgroundToneGrayCircle))
+    val dark: ToneLook = ToneLook(background = Color(Tokens.backgroundToneDarkFill), circle = Color(Tokens.backgroundToneDarkCircle))
 }
 
 private fun style(size: Float, weight: Int): TextStyle = TextStyle(fontSize = size.sp, fontWeight = FontWeight(weight = weight))

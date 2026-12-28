@@ -97,8 +97,8 @@ import io.github.npstash.gustav.voicecode.core.view.SettingError
 import io.github.npstash.gustav.voicecode.core.view.SettingValue
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
-import io.github.npstash.gustav.voicecode.theme.Design
 import io.github.npstash.gustav.voicecode.theme.VoiceCodeTheme
+import io.github.npstash.gustav.voicecode.theme.Design
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -179,7 +179,7 @@ class ScreensTest {
         values = listOf(
             SettingValue(key = ConfigKey.ServiceUrl, value = "https://voice-code.example.org", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.Username, value = "tester", source = ValueSource.Local, isSet = true),
-            SettingValue(key = ConfigKey.Password, value = "", source = ValueSource.Default, isSet = false),
+            SettingValue(key = ConfigKey.Password, value = "", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.LoginTimeoutS, value = "20", source = ValueSource.Local, isSet = true),
             SettingValue(key = ConfigKey.RejoinIntervalS, value = "5", source = ValueSource.Default, isSet = true),
         ),
@@ -245,21 +245,24 @@ class ScreensTest {
     @Test
     fun conversationDrawsItsStateAndSendsItsActions() {
         show(view = AppView.Conversation)
-        for (text in listOf("Connected", "claude · working · Fix the tests · voice_code", "Reads the test files", "run the tests", "failed: busy")) {
+        for (text in listOf("Connected · Car", "claude · model unknown · effort unknown · context unknown", "Fix the tests · voice_code", "working · Reads the test files", "run the tests", "failed: busy")) {
             rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
         }
         rule.onNodeWithContentDescription(label = "Microphone").assert(matcher = hasStateDescription(value = "on"))
         rule.onNodeWithContentDescription(label = "Voice").assert(matcher = hasStateDescription(value = "on"))
-        // The device in use and each other device of the list.
-        rule.onNodeWithText(text = "Car").assert(matcher = hasStateDescription(value = "in use"))
-        rule.onAllNodesWithText(text = "Automatic")[1].assertIsSelected()
         picture(name = "conversation")
+        openDevices()
+        // The device in use and each other device of the list.
+        rule.onNode(matcher = isSelectable() and hasText(text = "Car")).assert(matcher = hasStateDescription(value = "in use"))
+        rule.onAllNodes(matcher = isSelectable() and hasText(text = "Automatic"))[1].assertIsSelected()
         rule.onNodeWithContentDescription(label = "Connection").performClick()
         rule.onNodeWithText(text = "Speakerphone").performClick()
+        openDevices()
         rule.onNodeWithContentDescription(label = "Microphone").performClick()
         rule.onNodeWithContentDescription(label = "Voice").performClick()
         rule.onNodeWithText(text = "Type a command").performTextInput(text = "a typed command")
         rule.onNodeWithContentDescription(label = "Send").performClick()
+        rule.onNodeWithContentDescription(label = "Menu").performClick()
         rule.onNodeWithText(text = "Commands").performClick()
         assertEquals(
             expected = listOf(
@@ -274,70 +277,9 @@ class ScreensTest {
         )
     }
 
-    private fun left(text: String): Dp = rule.onNodeWithText(text = text, substring = true).getUnclippedBoundsInRoot().left
-
-    private fun boundsOf(description: String): DpRect = rule.onNodeWithContentDescription(label = description).getUnclippedBoundsInRoot()
-
-    @Test
-    @Config(qualifiers = "w832dp-h384dp-land-xxhdpi")
-    fun inLandscapeTheViewsTheConversationTheDevicesAndTheButtonsGoFromLeftToRight() {
-        show(view = AppView.Conversation)
-        for (text in listOf("claude · working", "Reads the test files", "run the tests", "Type a command")) {
-            rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
-        }
-        rule.onNodeWithText(text = "Car").assertIsDisplayed()
-        val views: Dp = left(text = "Settings")
-        val status: Dp = left(text = "claude · working")
-        val lists: Dp = left(text = "Output")
-        val buttons: Dp = boundsOf(description = "Connection").left
-        assertTrue(views < status && status < lists && lists < buttons, "$views, $status, $lists, $buttons")
-        // The buttons are one below the other, and the input list is above the output list.
-        assertEquals(expected = buttons, actual = boundsOf(description = "Voice").left)
-        assertTrue(boundsOf(description = "Connection").top < boundsOf(description = "Microphone").top)
-        assertTrue(boundsOf(description = "Microphone").top < boundsOf(description = "Voice").top)
-        assertTrue(rule.onNodeWithText(text = "Input").getUnclippedBoundsInRoot().top < rule.onNodeWithText(text = "Output").getUnclippedBoundsInRoot().top)
-        picture(name = "conversation_landscape")
-        rule.onNodeWithText(text = "Commands").performClick()
-        assertEquals(expected = listOf(NavigationAction.Open(view = AppView.Commands).toString()), actual = actions)
-    }
-
-    @Test
-    @Config(qualifiers = "w832dp-h384dp-land-xxhdpi")
-    fun inLandscapeTheOtherViewsHaveTheBarOfTheViewsAtTheLeft() {
-        show(view = AppView.Commands)
-        assertTrue(left(text = "Settings") < left(text = "Current agent: claude"))
-        picture(name = "commands_landscape")
-    }
-
-    @Test
-    @Config(qualifiers = "w800dp-h480dp-land-mdpi")
-    fun theConversationAloneHasNoBarOfTheViewsAndSendsItsActions() {
-        rule.setContent {
-            ConversationUi(
-                conversation = connected,
-                devices = devices,
-                settings = settings.copy(background = "flames"),
-                sound = { SoundLevel.Silence },
-                onConversation = { actions += it.toString() },
-                onDevices = { actions += it.toString() },
-            )
-        }
-        for (text in listOf("claude · working", "Reads the test files", "run the tests", "Type a command")) {
-            rule.onNodeWithText(text = text, substring = true).assertIsDisplayed()
-        }
-        for (text in listOf("Conversation", "Commands", "Settings")) {
-            rule.onAllNodesWithText(text = text).assertCountEquals(expectedSize = 0)
-        }
-        // The landscape layout: the device lists are between the conversation and the buttons.
-        assertTrue(left(text = "claude · working") < left(text = "Output"))
-        assertTrue(left(text = "Output") < boundsOf(description = "Connection").left)
-        picture(name = "conversation_alone_landscape")
-        rule.onNodeWithContentDescription(label = "Connection").performClick()
-        rule.onNodeWithText(text = "Speakerphone").performClick()
-        assertEquals(
-            expected = listOf(ConversationAction.Disconnect.toString(), DevicesAction.Select(deviceId = "s").toString()),
-            actual = actions,
-        )
+    /** Opens the popup with the device lists, or closes it. */
+    private fun openDevices() {
+        rule.onNodeWithContentDescription(label = "Audio devices").performClick()
     }
 
     @Test
@@ -349,7 +291,7 @@ class ScreensTest {
                 connectionMessage = "The service is not available: HTTP 502",
             ),
         )
-        rule.onNodeWithText(text = "Reconnecting").assertIsDisplayed()
+        rule.onNodeWithText(text = "Reconnecting", substring = true).assertIsDisplayed()
         rule.onNodeWithText(text = "The service is not available: HTTP 502").assertIsDisplayed()
         rule.onNodeWithContentDescription(label = "Send").assertIsNotEnabled()
         picture(name = "conversation_reconnecting")
@@ -368,8 +310,9 @@ class ScreensTest {
         rule.onNodeWithContentDescription(label = "Microphone").assert(matcher = hasStateDescription(value = "on, not active"))
         rule.onNodeWithContentDescription(label = "Voice").assert(matcher = hasStateDescription(value = "off"))
         rule.onNodeWithText(text = "Listening", substring = true).assertDoesNotExist()
-        rule.onNodeWithText(text = "Car").assertIsNotEnabled()
         picture(name = "conversation_voice_off")
+        openDevices()
+        rule.onNodeWithText(text = "Car").assertIsNotEnabled()
         rule.onNodeWithContentDescription(label = "Microphone").performClick()
         rule.onNodeWithContentDescription(label = "Voice").performClick()
         assertEquals(
@@ -391,8 +334,9 @@ class ScreensTest {
         show(view = AppView.Conversation, conversation = ConversationState(), devices = DevicesState())
         rule.onNodeWithContentDescription(label = "Microphone").assertIsNotEnabled()
         rule.onNodeWithContentDescription(label = "Voice").assertIsNotEnabled()
-        rule.onAllNodesWithText(text = "Automatic")[1].assertIsNotEnabled()
         picture(name = "conversation_disconnected")
+        openDevices()
+        rule.onAllNodes(matcher = isSelectable() and hasText(text = "Automatic"))[1].assertIsNotEnabled()
     }
 
     @Test
@@ -408,6 +352,7 @@ class ScreensTest {
                 selectedByUser = "3",
             ),
         )
+        openDevices()
         rule.waitForIdle()
         // Three items are visible: the last ones, with the device in use.
         rule.onNodeWithText(text = "Speakerphone").assertIsDisplayed()
@@ -486,6 +431,7 @@ class ScreensTest {
     @Test
     fun aHeadsetInUseTakesTheChoiceOfTheMicrophoneAway() {
         show(view = AppView.Conversation)
+        openDevices()
         rule.onNodeWithText(text = "with Car").assertIsDisplayed()
         rule.onNodeWithText(text = "Phone microphone").assertIsNotEnabled()
     }
@@ -494,6 +440,7 @@ class ScreensTest {
     fun withTheSpeakerTheUserSelectsTheMicrophone() {
         val speaker = DeviceView(id = "s", name = "Speakerphone", kind = AudioDeviceKind.Speaker, selected = true)
         show(view = AppView.Conversation, devices = DevicesState(available = true, devices = listOf(speaker)))
+        openDevices()
         rule.onNodeWithText(text = "Phone microphone").performClick()
         assertEquals(expected = listOf(DevicesAction.SelectInput(input = AudioInput.Phone).toString()), actual = actions)
     }
@@ -530,7 +477,7 @@ class ScreensTest {
     @Test
     fun settingsDrawTheValuesAndSendAChange() {
         show(view = AppView.Settings)
-        for (text in listOf("Applies at the next login, also at an automatic one", "https://voice-code.example.org", "not set", "A connect needs this value")) {
+        for (text in listOf("Applies at the next login, also at an automatic one", "https://voice-code.example.org", "set", "A connect needs this value")) {
             rule.onNodeWithText(text = text).assertIsDisplayed()
         }
         picture(name = "settings")
@@ -682,7 +629,7 @@ class ScreensTest {
             connectionMessage = "No connection. The app waits for the network. A long reason takes more than one line.",
         )
         rule.waitForIdle()
-        rule.onNodeWithText(text = "Reads the test files").assertIsDisplayed()
+        rule.onNodeWithText(text = "Reads the test files", substring = true).assertIsDisplayed()
         rule.onNodeWithText(text = "A long reason", substring = true).assertIsDisplayed()
         assertEquals(expected = before, actual = top())
     }
@@ -695,7 +642,7 @@ class ScreensTest {
         return Density(context = context.createConfigurationContext(configuration))
     }
 
-    /** Draws the view Conversation with three status lines and a long error, and checks the heights of the status area. */
+    /** Draws the view Conversation with a long error, and checks the lines below the entries. */
     private fun checkStatusArea(fontScale: Float) {
         val density: Density = scaledDensity(fontScale = fontScale)
         val error: String = "No connection. The app waits for the network. A long reason takes more than one line."
@@ -721,14 +668,12 @@ class ScreensTest {
                 )
             }
         }
-        val line: Dp = with(density) { STATUS_LINE_HEIGHT.toDp() }
+        val line: Dp = with(density) { Design.Status.error.lineHeight.toDp() }
         val tolerance: Dp = 1.dp
         val errorBounds: DpRect = rule.onNodeWithText(text = error).getUnclippedBoundsInRoot()
-        // The status area starts at the line of the agent and ends one gap above the row of the buttons.
-        val areaTop: Dp = rule.onNodeWithText(text = "claude · ", substring = true).getUnclippedBoundsInRoot().top
-        val areaBottom: Dp = rule.onNodeWithContentDescription(label = "Connection").getUnclippedBoundsInRoot().top - Design.Screen.gap
+        val panelBottom: Dp = commandField().getUnclippedBoundsInRoot().top - Design.Portrait.mainGap
         // The latest action is one line that cannot grow.
-        val oneLine: DpRect = rule.onNodeWithText(text = "Reads the test files").getUnclippedBoundsInRoot()
+        val oneLine: DpRect = rule.onNodeWithText(text = "Reads the test files", substring = true).getUnclippedBoundsInRoot()
         val errorHeight: Dp = errorBounds.bottom - errorBounds.top
         assertTrue(
             actual = (errorHeight - (oneLine.bottom - oneLine.top)).value in -tolerance.value..tolerance.value &&
@@ -736,22 +681,18 @@ class ScreensTest {
             message = "the error has the height $errorHeight, the line of the latest action has ${oneLine.bottom - oneLine.top}",
         )
         assertTrue(
-            actual = (areaBottom - areaTop - line * STATUS_LINES).value in -tolerance.value..tolerance.value,
-            message = "the status area has the height ${areaBottom - areaTop}, three lines have ${line * STATUS_LINES}",
-        )
-        assertTrue(
-            actual = errorBounds.bottom <= areaBottom + tolerance,
-            message = "the error ends at ${errorBounds.bottom}, the status area at $areaBottom",
+            actual = oneLine.bottom <= errorBounds.top + tolerance && errorBounds.bottom <= panelBottom + tolerance,
+            message = "the work ends at ${oneLine.bottom}, the error goes from ${errorBounds.top} to ${errorBounds.bottom}, the frame ends at $panelBottom",
         )
     }
 
     @Test
-    fun aLongErrorStaysOneLineAndTheStatusAreaHasThreeLines() {
+    fun aLongErrorStaysOneLineInTheFrameOfTheConversation() {
         checkStatusArea(fontScale = 1f)
     }
 
     @Test
-    fun theStatusAreaHasThreeLinesAlsoAtALargeFontScale() {
+    fun aLongErrorStaysOneLineAlsoAtALargeFontScale() {
         checkStatusArea(fontScale = 2f)
     }
 
@@ -909,6 +850,6 @@ class ScreensTest {
             view = AppView.Conversation,
             conversation = connected.copy(conversationState = ConversationPhase.Listening, agentState = AgentState.Idle),
         )
-        rule.onNodeWithText(text = "claude · idle · Listening · Fix the tests · voice_code", substring = true).assertIsDisplayed()
+        rule.onNodeWithText(text = "idle · Listening · Reads the test files").assertIsDisplayed()
     }
 }

@@ -2,12 +2,14 @@
 
 import json
 import shutil
+import struct
 from pathlib import Path
 
 import pytest
 
 from figma_design.__main__ import run_import
-from figma_design.contract import COMPONENT_SETS, rules
+from figma_design import icons
+from figma_design.contract import COMPONENT_SETS, COMPONENTS, SCREENS, rules
 from figma_design.fig_file import FigFile, read_fig, write_fig
 from figma_design.importer import ImportResult, import_design
 from figma_design.kiwi import Value, encode
@@ -74,7 +76,7 @@ def _without(fig: FigFile, name: str) -> FigFile:
 @pytest.mark.parametrize(
     ("layer", "expected"),
     [
-        ("slot/background", "the area of the animated background"),
+        ("DevicePanel", "the device lists"),
         ("kind=reply", "the variant Bubble[kind=reply]"),
         ("color/primary", "the theme colour primary"),
     ],
@@ -92,28 +94,44 @@ def test_a_missing_layer_gives_an_error_that_names_it_and_its_use(layer: str, ex
 def test_an_unknown_component_gives_a_warning_and_no_error(tmp_path: Path) -> None:
     fig: FigFile = load()
     for change in nodes(fig=fig):
-        if change.get("name") == "CommandField":
-            change["name"] = "CommandField copy"
+        if change.get("name") == "CloseBar":
+            change["name"] = "DevicePanel copy"
             break
     copy: Path = tmp_path / "design.fig"
     write_fig(path=copy, fig=fig, file_name="copy")
     result: ImportResult = import_design(document=build_tree(message=read_fig(path=copy).message))
-    assert "The component CommandField copy is not read by the app." in result.warnings
+    assert "The component DevicePanel copy is not read by the app." in result.warnings
 
 
-def test_a_changed_fill_in_the_design_changes_its_token(tmp_path: Path) -> None:
+def test_a_changed_gradient_in_the_design_changes_the_colour_and_the_core_of_a_circle(tmp_path: Path) -> None:
     fig: FigFile = load()
+    document: Node = build_tree(message=fig.message)
+    page: Node | None = document.child(name="Components")
+    assert page is not None
+    group: Node | None = page.child(name="RoundButton")
+    assert group is not None
+    circles: dict[str, Node] = {}
+    for button in group.children:
+        circle: Node | None = button.child(name="circle")
+        assert circle is not None
+        circles[button.variant()["circle"]] = circle
+    changed: set[tuple[int, int]] = {circles["red"].guid, circles["white"].guid}
+    red: dict[str, Value] = {"r": 1.0, "g": 0.0, "b": 0.0, "a": 1.0}
+    clear: dict[str, Value] = {**red, "a": 0.0}
     for change in nodes(fig=fig):
-        if change.get("name") == "kind=mic, state=active":
-            change["fillPaints"] = [{"type": "SOLID", "color": {"r": 1.0, "g": 0.0, "b": 0.0, "a": 1.0}, "opacity": 1.0,
-                                     "visible": True, "blendMode": "NORMAL"}]
+        guid: Value | None = change.get("guid")
+        if isinstance(guid, dict) and (guid.get("sessionID"), guid.get("localID")) in changed:
+            change["fillPaints"] = [{"type": "GRADIENT_RADIAL", "opacity": 1.0, "visible": True, "blendMode": "NORMAL",
+                                     "stops": [{"color": red, "position": 0.0}, {"color": red, "position": 0.25},
+                                               {"color": clear, "position": 1.0}]}]
     copy: Path = tmp_path / "design.fig"
     write_fig(path=copy, fig=fig, file_name="copy")
     tokens: Path = tmp_path / "tokens.json"
     assert run_import(design=copy, tokens=tokens, check=False) == 0
     written: object = json.loads(tokens.read_text(encoding="utf-8"))
     assert isinstance(written, dict)
-    assert written["controlButton"]["mic"]["active"]["fill"]["$value"] == "#FF0000"
+    assert written["roundButton"]["red"]["color"]["$value"] == "#FF0000"
+    assert written["roundButton"]["core"]["$value"] == 0.25
 
 
 def test_a_file_that_is_not_a_figma_file_gives_an_error(tmp_path: Path) -> None:
@@ -153,31 +171,25 @@ def test_a_hugging_row_without_its_default_sizing_still_hugs(tmp_path: Path) -> 
     assert spoken["hugWidth"] == {"$type": "boolean", "$value": True}
 
 
-def test_a_background_slot_outside_the_screen_gives_an_error(tmp_path: Path) -> None:
-    fig: FigFile = _changed(fig=load(), name="slot/background",
-                            values={"transform": {"m00": 1.0, "m01": 0.0, "m02": -4.0, "m10": 0.0, "m11": 1.0, "m12": 0.0}})
-    assert any("inside screen/Conversation" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
-
-
 def test_a_required_colour_without_a_solid_fill_gives_an_error(tmp_path: Path) -> None:
     fig: FigFile = _changed(fig=load(), name="color/primary", values={"fillPaints": []})
     assert any("color/primary" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
-    gradient: FigFile = _changed(fig=load(), name="kind=mic, state=active",
+    gradient: FigFile = _changed(fig=load(), name="circle",
                                  values={"fillPaints": [{"type": "GRADIENT_LINEAR", "visible": True, "opacity": 1.0}]})
     assert any("GRADIENT_LINEAR" in error for error in _errors_of(fig=gradient, tmp_path=tmp_path))
 
 
-def test_a_screen_without_the_bar_gives_an_error(tmp_path: Path) -> None:
+def test_a_screen_without_the_bar_of_buttons_gives_an_error(tmp_path: Path) -> None:
     fig: FigFile = load()
     fig.message["nodeChanges"] = [
         change for change in nodes(fig=fig)
-        if not (change.get("name") == "NavBar" and change.get("type") == "INSTANCE")
+        if not (change.get("name") == "ButtonBar")
     ]
-    assert any("NavBar" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
+    assert any("ButtonBar" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
 
 
 def test_a_status_line_without_a_line_height_in_px_gives_an_error(tmp_path: Path) -> None:
-    fig: FigFile = _changed(fig=load(), name="agent", values={"lineHeight": {"value": 100.0, "units": "PERCENT"}})
+    fig: FigFile = _changed(fig=load(), name="connection", values={"lineHeight": {"value": 100.0, "units": "PERCENT"}})
     assert any("line height in px" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
 
 
@@ -187,32 +199,35 @@ def test_a_flame_baseline_at_the_bottom_gives_an_error(tmp_path: Path) -> None:
     assert any("flame/baseline" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
 
 
-def test_the_landscape_frame_gives_the_widths_of_its_columns_and_the_area_of_the_background() -> None:
-    result: ImportResult = import_design(document=build_tree(message=load().message))
-    screen: Value | None = result.tokens.get("screen")
-    assert isinstance(screen, dict)
-    landscape: Value | None = screen.get("landscape")
-    rail: Value | None = result.tokens.get("navRail")
-    assert isinstance(landscape, dict) and isinstance(rail, dict)
-    devices: Value | None = landscape.get("deviceColumn")
-    background: Value | None = landscape.get("background")
-    assert isinstance(devices, dict) and isinstance(background, dict)
-    assert rail["width"] == {"$type": "dimension", "$value": "88px"}
-    assert devices["width"] == {"$type": "dimension", "$value": "160px"}
-    # The background starts at the right side of the bar of the views and reaches the bottom edge of the screen.
-    assert background["start"] == rail["width"]
-    assert background["bottom"] == {"$type": "dimension", "$value": "0px"}
-
-
-def test_a_landscape_background_slot_below_the_screen_gives_an_error(tmp_path: Path) -> None:
-    fig: FigFile = load()
-    document: Node = build_tree(message=fig.message)
+def test_the_design_file_has_only_the_parts_that_the_app_reads() -> None:
+    document: Node = build_tree(message=load().message)
+    components: Node | None = document.child(name="Components")
     screens: Node | None = document.child(name="Screens")
-    landscape: Node | None = screens.child(name="screen/ConversationLandscape") if screens is not None else None
-    slot: Node | None = landscape.child(name="slot/background") if landscape is not None else None
-    assert slot is not None
-    for change in nodes(fig=fig):
-        guid: Value | None = change.get("guid")
-        if isinstance(guid, dict) and (guid.get("sessionID"), guid.get("localID")) == slot.guid:
-            change["transform"] = {"m00": 1.0, "m01": 0.0, "m02": 88.0, "m10": 0.0, "m11": 1.0, "m12": 8.0}
-    assert any("inside screen/ConversationLandscape and inside its edges" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))
+    assert components is not None and screens is not None
+    names: set[str] = {child.name for child in components.children if child.is_component_set or child.type == "SYMBOL"}
+    assert {name for name in names if not name.startswith("icon/")} == set(COMPONENT_SETS) | set(COMPONENTS)
+    assert {child.name for child in screens.children} == set(SCREENS)
+
+
+@pytest.mark.parametrize("name", list(icons.ICONS))
+def test_the_outline_of_each_icon_becomes_closed_loops(name: str) -> None:
+    network: icons.VectorNetwork = icons.vector_network(name=name)
+    vertices, segments, regions = struct.unpack_from("<III", network.blob, 0)
+    assert regions == 1
+    start: int = 12 + vertices * 12
+    ends: list[tuple[int, int]] = []
+    for index in range(segments):
+        _, first, _, _, last, _, _ = struct.unpack_from("<IIffIff", network.blob, start + index * 28)
+        ends.append((first, last))
+    place: int = start + segments * 28
+    _, loops = struct.unpack_from("<II", network.blob, place)
+    place += 8
+    assert loops > 0
+    for _ in range(loops):
+        (count,) = struct.unpack_from("<I", network.blob, place)
+        loop: tuple[int, ...] = struct.unpack_from(f"<{count}I", network.blob, place + 4)
+        place += 4 + 4 * count
+        for segment, following in zip(loop, loop[1:] + loop[:1]):
+            assert ends[segment][1] == ends[following][0]
+    assert place == len(network.blob)
+    assert all(0 <= offset and offset + size <= icons.VIEWPORT for offset, size in zip(network.offset, network.size))

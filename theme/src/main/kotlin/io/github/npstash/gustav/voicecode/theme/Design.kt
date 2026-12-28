@@ -12,11 +12,8 @@ import androidx.compose.ui.unit.sp
 /** The direction in which an auto layout of the design puts its parts. */
 enum class Axis { Row, Column }
 
-/** The fill, the outline and the corners of a part. */
-data class BoxLook(val fill: Color, val stroke: Color, val strokeWidth: Dp, val radius: Dp)
-
-/** The colours of a part in one state: its fill, its outline, and its text and icon. */
-data class StateColors(val fill: Color, val stroke: Color, val content: Color)
+/** The fill, the glow outside of the contour with its reach, and the corners of a part. */
+data class BoxLook(val fill: Color, val glow: Color, val glowReach: Dp, val radius: Dp)
 
 private fun text(size: Float, weight: Int, color: Long, italic: Boolean = false, lineHeight: Float? = null): TextStyle =
     TextStyle(
@@ -30,105 +27,136 @@ private fun text(size: Float, weight: Int, color: Long, italic: Boolean = false,
 private fun padding(start: Float, top: Float, end: Float, bottom: Float): PaddingValues =
     PaddingValues(start = start.dp, top = top.dp, end = end.dp, bottom = bottom.dp)
 
-/** The kinds of the buttons of the view Conversation. */
-enum class ControlKind { Connection, Mic, Voice }
-
-/** The states of a button of the view Conversation. Only the connection has the state Connecting. */
-enum class ControlState { Active, Inactive, Connecting }
-
 /** The design of the parts of the view Conversation, from the Figma file of the app. */
 object Design {
-    object Screen {
+    /** The view Conversation in a window that is higher than wide. */
+    object Portrait {
         val padding: PaddingValues = padding(
-            start = Tokens.screenConversationPaddingStart,
-            top = Tokens.screenConversationPaddingTop,
-            end = Tokens.screenConversationPaddingEnd,
-            bottom = Tokens.screenConversationPaddingBottom,
+            start = Tokens.screenPortraitPaddingStart,
+            top = Tokens.screenPortraitPaddingTop,
+            end = Tokens.screenPortraitPaddingEnd,
+            bottom = Tokens.screenPortraitPaddingBottom,
         )
-        val gap: Dp = Tokens.screenConversationGap.dp
-        val buttonRowGap: Dp = Tokens.screenConversationButtonRowGap.dp
-        val deviceRowGap: Dp = Tokens.screenConversationDeviceRowGap.dp
-        val commandBarGap: Dp = Tokens.screenConversationCommandBarGap.dp
 
-        /** The distances of the animated background from the left, top and right edges of the screen and from the bar of the views. */
-        val background: PaddingValues = padding(
-            start = Tokens.screenConversationBackgroundStart,
-            top = Tokens.screenConversationBackgroundTop,
-            end = Tokens.screenConversationBackgroundEnd,
-            bottom = Tokens.screenConversationBackgroundBottom,
+        /** The gap between the main part and the bar of the buttons. */
+        val gap: Dp = Tokens.screenPortraitGap.dp
+
+        /** The gap between the status, the conversation and the command field. */
+        val mainGap: Dp = Tokens.screenPortraitMainGap.dp
+        val commandBarGap: Dp = Tokens.screenPortraitCommandBarGap.dp
+
+        /** The touch size of the button Send. */
+        val sendSize: Dp = Tokens.screenPortraitSendSize.dp
+    }
+
+    /** The view Conversation in a window that is wider than high, with the bar of the buttons at the right side. */
+    object Landscape {
+        val padding: PaddingValues = padding(
+            start = Tokens.screenLandscapePaddingStart,
+            top = Tokens.screenLandscapePaddingTop,
+            end = Tokens.screenLandscapePaddingEnd,
+            bottom = Tokens.screenLandscapePaddingBottom,
         )
+        val gap: Dp = Tokens.screenLandscapeGap.dp
+        val mainGap: Dp = Tokens.screenLandscapeMainGap.dp
+    }
+
+    /** The view Conversation on the screen of a car. */
+    object Car {
+        val padding: PaddingValues = padding(
+            start = Tokens.screenCarPaddingStart,
+            top = Tokens.screenCarPaddingTop,
+            end = Tokens.screenCarPaddingEnd,
+            bottom = Tokens.screenCarPaddingBottom,
+        )
+        val gap: Dp = Tokens.screenCarGap.dp
+        val mainGap: Dp = Tokens.screenCarMainGap.dp
+        val buttonGap: Dp = Tokens.screenCarButtonGap.dp
+
+        /** The size of the entries as a multiple of their size on the phone. */
+        val entryScale: Float = Tokens.textCarEntrySize / Tokens.bubbleReplyTextSize
     }
 
     object Status {
-        val agent: TextStyle = text(Tokens.statusAgentSize, Tokens.statusAgentWeight, Tokens.statusAgentColor, Tokens.statusAgentItalic, Tokens.statusAgentLineHeight)
-        val action: TextStyle = text(Tokens.statusActionSize, Tokens.statusActionWeight, Tokens.statusActionColor, Tokens.statusActionItalic, Tokens.statusActionLineHeight)
-        val error: TextStyle = text(Tokens.statusErrorSize, Tokens.statusErrorWeight, Tokens.statusErrorColor, Tokens.statusErrorItalic, Tokens.statusErrorLineHeight)
-
-        /** The height of one line of the status area: the largest line height of its lines. */
-        val lineHeight: Float = maxOf(Tokens.statusAgentLineHeight, Tokens.statusActionLineHeight, Tokens.statusErrorLineHeight)
+        val session: TextStyle = text(Tokens.statusSessionSize, Tokens.statusSessionWeight, Tokens.statusSessionColor, lineHeight = Tokens.statusSessionLineHeight)
+        val work: TextStyle = text(Tokens.statusWorkSize, Tokens.statusWorkWeight, Tokens.statusWorkColor, lineHeight = Tokens.statusWorkLineHeight)
+        val error: TextStyle = text(Tokens.statusErrorSize, Tokens.statusErrorWeight, Tokens.statusErrorColor, lineHeight = Tokens.statusErrorLineHeight)
+        val workPadding: PaddingValues = padding(
+            start = Tokens.statusWorkPaddingStart,
+            top = Tokens.statusWorkPaddingTop,
+            end = Tokens.statusWorkPaddingEnd,
+            bottom = Tokens.statusWorkPaddingBottom,
+        )
     }
 
-    object ControlButton {
-        val height: Dp = Tokens.controlButtonHeight.dp
-        val radius: Dp = Tokens.controlButtonRadius.dp
-        val strokeWidth: Dp = Tokens.controlButtonStrokeWidth.dp
-        val gap: Dp = Tokens.controlButtonGap.dp
-        val padding: PaddingValues = padding(start = Tokens.controlButtonPaddingStart, top = 0f, end = Tokens.controlButtonPaddingEnd, bottom = 0f)
-        val iconSize: Dp = Tokens.controlButtonIconSize.dp
-        val label: TextStyle = TextStyle(fontSize = Tokens.controlButtonLabelSize.sp, fontWeight = FontWeight(weight = Tokens.controlButtonLabelWeight))
+    /** A button: an icon on a circle of dots. The dots fade from the end of the opaque core to the edge of the circle. */
+    object RoundButton {
+        val size: Dp = Tokens.roundButtonSize.dp
+        val circleSize: Dp = Tokens.roundButtonCircleSize.dp
 
-        fun colors(kind: ControlKind, state: ControlState): StateColors = when (kind) {
-            ControlKind.Connection -> when (state) {
-                ControlState.Active -> StateColors(
-                    fill = Color(Tokens.controlButtonConnectionActiveFill),
-                    stroke = Color(Tokens.controlButtonConnectionActiveStroke),
-                    content = Color(Tokens.controlButtonConnectionActiveContent),
-                )
-                ControlState.Inactive -> StateColors(
-                    fill = Color(Tokens.controlButtonConnectionInactiveFill),
-                    stroke = Color(Tokens.controlButtonConnectionInactiveStroke),
-                    content = Color(Tokens.controlButtonConnectionInactiveContent),
-                )
-                ControlState.Connecting -> StateColors(
-                    fill = Color(Tokens.controlButtonConnectionConnectingFill),
-                    stroke = Color(Tokens.controlButtonConnectionConnectingStroke),
-                    content = Color(Tokens.controlButtonConnectionConnectingContent),
-                )
-            }
-            ControlKind.Mic -> if (state == ControlState.Active) {
-                StateColors(
-                    fill = Color(Tokens.controlButtonMicActiveFill),
-                    stroke = Color(Tokens.controlButtonMicActiveStroke),
-                    content = Color(Tokens.controlButtonMicActiveContent),
-                )
-            } else {
-                StateColors(
-                    fill = Color(Tokens.controlButtonMicInactiveFill),
-                    stroke = Color(Tokens.controlButtonMicInactiveStroke),
-                    content = Color(Tokens.controlButtonMicInactiveContent),
-                )
-            }
-            ControlKind.Voice -> if (state == ControlState.Active) {
-                StateColors(
-                    fill = Color(Tokens.controlButtonVoiceActiveFill),
-                    stroke = Color(Tokens.controlButtonVoiceActiveStroke),
-                    content = Color(Tokens.controlButtonVoiceActiveContent),
-                )
-            } else {
-                StateColors(
-                    fill = Color(Tokens.controlButtonVoiceInactiveFill),
-                    stroke = Color(Tokens.controlButtonVoiceInactiveStroke),
-                    content = Color(Tokens.controlButtonVoiceInactiveContent),
-                )
-            }
-        }
+        /** The part of the radius in which the circle stays opaque. */
+        const val CORE: Float = Tokens.roundButtonCore
+        val iconSize: Dp = Tokens.roundButtonIconSize.dp
+        val icon: Color = Color(Tokens.roundButtonIconColor)
+        val white: Color = Color(Tokens.roundButtonWhiteColor)
+        val blue: Color = Color(Tokens.roundButtonBlueColor)
+        val red: Color = Color(Tokens.roundButtonRedColor)
+        val green: Color = Color(Tokens.roundButtonGreenColor)
+
+        /** The small text at the lower edge of a button. */
+        val mark: TextStyle = text(Tokens.roundButtonMarkSize, Tokens.roundButtonMarkWeight, Tokens.roundButtonMarkColor, lineHeight = Tokens.roundButtonMarkLineHeight)
+    }
+
+    /** The side of a dot of a circle or of a glow, and of each empty place around it. */
+    val dotSize: Dp = Tokens.sizeDot.dp
+
+    /** The popups over the view Conversation. */
+    object Popup {
+        val look: BoxLook = BoxLook(
+            fill = Color(Tokens.popupFill),
+            glow = Color(Tokens.popupGlow),
+            glowReach = Tokens.popupGlowReach.dp,
+            radius = Tokens.popupRadius.dp,
+        )
+        val padding: PaddingValues = padding(
+            start = Tokens.popupPaddingStart,
+            top = Tokens.popupPaddingTop,
+            end = Tokens.popupPaddingEnd,
+            bottom = Tokens.popupPaddingBottom,
+        )
+        val menuWidth: Dp = Tokens.popupWidth.dp
+        val maxWidth: Dp = Tokens.sizePopupMaxWidth.dp
+        val maxHeight: Dp = Tokens.sizePopupMaxHeight.dp
+
+        /** The distances of a popup from the edges of its area, and the gap between the two device lists. */
+        val margin: PaddingValues = padding(
+            start = Tokens.screenPopupsPaddingStart,
+            top = Tokens.screenPopupsPaddingTop,
+            end = Tokens.screenPopupsPaddingEnd,
+            bottom = Tokens.screenPopupsPaddingBottom,
+        )
+        val gap: Dp = Tokens.screenPopupsGap.dp
+
+        /** The opacity of the conversation and of the command field behind an open popup. */
+        const val BEHIND_OPACITY: Float = Tokens.opacityBehindPopup
+    }
+
+    /** The bar of a view that has only the button Close. */
+    object CloseBar {
+        val fill: Color = Color(Tokens.closeBarFill)
+        val padding: PaddingValues = padding(
+            start = Tokens.closeBarPaddingStart,
+            top = Tokens.closeBarPaddingTop,
+            end = Tokens.closeBarPaddingEnd,
+            bottom = Tokens.closeBarPaddingBottom,
+        )
     }
 
     object DevicePanel {
         val look: BoxLook = BoxLook(
             fill = Color(Tokens.devicePanelFill),
-            stroke = Color(Tokens.devicePanelStroke),
-            strokeWidth = Tokens.devicePanelStrokeWidth.dp,
+            glow = Color(Tokens.devicePanelGlow),
+            glowReach = Tokens.devicePanelGlowReach.dp,
             radius = Tokens.devicePanelRadius.dp,
         )
         val gap: Dp = Tokens.devicePanelGap.dp
@@ -141,7 +169,7 @@ object Design {
         val title: TextStyle = text(Tokens.devicePanelTitleSize, Tokens.devicePanelTitleWeight, Tokens.devicePanelTitleColor)
     }
 
-    /** The look of a device in a list: the fill shows the choice of the user, the name shows the device in use. */
+    /** The look of a device in a list: the fill shows the choice of the user, the name shows the choice and the device in use. */
     data class DeviceLook(val fill: Color, val label: TextStyle)
 
     object DeviceItem {
@@ -183,8 +211,8 @@ object Design {
     object ConversationPanel {
         val look: BoxLook = BoxLook(
             fill = Color(Tokens.conversationPanelFill),
-            stroke = Color(Tokens.conversationPanelStroke),
-            strokeWidth = Tokens.conversationPanelStrokeWidth.dp,
+            glow = Color(Tokens.conversationPanelGlow),
+            glowReach = Tokens.conversationPanelGlowReach.dp,
             radius = Tokens.conversationPanelRadius.dp,
         )
         val gap: Dp = Tokens.conversationPanelGap.dp
@@ -255,21 +283,25 @@ object Design {
             BubbleKind.Notice -> notice
         }
 
-        /** The icons Copy and Replay of an entry: their direction, the gap, the colour, the touch size and the icon size. */
-        val actionsAxis: Axis = Tokens.bubbleActionsAxis
-        val actionsGap: Dp = Tokens.bubbleActionsGap.dp
-        val actionsColor: Color = Color(Tokens.bubbleActionsIconColor)
-        val actionSize: Dp = Tokens.bubbleActionsButtonSize.dp
-        val actionIconSize: Dp = Tokens.bubbleActionsIconSize.dp
+        /** The icons Copy and Replay below an entry: their direction, the gap, the colour, the touch size and the icon size. */
+        val actionsAxis: Axis = Tokens.entryActionsAxis
+        val actionsGap: Dp = Tokens.entryActionsGap.dp
+        val actionsColor: Color = Color(Tokens.entryActionsIconColor)
+        val actionWidth: Dp = Tokens.entryActionsButtonWidth.dp
+        val actionHeight: Dp = Tokens.entryActionsButtonHeight.dp
+        val actionIconSize: Dp = Tokens.entryActionsIconSize.dp
     }
 
     object CommandField {
         val look: BoxLook = BoxLook(
             fill = Color(Tokens.commandFieldFill),
-            stroke = Color(Tokens.commandFieldStroke),
-            strokeWidth = Tokens.commandFieldStrokeWidth.dp,
+            glow = Color(Tokens.commandFieldGlow),
+            glowReach = Tokens.commandFieldGlowReach.dp,
             radius = Tokens.commandFieldRadius.dp,
         )
+
+        /** The fill of the field without a text. */
+        val emptyFill: Color = Color(Tokens.commandFieldEmptyFill)
         val height: Dp = Tokens.commandFieldHeight.dp
         val padding: PaddingValues = padding(
             start = Tokens.commandFieldPaddingStart,
@@ -278,62 +310,6 @@ object Design {
             bottom = Tokens.commandFieldPaddingBottom,
         )
         val placeholder: TextStyle = text(Tokens.commandFieldPlaceholderSize, Tokens.commandFieldPlaceholderWeight, Tokens.commandFieldPlaceholderColor)
-    }
-
-    object SendButton {
-        val size: Dp = Tokens.sendButtonWidth.dp
-        val iconSize: Dp = Tokens.sendButtonIconSize.dp
-        val enabledFill: Color = Color(Tokens.sendButtonEnabledFill)
-        val enabledIcon: Color = Color(Tokens.sendButtonEnabledIconColor)
-        val disabledFill: Color = Color(Tokens.sendButtonDisabledFill)
-        val disabledIcon: Color = Color(Tokens.sendButtonDisabledIconColor)
-    }
-
-    /** The look of a view in the bar of the views: the mark behind the icon, the icon and the label. */
-    data class NavLook(val indicator: Color, val icon: Color, val label: TextStyle)
-
-    object NavBar {
-        val fill: Color = Color(Tokens.navBarFill)
-        val selected: NavLook = NavLook(
-            indicator = Color(Tokens.navItemSelectedIndicatorFill),
-            icon = Color(Tokens.navItemSelectedIconColor),
-            label = text(Tokens.navItemSelectedLabelSize, Tokens.navItemSelectedLabelWeight, Tokens.navItemSelectedLabelColor),
-        )
-        val unselected: NavLook = NavLook(
-            indicator = Color(Tokens.navItemUnselectedIndicatorFill),
-            icon = Color(Tokens.navItemUnselectedIconColor),
-            label = text(Tokens.navItemUnselectedLabelSize, Tokens.navItemUnselectedLabelWeight, Tokens.navItemUnselectedLabelColor),
-        )
-    }
-
-    /** The bar of the views at the left side in landscape. Its items have the look of the items of NavBar. */
-    object NavRail {
-        val fill: Color = Color(Tokens.navRailFill)
-        val width: Dp = Tokens.navRailWidth.dp
-    }
-
-    /** The view Conversation in landscape: from left to right the status and the conversation, the device lists and the buttons. */
-    object Landscape {
-        val padding: PaddingValues = padding(
-            start = Tokens.screenLandscapePaddingStart,
-            top = Tokens.screenLandscapePaddingTop,
-            end = Tokens.screenLandscapePaddingEnd,
-            bottom = Tokens.screenLandscapePaddingBottom,
-        )
-        val gap: Dp = Tokens.screenLandscapeGap.dp
-        val mainColumnGap: Dp = Tokens.screenLandscapeMainColumnGap.dp
-        val deviceColumnGap: Dp = Tokens.screenLandscapeDeviceColumnGap.dp
-        val deviceColumnWidth: Dp = Tokens.screenLandscapeDeviceColumnWidth.dp
-        val buttonColumnGap: Dp = Tokens.screenLandscapeButtonColumnGap.dp
-        val buttonColumnWidth: Dp = Tokens.screenLandscapeButtonColumnWidth.dp
-
-        /** The distances of the animated background from the four edges of the screen. */
-        val background: PaddingValues = padding(
-            start = Tokens.screenLandscapeBackgroundStart,
-            top = Tokens.screenLandscapeBackgroundTop,
-            end = Tokens.screenLandscapeBackgroundEnd,
-            bottom = Tokens.screenLandscapeBackgroundBottom,
-        )
     }
 
     /** The flames of the background: the colours as red, green and blue from 0 to 1, and the line as a part of the height. */

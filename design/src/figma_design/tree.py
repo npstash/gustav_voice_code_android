@@ -41,6 +41,22 @@ class Color:
 
 
 @dataclass(frozen=True)
+class GradientStop:
+    color: Color
+    position: float
+
+
+def _color(value: Value | None) -> Color | None:
+    if not isinstance(value, dict):
+        return None
+    channels: list[float] = []
+    for channel in ("r", "g", "b", "a"):
+        number: Value | None = value.get(channel)
+        channels.append(float(number) if isinstance(number, (int, float)) else 1.0)
+    return Color(red=channels[0], green=channels[1], blue=channels[2], alpha=channels[3])
+
+
+@dataclass(frozen=True)
 class Padding:
     start: float
     top: float
@@ -110,16 +126,32 @@ class Node:
         for paint in paints:
             if not isinstance(paint, dict) or paint.get("visible") is False or paint.get("type") != "SOLID":
                 continue
-            color: Value | None = paint.get("color")
-            if not isinstance(color, dict):
+            base: Color | None = _color(value=paint.get("color"))
+            if base is None:
                 continue
-            channels: list[float] = []
-            for channel in ("r", "g", "b", "a"):
-                number: Value | None = color.get(channel)
-                channels.append(float(number) if isinstance(number, (int, float)) else 1.0)
             opacity: Value | None = paint.get("opacity")
-            alpha: float = channels[3] * (float(opacity) if isinstance(opacity, (int, float)) else 1.0)
-            return Color(red=channels[0], green=channels[1], blue=channels[2], alpha=alpha)
+            alpha: float = base.alpha * (float(opacity) if isinstance(opacity, (int, float)) else 1.0)
+            return Color(red=base.red, green=base.green, blue=base.blue, alpha=alpha)
+        return None
+
+    def radial_stop(self) -> "GradientStop | None":
+        """The colour in the middle of the first visible radial gradient of the fill, and the place where this colour ends."""
+        paints: Value | None = self.raw.get("fillPaints")
+        if not isinstance(paints, list):
+            return None
+        for paint in paints:
+            if not isinstance(paint, dict) or paint.get("visible") is False or paint.get("type") != "GRADIENT_RADIAL":
+                continue
+            stops: Value | None = paint.get("stops")
+            found: list[GradientStop] = []
+            for stop in stops if isinstance(stops, list) else []:
+                color: Color | None = _color(value=stop.get("color")) if isinstance(stop, dict) else None
+                position: Value | None = stop.get("position", 0.0) if isinstance(stop, dict) else None
+                if color is not None and isinstance(position, (int, float)):
+                    found.append(GradientStop(color=color, position=float(position)))
+            if found:
+                middle: Color = min(found, key=lambda stop: stop.position).color
+                return GradientStop(color=middle, position=max(stop.position for stop in found if stop.color == middle))
         return None
 
     def other_paint(self, key: str) -> str | None:

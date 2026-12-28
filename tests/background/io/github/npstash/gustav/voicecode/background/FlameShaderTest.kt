@@ -36,9 +36,9 @@ class FlameShaderTest {
         return motion
     }
 
-    private fun render(name: String, argb: Int, motion: FlameMotion): Bitmap {
+    private fun render(name: String, argb: Int, motion: FlameMotion, circleArgb: Int = argb): Bitmap {
         val shader: RuntimeShader = assertNotNull(compileFlameShader(source = FLAME_SHADER_SOURCE))
-        FlameUniforms().apply(shader = shader, width = width.toFloat(), height = height.toFloat(), argb = argb, motion = motion)
+        FlameUniforms().apply(shader = shader, width = width.toFloat(), height = height.toFloat(), argb = argb, motion = motion, circleArgb = circleArgb)
         val node = RenderNode("flames")
         node.setPosition(0, 0, width, height)
         node.beginRecording().drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply { setShader(shader) })
@@ -84,6 +84,29 @@ class FlameShaderTest {
 
     /** The first row below the line of the flames. The row above it is its mirror row. */
     private val axisRow: Int = height - (height * FLAME_AXIS).toInt()
+
+    @Test
+    fun aDarkerBaseColourKeepsTheMiddleOfTheCircle() {
+        for ((index: Int, color: Int) in baseColors.withIndex()) {
+            val dark: Int = (color ushr 1 and 0x7F7F7F) or 0xFF000000.toInt()
+            val sound: FlameMotion = motion(level = 0f, speech = 1f)
+            val full: Bitmap = render(name = "circle_full_$index", argb = color, motion = sound)
+            val darker: Bitmap = render(name = "circle_dark_base_$index", argb = dark, motion = sound, circleArgb = color)
+            val middle: IntRange = height / 2 - 2..height / 2 + 2
+            val columns: IntRange = width / 2 - 2..width / 2 + 2
+            assertEquals(
+                expected = meanLuminance(bitmap = full, rows = middle, columns = columns),
+                actual = meanLuminance(bitmap = darker, rows = middle, columns = columns),
+                absoluteTolerance = 0.003,
+            )
+            val corner: IntRange = 0..4
+            assertEquals(
+                expected = luminance(rgb = channels(argb = dark)),
+                actual = meanLuminance(bitmap = darker, rows = corner, columns = corner),
+                absoluteTolerance = 0.002,
+            )
+        }
+    }
 
     @Test
     fun theFlamesStayAroundTheirLineAndGrowWithTheEnergy() {

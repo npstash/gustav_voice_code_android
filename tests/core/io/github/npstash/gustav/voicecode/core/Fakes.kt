@@ -3,11 +3,8 @@ package io.github.npstash.gustav.voicecode.core
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.LoginRequest
 import io.github.npstash.gustav.voicecode.core.model.LoginResult
-import io.github.npstash.gustav.voicecode.core.ports.AppExit
-import io.github.npstash.gustav.voicecode.core.ports.DeviceLock
-import io.github.npstash.gustav.voicecode.core.ports.DisconnectAlert
-import io.github.npstash.gustav.voicecode.core.ports.UnlockResult
 import io.github.npstash.gustav.voicecode.core.ports.AppAttribute
+import io.github.npstash.gustav.voicecode.core.ports.AppExit
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.AudioDevice
 import io.github.npstash.gustav.voicecode.core.ports.AudioDeviceKind
@@ -16,10 +13,12 @@ import io.github.npstash.gustav.voicecode.core.ports.AudioDevices
 import io.github.npstash.gustav.voicecode.core.ports.AudioInput
 import io.github.npstash.gustav.voicecode.core.ports.Clock
 import io.github.npstash.gustav.voicecode.core.ports.ConfigStore
-import io.github.npstash.gustav.voicecode.core.ports.LocalText
+import io.github.npstash.gustav.voicecode.core.ports.DeviceLock
+import io.github.npstash.gustav.voicecode.core.ports.DisconnectAlert
 import io.github.npstash.gustav.voicecode.core.ports.ForegroundControl
 import io.github.npstash.gustav.voicecode.core.ports.JoinOutcome
 import io.github.npstash.gustav.voicecode.core.ports.LinkEvent
+import io.github.npstash.gustav.voicecode.core.ports.LocalText
 import io.github.npstash.gustav.voicecode.core.ports.LoginOutcome
 import io.github.npstash.gustav.voicecode.core.ports.NetworkWatch
 import io.github.npstash.gustav.voicecode.core.ports.PermissionAnswer
@@ -29,6 +28,7 @@ import io.github.npstash.gustav.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustav.voicecode.core.ports.ServiceLink
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
 import io.github.npstash.gustav.voicecode.core.ports.SoundMeter
+import io.github.npstash.gustav.voicecode.core.ports.UnlockResult
 import io.github.npstash.gustav.voicecode.core.ports.VoiceGate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -148,8 +148,14 @@ class FakeServiceLink : ServiceLink {
         }
     }
 
+    /** True: the room gives no answer to a leave. */
+    var leaveHangs: Boolean = false
+
     override suspend fun leave() {
         calls += "leave"
+        if (leaveHangs) {
+            awaitCancellation()
+        }
     }
 
     override suspend fun stopAudio() {

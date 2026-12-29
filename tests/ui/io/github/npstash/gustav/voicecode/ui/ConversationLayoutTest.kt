@@ -18,6 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -320,6 +323,8 @@ class ConversationLayoutTest {
         val refusal = "The agent claude works on a command: no new chat."
         commands.value = catalog.copy(output = CommandOutputView(command = "new_chat", lines = listOf(refusal), choices = emptyList()))
         rule.onNodeWithText(text = refusal).assertIsDisplayed()
+        rule.onNodeWithText(text = "Back to the chats").assertIsDisplayed()
+        rule.onNodeWithText(text = "New chat in…").assertIsDisplayed()
         rule.onNodeWithText(text = "New chat").performClick()
         conversation.value = connected.copy(agentChat = AgentChat(id = "c2", title = null, workspace = "voice_code_workspace"))
         rule.waitForIdle()
@@ -328,6 +333,42 @@ class ConversationLayoutTest {
             expected = listOf("chats", "new_chat", "new_chat").map { CommandsAction.Run(commandId = it).toString() },
             actual = actions,
         )
+    }
+
+    @Test
+    fun aFailedCallDoesNotCloseTheChatListWithAnOlderAnswer() {
+        // The answer to a chat that the user selected before: it has no choices.
+        val older: CommandsState = chats(line = "Current agent chat of the agent claude: Plan the release")
+        val commands: MutableState<CommandsState> = mutableStateOf(older)
+        show(commands = commands)
+        click(description = "Chats")
+        rule.onNodeWithText(text = "New chat").performClick()
+        commands.value = older.copy(error = "No answer of the service")
+        rule.waitForIdle()
+        rule.onNodeWithText(text = "No answer of the service").assertIsDisplayed()
+    }
+
+    @Test
+    fun theAreaBesideThePopupIsNoParentOfThePopup() {
+        show()
+        click(description = "Chats")
+        val area: SemanticsNode = rule.onNodeWithContentDescription(label = "Close the popup").fetchSemanticsNode()
+        assertEquals(expected = Role.Button, actual = area.config[SemanticsProperties.Role])
+        assertTrue(SemanticsProperties.Text !in area.config)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h700dp-xxhdpi")
+    fun aNarrowWindowShowsEachButtonInFull() {
+        show()
+        val places: List<DpRect> = listOf("Connection", "Microphone", "Voice", "Audio devices", "Guard", "Chats", "Menu").map { boundsOf(description = it) }
+        for (place in places) {
+            assertTrue(place.right - place.left > 40.dp && place.right <= 320.dp, places.toString())
+        }
+        for ((left: DpRect, right: DpRect) in places.zipWithNext()) {
+            assertTrue(left.right <= right.left + 1.dp, places.toString())
+        }
+        picture(name = "portrait_narrow")
     }
 
     @Test
@@ -628,5 +669,8 @@ class ConversationLayoutTest {
         // Each edge is on a full pixel.
         assertTrue(places.maxOf { it.width } - places.minOf { it.width } <= 2f, places.toString())
         picture(name = "car_narrow")
+        // An area without a size gives no error.
+        area.value = CarArea(width = 0, height = 0, density = 1f)
+        rule.waitForIdle()
     }
 }

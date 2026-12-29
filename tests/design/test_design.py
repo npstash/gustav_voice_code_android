@@ -211,6 +211,9 @@ def test_the_design_file_has_only_the_parts_that_the_app_reads() -> None:
 
 @pytest.mark.parametrize("name", list(icons.ICONS))
 def test_the_outline_of_each_icon_becomes_closed_loops(name: str) -> None:
+    for outline in icons.loops_of(path=icons.ICONS[name]):
+        for curve, next_curve in zip(outline, outline[1:] + outline[:1]):
+            assert curve.end == next_curve.start
     network: icons.VectorNetwork = icons.vector_network(name=name)
     vertices, segments, regions = struct.unpack_from("<III", network.blob, 0)
     assert regions == 1
@@ -251,3 +254,26 @@ def test_no_instance_has_an_own_size_or_opacity_that_figma_can_drop() -> None:
         # The auto layout gives the size of an instance that fills its parent.
         if "stackChildPrimaryGrow" not in instance and instance.get("stackChildAlignSelf") != "STRETCH":
             assert instance.get("size") == component.get("size"), instance.get("name")
+
+
+def test_a_path_with_an_arc_gives_an_error() -> None:
+    with pytest.raises(ValueError, match="unknown command"):
+        icons.loops_of(path="M0 0A2 2 0 0 1 4 4Z")
+
+
+def test_a_smooth_curve_after_a_line_starts_without_a_bend() -> None:
+    curve: icons.Segment = icons.loops_of(path="M0 0C0 1 1 2 2 2L4 2S6 3 6 4Z")[0][2]
+    assert curve.first == curve.start
+
+
+@pytest.mark.parametrize("position", [0.0, 1.0])
+def test_a_circle_without_an_opaque_middle_and_a_soft_edge_gives_an_error(position: float, tmp_path: Path) -> None:
+    color: dict[str, Value] = {"r": 1.0, "g": 0.0, "b": 0.0, "a": 1.0}
+    paint: dict[str, Value] = {"type": "GRADIENT_RADIAL", "opacity": 1.0, "visible": True, "stops": [{"color": color, "position": position}]}
+    errors: list[str] = _errors_of(fig=_changed(fig=load(), name="circle", values={"fillPaints": [paint]}), tmp_path=tmp_path)
+    assert any("a colour that ends between the middle and the edge" in error for error in errors), errors
+
+
+def test_a_car_screen_without_a_height_gives_an_error(tmp_path: Path) -> None:
+    fig: FigFile = _changed(fig=load(), name="screen/ConversationCar", values={"size": {"x": 800.0, "y": 0.0}})
+    assert any("a height of more than 0" in error for error in _errors_of(fig=fig, tmp_path=tmp_path))

@@ -154,13 +154,16 @@ fun CarUi(
 /** The buttons of the car view: the connection, the microphone, the voice, the audio devices, the guard and the chats. */
 private const val CAR_BUTTONS: Int = 6
 
+/** The density of an area without a size: a density must be more than 0. */
+private const val MIN_DENSITY: Float = 0.1f
+
 /**
  * The pixels for one dp on an area of a car screen, from its size in pixels. The area always has the height of the design.
  * The density of the car is not in use: it does not always agree with the screen. A narrow area gets a smaller
  * content, because the buttons need the width.
  */
 private fun carDensity(width: Int, height: Int): Float =
-    minOf(height / Design.Car.height.value, width / Design.Car.widthOf(buttons = CAR_BUTTONS).value)
+    minOf(height / Design.Car.height.value, width / Design.Car.widthOf(buttons = CAR_BUTTONS).value).coerceAtLeast(minimumValue = MIN_DENSITY)
 
 /** The background that the user selected, in the tone of the conversation. */
 @Composable

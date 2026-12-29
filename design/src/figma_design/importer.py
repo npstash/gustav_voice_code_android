@@ -126,22 +126,27 @@ def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValu
     if prop == Prop.STROKE:
         return _color(node=node, key="strokePaints", required=False).hex()
     if prop == Prop.STROKE_WIDTH:
-        return _round(node.number(key="strokeWeight", default=0.0) if node.paint(key="strokePaints") else 0.0)
+        return _round(value=node.number(key="strokeWeight", default=0.0) if node.paint(key="strokePaints") else 0.0)
     if prop == Prop.RADIUS:
-        return _round(node.number(key="cornerRadius", default=0.0))
+        return _round(value=node.number(key="cornerRadius", default=0.0))
     if prop == Prop.WIDTH:
-        return _round(node.size[0])
+        return _round(value=node.size[0])
     if prop == Prop.HEIGHT:
-        return _round(node.size[1])
+        if required and node.size[1] <= 0:
+            raise _Missing(f"a height of more than 0 on {node.name}")
+        return _round(value=node.size[1])
     if prop == Prop.GAP:
         _auto_layout(node=node)
-        return _round(node.number(key="stackSpacing", default=0.0))
+        return _round(value=node.number(key="stackSpacing", default=0.0))
     if prop in (Prop.PAD_START, Prop.PAD_TOP, Prop.PAD_END, Prop.PAD_BOTTOM):
         _auto_layout(node=node)
         padding = node.padding
-        return _round({Prop.PAD_START: padding.start, Prop.PAD_TOP: padding.top, Prop.PAD_END: padding.end}.get(prop, padding.bottom))
+        return _round(value={Prop.PAD_START: padding.start, Prop.PAD_TOP: padding.top, Prop.PAD_END: padding.end}.get(prop, padding.bottom))
     if prop == Prop.FONT_SIZE:
-        return _round(_text_node(node=node).number(key="fontSize", default=0.0))
+        font_size: float = _text_node(node=node).number(key="fontSize", default=0.0)
+        if font_size <= 0:
+            raise _Missing(f"a font size of more than 0 on {node.name}")
+        return _round(value=font_size)
     if prop == Prop.FONT_WEIGHT:
         weight: int | None = _text_node(node=node).font_weight
         if weight is None:
@@ -152,12 +157,12 @@ def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValu
         if isinstance(line, dict):
             amount: Value | None = line.get("value")
             if line.get("units") == "PIXELS" and isinstance(amount, (int, float)) and amount > 0:
-                return _round(float(amount))
+                return _round(value=float(amount))
         raise _Missing(f"a line height in px on {node.name} (not Auto and not a percentage)")
     if prop == Prop.ITALIC:
         return _text_node(node=node).italic
     if prop == Prop.OPACITY:
-        return _round(node.number(key="opacity", default=1.0))
+        return _round(value=node.number(key="opacity", default=1.0))
     if prop == Prop.AXIS:
         return _auto_layout(node=node).value
     if prop == Prop.HUG_WIDTH:
@@ -173,16 +178,18 @@ def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValu
         inner: Value | None = limit.get("value") if isinstance(limit, dict) else None
         max_x: Value | None = inner.get("x") if isinstance(inner, dict) else None
         if isinstance(max_x, (int, float)) and not isinstance(max_x, bool) and max_x > 0:
-            return _round(float(max_x))
+            return _round(value=float(max_x))
         if value_of(chain=chain, prop=Prop.HUG_WIDTH) is True:
             raise _Missing(f"a max width on {node.name}, which hugs its width")
-        return _round(node.size[0])
+        return _round(value=node.size[0])
     if prop == Prop.ICON_COLOR:
         return _icon_color(node=node).hex()
     if prop in (Prop.CIRCLE_COLOR, Prop.CIRCLE_CORE):
         stop: GradientStop | None = node.radial_stop()
         if stop is None:
             raise _Missing(f"a radial gradient on {node.name}")
+        if not 0 < stop.position < 1:
+            raise _Missing(f"a colour that ends between the middle and the edge of {node.name} (it ends at {stop.position} of the radius)")
         return stop.color.hex() if prop == Prop.CIRCLE_COLOR else round(stop.position, 3)
     if prop == Prop.Y_FRACTION:
         parent_height: float = chain[-2].size[1]

@@ -151,7 +151,7 @@ class Node:
                     found.append(GradientStop(color=color, position=float(position)))
             if found:
                 middle: Color = min(found, key=lambda stop: stop.position).color
-                return GradientStop(color=middle, position=max(stop.position for stop in found if stop.color == middle))
+                return GradientStop(color=middle, position=max(stop.position for stop in found if stop.color.hex() == middle.hex()))
         return None
 
     def other_paint(self, key: str) -> str | None:

@@ -187,8 +187,12 @@ internal fun ConversationView(
             verticalArrangement = Arrangement.spacedBy(Design.Portrait.gap),
         ) {
             main(Modifier.weight(1f).fillMaxWidth())
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (button in buttons) button(Design.RoundButton.size)
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                // In a narrow window the buttons are smaller, so that each of them is visible.
+                val size: Dp = minOf(Design.RoundButton.size, maxWidth / buttons.size)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    for (button in buttons) button(size)
+                }
             }
         }
         ConversationLayout.Landscape -> Row(
@@ -501,13 +505,14 @@ private fun StatusBox(lines: Int, content: @Composable () -> Unit) {
 /** The area above the bar for a popup. A touch beside the popup closes it. */
 @Composable
 private fun PopupArea(place: Alignment, onClose: () -> Unit, content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose)
-            .semantics { contentDescription = "Close the popup" },
-        contentAlignment = place,
-    ) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = place) {
+        // The area is behind the popup and not around it: a screen reader then reads the popup as its own parts.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClose)
+                .semantics { contentDescription = "Close the popup" },
+        )
         content()
     }
 }
@@ -540,10 +545,12 @@ private fun ChatList(state: CommandsState, chat: AgentChat?, canType: Boolean, o
     var chosen: Boolean by remember { mutableStateOf(false) }
     var naming: Int? by remember { mutableStateOf(null) }
     val first: String? = remember { chat?.id }
+    // The output at the last touch: a call that fails leaves it in the state, and it is no answer to this touch.
+    var before: CommandOutputView? by remember { mutableStateOf(null) }
     val output: CommandOutputView? = state.output?.takeIf { it.command in chatCommands && state.running == null }
     // The answer to a selected chat has no choices. A new chat shows only in the state of the conversation.
     LaunchedEffect(output, chosen, chat?.id) {
-        val switched: Boolean = output != null && output.command == CHATS_COMMAND && output.choices.isEmpty()
+        val switched: Boolean = output != null && output !== before && output.command == CHATS_COMMAND && output.choices.isEmpty()
         if (chosen && (switched || chat?.id != first)) {
             onDone()
         }
@@ -551,19 +558,22 @@ private fun ChatList(state: CommandsState, chat: AgentChat?, canType: Boolean, o
     val enabled: Boolean = state.available && state.running == null
     val run: (String) -> Unit = { command: String ->
         chosen = command == NEW_CHAT_COMMAND
+        before = state.output
         onCommands(CommandsAction.Run(commandId = command))
     }
     val choose: (Int, String?) -> Unit = { number: Int, value: String? ->
         chosen = true
+        before = state.output
         onCommands(CommandsAction.Choose(number = number, value = value))
     }
     Column(modifier = Modifier.fillMaxWidth().heightIn(max = Design.Popup.maxHeight)) {
         Text(text = "Chats", style = Design.DevicePanel.title, modifier = Modifier.padding(horizontal = Spacing.s))
         ChatAction(label = "New chat", enabled = enabled) { run(NEW_CHAT_COMMAND) }
-        if (output?.command == NEW_CHAT_IN_COMMAND) {
-            ChatAction(label = "Back to the chats", enabled = enabled) { run(CHATS_COMMAND) }
-        } else {
+        if (output?.command != NEW_CHAT_IN_COMMAND) {
             ChatAction(label = "New chat in…", enabled = enabled) { run(NEW_CHAT_IN_COMMAND) }
+        }
+        if (output != null && output.command != CHATS_COMMAND) {
+            ChatAction(label = "Back to the chats", enabled = enabled) { run(CHATS_COMMAND) }
         }
         HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.s))
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {

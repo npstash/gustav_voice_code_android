@@ -1459,7 +1459,7 @@ A path names a layer from its page. `>` separates two layers. `[name=value]` sel
 
 A glow is an outline outside of a layer: its colour is the strongest colour of the glow, and its width is the reach. The app draws a circle and a glow with dots. The screens `screen/ConversationChats` and `screen/ConversationMenu` and the layer `slot/background` show the look; the app reads no value from them. The layer opacity of a `circle` in a button gives the brightness of the dots only in Figma: the app does not read it.
 
-An export of Figma can change the name of an instance to the name of its component, and drop its own size and opacity (seen in one of two exports on 2026-12-29). Thus the app reads no value from an instance, and `design-seed` writes own layers where a size or an opacity differs from the component.
+An export of Figma can change the name of an instance to the name of its component, and drop its own size and opacity. Thus the app reads no value from an instance, and `design-seed` writes own layers where a size or an opacity differs from the component.
 
 The layers above use auto layout where the app reads a gap, a padding or a direction. A colour that the app reads is a solid paint, except the circle of a button. The colours of the page Tokens, the tones and the colours of the flames must have one; another part without a fill is transparent. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
 

@@ -65,7 +65,7 @@ class Rule:
     address: str
     prop: Prop
     use: str
-    # A colour that must be a visible solid fill: without it the part would be invisible.
+    # A colour that must be a visible solid fill, or a height that must be more than 0.
     required: bool = False
 
 
@@ -279,7 +279,7 @@ def rules() -> list[Rule]:
     result.append(Rule(token="screen.car.buttonGap", address=f"{PAGE_SCREENS} > {CAR_SCREEN} > Content > ButtonBar", prop=Prop.GAP,
                        use="the gap between the buttons on the screen of a car"))
     result.append(Rule(token="screen.car.height", address=f"{PAGE_SCREENS} > {CAR_SCREEN}", prop=Prop.HEIGHT,
-                       use="the height of the view on each car screen: the content grows with the screen"))
+                       use="the height of the view on each car screen: the content grows with the screen", required=True))
     result += _box(token="screen.popups", address=f"{PAGE_SCREENS} > {DEVICES_SCREEN} > Popups",
                    use="the place of the popups and the gap between the device lists", props=[Prop.GAP] + PADDING)
     return result

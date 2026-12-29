@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.npstash.gustav.voicecode"
         minSdk = 34
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.7.0"
+        versionCode = 29
+        versionName = "0.8.0"
         // A release of a branch adds the name of the branch and the commit.
         versionNameSuffix = providers.gradleProperty("versionSuffix").orNull
     }

@@ -17,6 +17,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.TestScope
@@ -128,6 +129,20 @@ class AccessTest {
         assertEquals(expected = ConnectionState.Disconnected, actual = app.state.connection)
         assertEquals(expected = 1, actual = app.exit.quits)
         assertEquals(expected = emptyList<String>(), actual = app.alert.calls)
+    }
+
+    @Test
+    fun theExitDoesNotWaitLongerThanTheLimitForTheEndOfTheConnection() = runTest {
+        val app: TestApp = app(lock = false)
+        connect(app = app)
+        app.link.leaveHangs = true
+        app.core.navigation.onAction(NavigationAction.Quit)
+        advanceTimeBy(delayTime = QUIT_WAIT - 1.milliseconds)
+        runCurrent()
+        assertEquals(expected = 0, actual = app.exit.quits)
+        advanceTimeBy(delayTime = 1.milliseconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = app.exit.quits)
     }
 
     @Test

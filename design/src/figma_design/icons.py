@@ -67,11 +67,16 @@ class VectorNetwork:
 _NUMBER_COUNT: dict[str, int] = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Z": 0}
 
 
-def _loops(path: str) -> list[list[Segment]]:
+def loops_of(path: str) -> list[list[Segment]]:
+    """The closed loops of an SVG path. It can have the commands of `_NUMBER_COUNT`, not an arc or a quadratic curve."""
+    unknown: set[str] = set(re.findall(r"[A-Za-z]", path)) - set("MLHVCSZmlhvcsz")
+    if unknown:
+        raise ValueError(f"the path has the unknown command(s) {', '.join(sorted(unknown))}")
     loops: list[list[Segment]] = []
     current: list[Segment] = []
     point: Point = (0.0, 0.0)
     first: Point = point
+    previous: str = ""
     for letter, text in re.findall(r"([MLHVCSZmlhvcsz])([^MLHVCSZmlhvcsz]*)", path):
         numbers: list[float] = [float(number) for number in re.findall(r"-?\d*\.?\d+", text)]
         command: str = letter.upper()
@@ -102,10 +107,11 @@ def _loops(path: str) -> list[list[Segment]]:
                 before = (base[0] + values[0], base[1] + values[1])
                 after = (base[0] + values[2], base[1] + values[3])
             elif command == "S":
-                last: Point = current[-1].second if current else point
+                last: Point = current[-1].second if current and previous in ("C", "S") else point
                 before = (2 * point[0] - last[0], 2 * point[1] - last[1])
                 after = (base[0] + values[0], base[1] + values[1])
             current.append(Segment(start=point, first=before, second=after, end=target))
+            previous = command
             # A rounding error of the relative steps must not open the loop.
             point = first if math.dist(target, first) < 0.02 and len(current) > 1 else target
             if point != target:
@@ -128,7 +134,7 @@ def _bounds(loops: list[list[Segment]]) -> tuple[Point, Point]:
 
 def vector_network(name: str) -> VectorNetwork:
     """The blob has the vertices, the segments with their tangents, and one region with each loop of the path."""
-    loops: list[list[Segment]] = _loops(path=ICONS[name])
+    loops: list[list[Segment]] = loops_of(path=ICONS[name])
     (left, top), (right, bottom) = _bounds(loops=loops)
     vertices: bytes = b""
     segments: bytes = b""

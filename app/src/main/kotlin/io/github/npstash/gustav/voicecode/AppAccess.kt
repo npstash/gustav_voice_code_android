@@ -1,6 +1,7 @@
 package io.github.npstash.gustav.voicecode
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -17,6 +18,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import io.github.npstash.gustav.voicecode.core.ports.AppExit
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 import io.github.npstash.gustav.voicecode.core.ports.DeviceLock
@@ -39,6 +41,7 @@ private const val FIRST_TONE_HZ: Double = 880.0
 private const val SECOND_TONE_HZ: Double = 587.0
 private const val TONE_LEVEL: Double = 0.5
 private const val RELEASE_DELAY_MS: Long = 1000
+private const val QUIT_DELAY_MS: Long = 500
 
 /** The activity of the app while it is started. The prompt of the lock needs it. */
 class ActivityHolder {
@@ -163,9 +166,19 @@ class PhoneDisconnectAlert(private val context: Context, private val log: AppLog
     }
 }
 
-/** Closes the screen of the app. The app stays in the recent apps. */
-class ActivityExit(private val holder: ActivityHolder) : AppExit {
+/** Closes the screen of the app, or the app with its service and its process. */
+class ActivityExit(private val context: Context, private val holder: ActivityHolder) : AppExit {
     override fun close() {
         holder.activity.value?.finish()
+    }
+
+    override fun quit() {
+        // A start of the service that still waits would start the process again.
+        context.stopService(Intent(context, VoiceService::class.java))
+        for (task in context.getSystemService(ActivityManager::class.java).appTasks) {
+            task.finishAndRemoveTask()
+        }
+        // The system gets the time to end the activity and the service before the process ends.
+        Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, QUIT_DELAY_MS)
     }
 }

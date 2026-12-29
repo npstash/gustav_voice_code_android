@@ -231,3 +231,23 @@ def test_the_outline_of_each_icon_becomes_closed_loops(name: str) -> None:
             assert ends[segment][1] == ends[following][0]
     assert place == len(network.blob)
     assert all(0 <= offset and offset + size <= icons.VIEWPORT for offset, size in zip(network.offset, network.size))
+
+
+def _guid_of(value: Value | None) -> tuple[Value | None, Value | None]:
+    assert isinstance(value, dict)
+    return value.get("sessionID"), value.get("localID")
+
+
+def test_no_instance_has_an_own_size_or_opacity_that_figma_can_drop() -> None:
+    changes: list[dict[str, Value]] = nodes(fig=load())
+    by_guid: dict[tuple[Value | None, Value | None], dict[str, Value]] = {_guid_of(value=change.get("guid")): change for change in changes}
+    instances: list[dict[str, Value]] = [change for change in changes if change.get("type") == "INSTANCE"]
+    assert instances
+    for instance in instances:
+        symbol: Value | None = instance.get("symbolData")
+        assert isinstance(symbol, dict)
+        component: dict[str, Value] = by_guid[_guid_of(value=symbol.get("symbolID"))]
+        assert instance.get("opacity", 1.0) == 1.0, instance.get("name")
+        # The auto layout gives the size of an instance that fills its parent.
+        if "stackChildPrimaryGrow" not in instance and instance.get("stackChildAlignSelf") != "STRETCH":
+            assert instance.get("size") == component.get("size"), instance.get("name")

@@ -34,8 +34,6 @@ import io.github.npstash.gustav.voicecode.core.config.GUARD_CHOICES
 import io.github.npstash.gustav.voicecode.core.config.ValueSource
 import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
-import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsAction
-import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsState
 import io.github.npstash.gustav.voicecode.core.view.SettingValue
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
@@ -56,10 +54,8 @@ private val connectionKeys: Set<ConfigKey> = setOf(ConfigKey.ServiceUrl, ConfigK
 @Composable
 internal fun SettingsScreen(
     state: SettingsState,
-    service: ServiceSettingsState,
     devices: DevicesState,
     onAction: (SettingsAction) -> Unit,
-    onService: (ServiceSettingsAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
 ) {
     val incomplete: Boolean = state.values.any { it.key in connectionKeys && !it.isSet }
@@ -68,7 +64,7 @@ internal fun SettingsScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.m),
         verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        Text(text = "Settings", style = MaterialTheme.typography.titleLarge)
+        Text(text = "App settings", style = MaterialTheme.typography.titleLarge)
         if (state.pendingConnect) {
             Text(
                 text = "Applies at the next login, also at an automatic one",
@@ -88,7 +84,6 @@ internal fun SettingsScreen(
             )
         }
         if (!incomplete) {
-            ServiceSettings(state = service, onAction = onService)
             DeviceSettings(devices = devices.known, onAction = onDevices)
         }
     }

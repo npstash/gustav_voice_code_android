@@ -401,6 +401,12 @@ class FakeAppExit : AppExit {
     override fun close() {
         closes += 1
     }
+
+    var quits: Int = 0
+
+    override fun quit() {
+        quits += 1
+    }
 }
 
 /** The logic of the app with a fake of each port. It runs in the background scope of the test. */

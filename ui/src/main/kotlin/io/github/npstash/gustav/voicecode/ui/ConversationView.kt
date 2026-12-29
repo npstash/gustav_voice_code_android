@@ -24,14 +24,20 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,6 +64,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
+import io.github.npstash.gustav.voicecode.core.model.AgentChat
 import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
@@ -80,6 +88,9 @@ import io.github.npstash.gustav.voicecode.theme.signalColors
 private enum class Popup { Devices, Chats, Menu }
 
 private const val CHATS_COMMAND: String = "chats"
+private const val NEW_CHAT_COMMAND: String = "new_chat"
+private const val NEW_CHAT_IN_COMMAND: String = "new_chat_in"
+private val chatCommands: Set<String> = setOf(CHATS_COMMAND, NEW_CHAT_COMMAND, NEW_CHAT_IN_COMMAND)
 private const val BACK_CHOICE: Int = 0
 private const val GUARD_ON: String = "on"
 private const val GUARD_OFF: String = "off"
@@ -89,6 +100,9 @@ internal const val SESSION_STATUS_LINES: Int = 3
 
 /** The state of the service has no model, no effort and no context fill of the agent chat. */
 private const val CHAT_DETAILS: String = "model unknown · effort unknown · context unknown"
+
+/** The state of the service has no background tasks of the agent. */
+private const val BACKGROUND_TASKS: String = "Background tasks unknown"
 
 /** The three forms of the view Conversation. */
 internal enum class ConversationLayout {
@@ -260,14 +274,20 @@ private fun MainPart(
                 when (popup) {
                     Popup.Devices -> GlowingDeviceLists(state = devices, holes = holes, onAction = onDevices, modifier = wide)
                     Popup.Chats -> PopupPanel(holes = holes, modifier = wide) {
-                        ChatList(state = commands, onCommands = onCommands, onDone = onClosePopup)
+                        ChatList(state = commands, chat = state.agentChat, canType = !car, onCommands = onCommands, onDone = onClosePopup)
                     }
                     Popup.Menu -> PopupPanel(holes = holes, modifier = Modifier.width(Design.Popup.menuWidth)) {
                         MenuItem(icon = Icons.AutoMirrored.Filled.List, label = "Commands") {
                             onNavigation?.invoke(NavigationAction.Open(view = AppView.Commands))
                         }
-                        MenuItem(icon = Icons.Filled.Settings, label = "Settings") {
+                        MenuItem(icon = Icons.Filled.Settings, label = "App settings") {
                             onNavigation?.invoke(NavigationAction.Open(view = AppView.Settings))
+                        }
+                        MenuItem(icon = Icons.Filled.Person, label = "User settings") {
+                            onNavigation?.invoke(NavigationAction.Open(view = AppView.UserSettings))
+                        }
+                        MenuItem(icon = Icons.AutoMirrored.Filled.ExitToApp, label = "Exit application") {
+                            onNavigation?.invoke(NavigationAction.Quit)
                         }
                     }
                 }
@@ -425,7 +445,7 @@ private fun SessionStatus(state: ConversationState, devices: DevicesState) {
     }
 }
 
-/** What the agent does now, and below it an error or a note. A line without a text takes no height. */
+/** What the agent does now, the background tasks, and below them an error or a note. Only the line of the background tasks is always there. */
 @Composable
 private fun WorkStatus(state: ConversationState, guardProblem: String?) {
     val agentState: AgentState? = state.agentState
@@ -448,9 +468,6 @@ private fun WorkStatus(state: ConversationState, guardProblem: String?) {
         }
     }
     val problems: String = listOfNotNull(state.connectionMessage, state.notice, guardProblem?.let { "Guard: $it" }).joinToString(separator = " · ")
-    if (work.isEmpty() && problems.isEmpty()) {
-        return
-    }
     Column(modifier = Modifier.fillMaxWidth().padding(paddingValues = Design.Status.workPadding)) {
         if (work.isNotEmpty()) {
             Text(
@@ -460,6 +477,8 @@ private fun WorkStatus(state: ConversationState, guardProblem: String?) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // The line keeps its height without a text.
+        Text(text = if (state.agent != null) BACKGROUND_TASKS else "", style = Design.Status.background, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (problems.isNotEmpty()) {
             Text(
                 text = problems,
@@ -512,39 +531,103 @@ private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** The agent chats that the service lists. After the change of the chat the list closes; a refusal stays with its reason. */
+/**
+ * The commands for a new agent chat, and below them the agent chats or the workspaces that the service lists. After
+ * the change of the chat the popup closes; a refusal stays with its reason. Without [canType] no choice needs a text.
+ */
 @Composable
-private fun ChatList(state: CommandsState, onCommands: (CommandsAction) -> Unit, onDone: () -> Unit) {
+private fun ChatList(state: CommandsState, chat: AgentChat?, canType: Boolean, onCommands: (CommandsAction) -> Unit, onDone: () -> Unit) {
     var chosen: Boolean by remember { mutableStateOf(false) }
-    val output: CommandOutputView? = state.output?.takeIf { it.command == CHATS_COMMAND && state.running == null }
-    LaunchedEffect(output, chosen) {
-        if (chosen && output != null && output.choices.isEmpty()) {
+    var naming: Int? by remember { mutableStateOf(null) }
+    val first: String? = remember { chat?.id }
+    val output: CommandOutputView? = state.output?.takeIf { it.command in chatCommands && state.running == null }
+    // The answer to a selected chat has no choices. A new chat shows only in the state of the conversation.
+    LaunchedEffect(output, chosen, chat?.id) {
+        val switched: Boolean = output != null && output.command == CHATS_COMMAND && output.choices.isEmpty()
+        if (chosen && (switched || chat?.id != first)) {
             onDone()
         }
     }
-    Column(modifier = Modifier.fillMaxWidth().heightIn(max = Design.Popup.maxHeight).verticalScroll(rememberScrollState())) {
+    val enabled: Boolean = state.available && state.running == null
+    val run: (String) -> Unit = { command: String ->
+        chosen = command == NEW_CHAT_COMMAND
+        onCommands(CommandsAction.Run(commandId = command))
+    }
+    val choose: (Int, String?) -> Unit = { number: Int, value: String? ->
+        chosen = true
+        onCommands(CommandsAction.Choose(number = number, value = value))
+    }
+    Column(modifier = Modifier.fillMaxWidth().heightIn(max = Design.Popup.maxHeight)) {
         Text(text = "Chats", style = Design.DevicePanel.title, modifier = Modifier.padding(horizontal = Spacing.s))
-        if (state.running != null) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(Spacing.s))
+        ChatAction(label = "New chat", enabled = enabled) { run(NEW_CHAT_COMMAND) }
+        if (output?.command == NEW_CHAT_IN_COMMAND) {
+            ChatAction(label = "Back to the chats", enabled = enabled) { run(CHATS_COMMAND) }
+        } else {
+            ChatAction(label = "New chat in…", enabled = enabled) { run(NEW_CHAT_IN_COMMAND) }
         }
-        for (line in listOfNotNull(state.error) + output?.lines.orEmpty()) {
-            Text(text = line, style = MaterialTheme.typography.bodyMedium, color = signalColors.caution, modifier = Modifier.padding(Spacing.s))
-        }
-        for (choice in output?.choices.orEmpty().filter { it.number != BACK_CHOICE }) {
-            Text(
-                text = choice.label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = state.available, role = Role.Button) {
-                        chosen = true
-                        onCommands(CommandsAction.Choose(number = choice.number, value = null))
-                    }
-                    .padding(horizontal = Spacing.s, vertical = Spacing.m),
-            )
+        HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.s))
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            if (state.running != null) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(Spacing.s))
+            }
+            for (line in listOfNotNull(state.error) + output?.lines.orEmpty()) {
+                Text(text = line, style = MaterialTheme.typography.bodyMedium, color = signalColors.caution, modifier = Modifier.padding(Spacing.s))
+            }
+            for (choice in output?.choices.orEmpty().filter { it.number != BACK_CHOICE && (canType || !it.needsValue) }) {
+                ChatRow(label = choice.label, enabled = enabled) {
+                    if (choice.needsValue) naming = choice.number else choose(choice.number, null)
+                }
+            }
         }
     }
+    naming?.let { number: Int ->
+        WorkspaceDialog(
+            onSet = { name: String ->
+                naming = null
+                choose(number, name)
+            },
+            onClose = { naming = null },
+        )
+    }
+}
+
+@Composable
+private fun ChatAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else Design.DISABLED_OPACITY)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.s, vertical = Spacing.m),
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun ChatRow(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.s, vertical = Spacing.m),
+    )
+}
+
+/** Asks for the name of a new workspace. */
+@Composable
+private fun WorkspaceDialog(onSet: (String) -> Unit, onClose: () -> Unit) {
+    var name: String by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(text = "New workspace") },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(text = "Name") }) },
+        confirmButton = { TextButton(onClick = { onSet(name) }, enabled = name.isNotBlank()) { Text(text = "Make the chat") } },
+        dismissButton = { TextButton(onClick = onClose) { Text(text = "Cancel") } },
+    )
 }

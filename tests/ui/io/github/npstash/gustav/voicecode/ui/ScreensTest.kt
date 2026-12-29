@@ -4,9 +4,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -492,9 +489,7 @@ class ScreensTest {
         val sent: MutableList<ServiceSettingsAction> = mutableListOf()
         rule.setContent {
             VoiceCodeTheme {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ServiceSettings(state = service, onAction = { sent += it })
-                }
+                UserSettingsScreen(state = service, onAction = { sent += it })
             }
         }
         rule.waitForIdle()

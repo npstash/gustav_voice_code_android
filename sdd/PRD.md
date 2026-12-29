@@ -32,7 +32,7 @@
 
 ### In scope
 
-- An Android app for one phone of each user, with three views: conversation, commands and settings. The view conversation and the view settings show the lists of the audio devices. The app has no view of the log of the service.
+- An Android app for one phone of each user, with four views: conversation, commands, app settings and user settings. The view conversation and the view app settings show the lists of the audio devices. The app has no view of the log of the service.
 - A car view: the view conversation on the car screen of Android Auto.
 - Login with a username and a password at the front end livekit_bot of Voice Code. Audio and content go through a LiveKit room.
 - The speech of the replies, made by the service.

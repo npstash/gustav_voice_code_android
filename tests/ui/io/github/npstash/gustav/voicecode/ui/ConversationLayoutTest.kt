@@ -6,14 +6,18 @@ import android.graphics.RuntimeShader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -30,9 +34,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
@@ -108,6 +115,16 @@ class ConversationLayoutTest {
     )
 
     private val catalog = CommandsState(available = true, commands = listOf(CommandView(id = "chats", number = 11, title = "Chats")))
+
+    private fun workspaces(vararg labels: String): CommandsState = catalog.copy(
+        output = CommandOutputView(
+            command = "new_chat_in",
+            lines = emptyList(),
+            choices = labels.mapIndexed { index: Int, label: String ->
+                ChoiceView(number = index, label = label, current = null, needsValue = label == "New workspace")
+            },
+        ),
+    )
 
     private fun chats(vararg labels: String, line: String? = null): CommandsState = catalog.copy(
         output = CommandOutputView(
@@ -294,6 +311,65 @@ class ConversationLayoutTest {
     }
 
     @Test
+    fun aNewChatClosesTheChatListAndARefusalStays() {
+        val commands: MutableState<CommandsState> = mutableStateOf(listed)
+        val conversation: MutableState<ConversationState> = mutableStateOf(connected)
+        show(conversation = conversation, commands = commands)
+        click(description = "Chats")
+        rule.onNodeWithText(text = "New chat").performClick()
+        val refusal = "The agent claude works on a command: no new chat."
+        commands.value = catalog.copy(output = CommandOutputView(command = "new_chat", lines = listOf(refusal), choices = emptyList()))
+        rule.onNodeWithText(text = refusal).assertIsDisplayed()
+        rule.onNodeWithText(text = "New chat").performClick()
+        conversation.value = connected.copy(agentChat = AgentChat(id = "c2", title = null, workspace = "voice_code_workspace"))
+        rule.waitForIdle()
+        rule.onAllNodesWithText(text = "New chat").assertCountEquals(expectedSize = 0)
+        assertEquals(
+            expected = listOf("chats", "new_chat", "new_chat").map { CommandsAction.Run(commandId = it).toString() },
+            actual = actions,
+        )
+    }
+
+    @Test
+    fun aNewChatInAWorkspaceTakesAWorkspaceOfTheList() {
+        val commands: MutableState<CommandsState> = mutableStateOf(listed)
+        show(commands = commands)
+        click(description = "Chats")
+        rule.onNodeWithText(text = "New chat in…").performClick()
+        commands.value = workspaces("Back", "deployment", "New workspace")
+        picture(name = "portrait_workspaces")
+        rule.onNodeWithText(text = "New workspace").assertIsDisplayed()
+        rule.onNodeWithText(text = "deployment").performClick()
+        rule.onNodeWithText(text = "Back to the chats").performClick()
+        assertEquals(
+            expected = listOf(
+                CommandsAction.Run(commandId = "chats"),
+                CommandsAction.Run(commandId = "new_chat_in"),
+                CommandsAction.Choose(number = 1, value = null),
+                CommandsAction.Run(commandId = "chats"),
+            ).map { it.toString() },
+            actual = actions,
+        )
+    }
+
+    @Test
+    fun theLineOfTheBackgroundTasksIsBetweenTheWorkAndTheError() {
+        show(conversation = mutableStateOf(connected.copy(notice = "Voice off: no reply for 15 min")))
+        val work: Dp = rule.onNodeWithText(text = "idle", substring = true).getUnclippedBoundsInRoot().top
+        val tasks: Dp = rule.onNodeWithText(text = "Background tasks unknown").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val problem: Dp = rule.onNodeWithText(text = "Voice off: no reply for 15 min").getUnclippedBoundsInRoot().top
+        assertTrue(work < tasks && tasks < problem, "$work, $tasks, $problem")
+    }
+
+    @Test
+    fun theUserSettingsAreAViewOfTheirOwn() {
+        show(view = AppView.UserSettings, connection = connectionValues(password = true))
+        rule.onNodeWithText(text = "User settings").assertIsDisplayed()
+        rule.onAllNodesWithText(text = "Guard").assertCountEquals(expectedSize = 0)
+        rule.onNodeWithContentDescription(label = "Close").assertIsDisplayed()
+    }
+
+    @Test
     fun theButtonSendWaitsForAText() {
         show()
         rule.onNodeWithContentDescription(label = "Send").assertIsNotEnabled()
@@ -309,12 +385,14 @@ class ConversationLayoutTest {
         show()
         click(description = "Menu")
         picture(name = "portrait_menu")
-        rule.onNodeWithText(text = "Commands").performClick()
-        rule.onNodeWithText(text = "Settings").performClick()
+        for (label in listOf("Commands", "App settings", "User settings", "Exit application")) {
+            rule.onNodeWithText(text = label).performClick()
+        }
         click(description = "Close the popup")
-        rule.onAllNodesWithText(text = "Settings").assertCountEquals(expectedSize = 0)
+        rule.onAllNodesWithText(text = "App settings").assertCountEquals(expectedSize = 0)
         assertEquals(
-            expected = listOf(AppView.Commands, AppView.Settings).map { NavigationAction.Open(view = it).toString() },
+            expected = listOf(AppView.Commands, AppView.Settings, AppView.UserSettings).map { NavigationAction.Open(view = it).toString() } +
+                NavigationAction.Quit.toString(),
             actual = actions,
         )
     }
@@ -399,7 +477,7 @@ class ConversationLayoutTest {
         picture(name = "landscape_chats")
         click(description = "Menu")
         picture(name = "landscape_menu")
-        rule.onNodeWithText(text = "Settings").performClick()
+        rule.onNodeWithText(text = "App settings").performClick()
         assertEquals(
             expected = listOf(CommandsAction.Run(commandId = "chats").toString(), NavigationAction.Open(view = AppView.Settings).toString()),
             actual = actions,
@@ -459,6 +537,15 @@ class ConversationLayoutTest {
 
     @Test
     @Config(qualifiers = "w800dp-h480dp-land-mdpi")
+    fun theCarOffersNoWorkspaceThatNeedsAName() {
+        rule.setContent { CarContent(commands = workspaces("Back", "deployment", "New workspace")) }
+        click(description = "Chats")
+        rule.onNodeWithText(text = "deployment").assertIsDisplayed()
+        rule.onAllNodesWithText(text = "New workspace").assertCountEquals(expectedSize = 0)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h480dp-land-mdpi")
     fun theCarHasLargerEntriesThanTheTelephone() {
         val car: MutableState<Boolean> = mutableStateOf(false)
         rule.setContent {
@@ -487,5 +574,59 @@ class ConversationLayoutTest {
         car.value = true
         rule.waitForIdle()
         assertTrue(height() > telephone * 1.2, "${height()}, $telephone")
+    }
+
+    /** An area on the screen of a car, in pixels, and the density that the car gives. */
+    private data class CarArea(val width: Int, val height: Int, val density: Float)
+
+    private fun showCarArea(area: MutableState<CarArea>) {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density = area.value.density, fontScale = 1f)) {
+                val size: DpSize = with(LocalDensity.current) { DpSize(width = area.value.width.toDp(), height = area.value.height.toDp()) }
+                Box(modifier = Modifier.requiredSize(size = size)) { CarContent(commands = listed) }
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
+    fun theCarViewHasTheSameSizeAtEachResolutionAndDensity() {
+        val area: MutableState<CarArea> = mutableStateOf(CarArea(width = 800, height = 480, density = 1f))
+        showCarArea(area = area)
+        fun shares(): List<Float> = listOf(
+            rule.onNodeWithContentDescription(label = "Connection"),
+            rule.onNodeWithText(text = "Fix the tests · voice_code_workspace"),
+            rule.onNodeWithText(text = "The tests are correct now", substring = true),
+        ).map { it.fetchSemanticsNode().size.height.toFloat() / area.value.height }
+        val expected: List<Float> = shares()
+        for (other in listOf(
+            CarArea(width = 1192, height = 1056, density = 1f),
+            CarArea(width = 1192, height = 1056, density = 2f),
+            CarArea(width = 1900, height = 1056, density = 1.5f),
+            CarArea(width = 1280, height = 720, density = 1f),
+        )) {
+            area.value = other
+            rule.waitForIdle()
+            for ((share: Float, reference: Float) in shares().zip(expected)) {
+                assertEquals(expected = reference, actual = share, absoluteTolerance = reference * 0.05f, message = other.toString())
+            }
+            picture(name = "car_${other.width}x${other.height}_${other.density}")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
+    fun aNarrowCarAreaShowsAllButtons() {
+        val area: MutableState<CarArea> = mutableStateOf(CarArea(width = 612, height = 1056, density = 1f))
+        showCarArea(area = area)
+        val places: List<Rect> = listOf("Connection", "Microphone", "Voice", "Audio devices", "Guard", "Chats")
+            .map { rule.onNodeWithContentDescription(label = it).fetchSemanticsNode().let { node -> Rect(offset = node.positionInRoot, size = node.size.toSize()) } }
+        for ((left: Rect, right: Rect) in places.zipWithNext()) {
+            assertTrue(left.right <= right.left, "$left, $right")
+        }
+        assertTrue(places.last().right - places.first().left <= area.value.width, places.toString())
+        // Each edge is on a full pixel.
+        assertTrue(places.maxOf { it.width } - places.minOf { it.width } <= 2f, places.toString())
+        picture(name = "car_narrow")
     }
 }

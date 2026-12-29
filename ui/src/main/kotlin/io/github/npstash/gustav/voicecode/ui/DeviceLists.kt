@@ -25,7 +25,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.ports.AudioInput
 import io.github.npstash.gustav.voicecode.core.view.DeviceView
@@ -36,6 +36,9 @@ import io.github.npstash.gustav.voicecode.theme.Design
 
 /** The number of entries that each list shows at one time. */
 private const val VISIBLE: Int = 3
+
+/** The height of an entry with the space for its glow. */
+private val rowHeight: Dp = Design.DeviceItem.height + Design.DeviceItem.glowReach * 2
 
 /** The two device lists as a popup: each list is a part of its own. */
 @Composable
@@ -135,11 +138,11 @@ private fun DeviceList(
         verticalArrangement = Arrangement.spacedBy(Design.DevicePanel.gap),
     ) {
         Text(text = title, style = Design.DevicePanel.title, modifier = Modifier.padding(paddingValues = Design.DeviceItem.padding))
-        LazyColumn(modifier = Modifier.fillMaxWidth().height(Design.DeviceItem.height * VISIBLE), state = listState, content = content)
+        LazyColumn(modifier = Modifier.fillMaxWidth().height(rowHeight * VISIBLE), state = listState, content = content)
     }
 }
 
-/** The background shows the choice of the user. A bold name shows the choice and the device in use. */
+/** A glow shows the choice of the user. A green name shows the device in use. */
 @Composable
 private fun DeviceRow(
     name: String,
@@ -154,15 +157,16 @@ private fun DeviceRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(Design.DeviceItem.height)
-            .alpha(if (dimmed) Design.DISABLED_OPACITY else 1f)
-            .padding(vertical = 1.dp)
-            .background(color = look.fill, shape = RoundedCornerShape(size = Design.DeviceItem.radius))
+            .height(rowHeight)
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 selected = chosen
                 if (inUse) stateDescription = "in use"
             }
+            .alpha(if (dimmed) Design.DISABLED_OPACITY else 1f)
+            .padding(all = Design.DeviceItem.glowReach)
+            .dottedGlow(look = look.box)
+            .background(color = look.box.fill, shape = RoundedCornerShape(size = look.box.radius))
             .padding(paddingValues = Design.DeviceItem.padding),
         verticalArrangement = Arrangement.Center,
     ) {

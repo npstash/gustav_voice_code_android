@@ -200,6 +200,8 @@ def rules() -> list[Rule]:
     plain_item: str = variant(name="DeviceItem", values={"chosen": "false", "inUse": "false"})
     result += _box(token="deviceItem", address=plain_item, use="a device in a list",
                    props=[Prop.HEIGHT, Prop.RADIUS, Prop.PAD_START, Prop.PAD_END])
+    result += _box(token="deviceItem", address=variant(name="DeviceItem", values={"chosen": "true", "inUse": "false"}),
+                   use="the chosen device in a list", props=[Prop.STROKE, Prop.STROKE_WIDTH])
     result.append(Rule(token="deviceItem.label.size", address=f"{plain_item} > label", prop=Prop.FONT_SIZE,
                        use="the text size of a device name"))
     result += _text(token="deviceItem.note", address=f"{plain_item} > note", use="the note \"no voice link\" of a device")
@@ -244,6 +246,7 @@ def rules() -> list[Rule]:
     for line, line_address, line_use in (
         ("session", f"{PAGE_COMPONENTS} > StatusArea > connection", "the three lines above the conversation"),
         ("work", f"{work} > work", "the line with the work of the agent"),
+        ("background", f"{work} > background", "the line with the background tasks"),
         ("error", f"{work} > error", "the line with an error"),
     ):
         result += _text(token=f"status.{line}", address=line_address, use=line_use)
@@ -275,6 +278,8 @@ def rules() -> list[Rule]:
     result.append(Rule(token="screen.portrait.sendSize", address=f"{bar} > Send", prop=Prop.WIDTH, use="the touch size of the button Send"))
     result.append(Rule(token="screen.car.buttonGap", address=f"{PAGE_SCREENS} > {CAR_SCREEN} > Content > ButtonBar", prop=Prop.GAP,
                        use="the gap between the buttons on the screen of a car"))
+    result.append(Rule(token="screen.car.height", address=f"{PAGE_SCREENS} > {CAR_SCREEN}", prop=Prop.HEIGHT,
+                       use="the height of the view on each car screen: the content grows with the screen"))
     result += _box(token="screen.popups", address=f"{PAGE_SCREENS} > {DEVICES_SCREEN} > Popups",
                    use="the place of the popups and the gap between the device lists", props=[Prop.GAP] + PADDING)
     return result

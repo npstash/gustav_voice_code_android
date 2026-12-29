@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import io.github.npstash.gustav.voicecode.background.BackgroundStyle
 import io.github.npstash.gustav.voicecode.background.FlameStyle
 import io.github.npstash.gustav.voicecode.background.SoundFrame
@@ -92,12 +95,11 @@ fun AppUi(
                             AppView.Commands -> CommandsScreen(state = commands, onAction = onCommands)
                             AppView.Settings -> SettingsScreen(
                                 state = settings,
-                                service = serviceSettings,
                                 devices = devices,
                                 onAction = onSettings,
-                                onService = onServiceSettings,
                                 onDevices = onDevices,
                             )
+                            AppView.UserSettings -> UserSettingsScreen(state = serviceSettings, onAction = onServiceSettings)
                         }
                     }
                     if (closes && landscape) {
@@ -109,7 +111,7 @@ fun AppUi(
     }
 }
 
-/** The view Conversation alone, for the screen of a car. It has no menu and no command field. */
+/** The view Conversation alone, for the screen of a car. It has no menu and no command field. Its size follows the area. */
 @Composable
 fun CarUi(
     conversation: ConversationState,
@@ -125,23 +127,40 @@ fun CarUi(
     VoiceCodeTheme {
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
             ConversationBackground(conversation = conversation, settings = settings, sound = sound)
-            Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                ConversationView(
-                    layout = ConversationLayout.Car,
-                    state = conversation,
-                    commands = commands,
-                    devices = devices,
-                    settings = settings,
-                    onNavigation = null,
-                    onAction = onConversation,
-                    onCommands = onCommands,
-                    onDevices = onDevices,
-                    onSettings = onSettings,
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                val scaled: Density = Density(
+                    density = carDensity(width = constraints.maxWidth, height = constraints.maxHeight),
+                    fontScale = LocalDensity.current.fontScale,
                 )
+                CompositionLocalProvider(LocalDensity provides scaled) {
+                    ConversationView(
+                        layout = ConversationLayout.Car,
+                        state = conversation,
+                        commands = commands,
+                        devices = devices,
+                        settings = settings,
+                        onNavigation = null,
+                        onAction = onConversation,
+                        onCommands = onCommands,
+                        onDevices = onDevices,
+                        onSettings = onSettings,
+                    )
+                }
             }
         }
     }
 }
+
+/** The buttons of the car view: the connection, the microphone, the voice, the audio devices, the guard and the chats. */
+private const val CAR_BUTTONS: Int = 6
+
+/**
+ * The pixels for one dp on an area of a car screen, from its size in pixels. The area always has the height of the design.
+ * The density of the car is not in use: it does not always agree with the screen. A narrow area gets a smaller
+ * content, because the buttons need the width.
+ */
+private fun carDensity(width: Int, height: Int): Float =
+    minOf(height / Design.Car.height.value, width / Design.Car.widthOf(buttons = CAR_BUTTONS).value)
 
 /** The background that the user selected, in the tone of the conversation. */
 @Composable

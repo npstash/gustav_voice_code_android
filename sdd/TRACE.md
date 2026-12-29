@@ -17,6 +17,11 @@ None.
 | REQ-002 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-002 | App | foreground service | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/VoiceService.kt` |
 | REQ-002 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` |
+| REQ-041 | App | wiring | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/AppCore.kt` |
+| REQ-041 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Navigation.kt` |
+| REQ-041 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
+| REQ-041 | App | access of the phone | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppAccess.kt` |
+| REQ-041 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationView.kt` |
 | REQ-003 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-003 | App | permissions | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppPermissions.kt` |
 | REQ-031 | App | access | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/Access.kt` |
@@ -134,8 +139,9 @@ None.
 | UI-02 | App | navigation | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` |
 | UI-04 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/SettingsScreen.kt` |
 | UI-04 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceSettings.kt` |
-| UI-04 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ServiceSettings.kt` |
 | UI-04 | App | navigation | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` |
+| UI-05 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ServiceSettings.kt` |
+| UI-05 | App | navigation | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` |
 
 ## 2. Open issues
 

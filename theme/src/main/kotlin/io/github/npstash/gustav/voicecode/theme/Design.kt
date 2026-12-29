@@ -73,6 +73,13 @@ object Design {
         val mainGap: Dp = Tokens.screenCarMainGap.dp
         val buttonGap: Dp = Tokens.screenCarButtonGap.dp
 
+        /** The height that the view has on each car screen: the content grows with the area. */
+        val height: Dp = Tokens.screenCarHeight.dp
+
+        /** The width that a row of this number of buttons needs. */
+        fun widthOf(buttons: Int): Dp =
+            (Tokens.screenCarPaddingStart + Tokens.screenCarPaddingEnd).dp + RoundButton.size * buttons + buttonGap * (buttons - 1)
+
         /** The size of the entries as a multiple of their size on the phone. */
         val entryScale: Float = Tokens.textCarEntrySize / Tokens.bubbleReplyTextSize
     }
@@ -80,6 +87,9 @@ object Design {
     object Status {
         val session: TextStyle = text(Tokens.statusSessionSize, Tokens.statusSessionWeight, Tokens.statusSessionColor, lineHeight = Tokens.statusSessionLineHeight)
         val work: TextStyle = text(Tokens.statusWorkSize, Tokens.statusWorkWeight, Tokens.statusWorkColor, lineHeight = Tokens.statusWorkLineHeight)
+
+        /** The line about the background tasks. */
+        val background: TextStyle = text(Tokens.statusBackgroundSize, Tokens.statusBackgroundWeight, Tokens.statusBackgroundColor, lineHeight = Tokens.statusBackgroundLineHeight)
         val error: TextStyle = text(Tokens.statusErrorSize, Tokens.statusErrorWeight, Tokens.statusErrorColor, lineHeight = Tokens.statusErrorLineHeight)
         val workPadding: PaddingValues = padding(
             start = Tokens.statusWorkPaddingStart,
@@ -169,11 +179,14 @@ object Design {
         val title: TextStyle = text(Tokens.devicePanelTitleSize, Tokens.devicePanelTitleWeight, Tokens.devicePanelTitleColor)
     }
 
-    /** The look of a device in a list: the fill shows the choice of the user, the name shows the choice and the device in use. */
-    data class DeviceLook(val fill: Color, val label: TextStyle)
+    /** The look of a device in a list: the glow shows the choice of the user, the colour of the name shows the device in use. */
+    data class DeviceLook(val box: BoxLook, val label: TextStyle)
 
     object DeviceItem {
         val height: Dp = Tokens.deviceItemHeight.dp
+
+        /** The space around an entry for the glow of a chosen entry. */
+        val glowReach: Dp = Tokens.deviceItemGlowReach.dp
         val radius: Dp = Tokens.deviceItemRadius.dp
         val padding: PaddingValues = padding(start = Tokens.deviceItemPaddingStart, top = 0f, end = Tokens.deviceItemPaddingEnd, bottom = 0f)
         val note: TextStyle = text(Tokens.deviceItemNoteSize, Tokens.deviceItemNoteWeight, Tokens.deviceItemNoteColor)
@@ -204,7 +217,13 @@ object Design {
                     weight = Tokens.deviceItemOtherLabelWeight
                 }
             }
-            return DeviceLook(fill = Color(fill), label = text(size = Tokens.deviceItemLabelSize, weight = weight, color = color))
+            val box = BoxLook(
+                fill = Color(fill),
+                glow = if (chosen) Color(Tokens.deviceItemGlow) else Color.Transparent,
+                glowReach = glowReach,
+                radius = radius,
+            )
+            return DeviceLook(box = box, label = text(size = Tokens.deviceItemLabelSize, weight = weight, color = color))
         }
     }
 

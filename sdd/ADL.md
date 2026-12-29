@@ -331,3 +331,10 @@
 - 20261228-10 Nestor fd7b61a595d7 The car view has no command field and no Copy, a larger text of the entries, and the bar of the buttons at the bottom
 - 20261228-11 Opus-5.6 fd7b61a595d7 The car view has the buttons of the guard and of the agent chats and no menu, and keeps Replay
 - 20261228-12 Opus-5.6 fd7b61a595d7 The design file has frames of the view Conversation in portrait, with each popup, in landscape and in a car; it holds the circles and the glows as a smooth gradient and an outline, and the app draws them with dots; only the drawing of the icons and the time of the blink are in the code
+- 20261229-01 Nestor 58a397b980ff The settings of the app and the settings of the user at the service are two views with an own item in the menu
+- 20261229-02 Nestor 58a397b980ff The menu has an exit that ends the connection, the foreground service and the process of the app
+- 20261229-03 Nestor 58a397b980ff The popup of the agent chats has New chat and New chat in…, with the commands new_chat and new_chat_in of the service
+- 20261229-04 Opus-5.6 58a397b980ff The popup of the agent chats closes when the state of the conversation names another agent chat; the car view offers no workspace that needs a name
+- 20261229-05 Opus-5.6/Nestor 58a397b980ff The car view does not use the density of the car: it scales to the height of its area, so that each car screen shows the same proportions
+- 20261229-06 Opus-5.6 58a397b980ff The height of the car view is the height of its screen in the design file; in an area that is too narrow for the buttons, the width gives the scale; the font size setting of Android still applies
+- 20261229-07 Opus-5.6 58a397b980ff The design file has no instance with an own size or opacity, because Figma can drop both; a layer opacity shows the brightness of the dots of a circle in Figma only

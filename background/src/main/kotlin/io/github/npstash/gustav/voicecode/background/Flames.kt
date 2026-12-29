@@ -39,11 +39,18 @@ internal const val FRAME_WAIT_MILLIS: Long = 25L
 private const val NANOS_IN_SECOND: Float = 1_000_000_000f
 
 /**
- * Draws the circle in the tone of `color` and the flames in the colours of `flames`. It reads `color` and `sound` outside of the composition.
+ * Draws the plain area in `color`, the circle in the tone of `circle` and the flames in the colours of `flames`. It reads `color`, `circle` and `sound` outside of the composition.
  * It draws only the plain colour if `moving` is false, in the power saving mode, or if the device refuses the program.
  */
 @Composable
-internal fun FlamesBackground(color: State<Color>, flames: FlameStyle, moving: Boolean, sound: () -> SoundFrame, modifier: Modifier) {
+internal fun FlamesBackground(
+    color: State<Color>,
+    circle: State<Color>,
+    flames: FlameStyle,
+    moving: Boolean,
+    sound: () -> SoundFrame,
+    modifier: Modifier,
+) {
     val shader: RuntimeShader? = remember(flames) { compileFlameShader(source = flameShaderSource(style = flames)) }
     val paint: Paint = remember(shader) { Paint().apply { setShader(shader) } }
     val motion: FlameMotion = remember { FlameMotion() }
@@ -79,7 +86,14 @@ internal fun FlamesBackground(color: State<Color>, flames: FlameStyle, moving: B
             } else {
                 // This read draws the next picture without a new composition.
                 picture.longValue
-                uniforms.apply(shader = shader, width = size.width, height = size.height, argb = base.toArgb(), motion = motion)
+                uniforms.apply(
+                    shader = shader,
+                    width = size.width,
+                    height = size.height,
+                    argb = base.toArgb(),
+                    motion = motion,
+                    circleArgb = circle.value.toArgb(),
+                )
                 canvas.drawRect(0f, 0f, size.width, size.height, paint)
             }
         },

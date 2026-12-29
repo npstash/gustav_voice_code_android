@@ -1,5 +1,21 @@
 # Releases
 
+## 0.8.0 — 2026-12-29 — 01b5bf7ed070
+
+### Functional changes
+- The menu has "Exit application": it ends the connection, the service and the app (REQ-041).
+- The car view has the guard and the agent chats. It has no command field and no Copy (REQ-037).
+- The car view has the same proportions on each car screen: the resolution and the density of the car do not change them (REQ-037).
+- The user settings are in a view of their own (REQ-038).
+- The password at the service changes in the view User settings (REQ-039).
+
+### UI changes
+- The view Conversation has one bar of round buttons with icons. The audio devices, the agent chats and the menu open as popups. The status is above the conversation, and the work is below it (UI-01).
+- The list of the agent chats has "New chat" and "New chat in…" (UI-01).
+- The view Commands has the button Close (UI-02).
+- The view App settings has only the settings of the app on the phone (UI-04).
+- The view User settings is new (UI-05).
+
 ## 0.7.0 — 2026-12-28 — 44f986333949
 
 ### Functional changes

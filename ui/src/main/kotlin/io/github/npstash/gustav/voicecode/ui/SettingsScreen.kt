@@ -34,8 +34,6 @@ import io.github.npstash.gustav.voicecode.core.config.GUARD_CHOICES
 import io.github.npstash.gustav.voicecode.core.config.ValueSource
 import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
-import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsAction
-import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsState
 import io.github.npstash.gustav.voicecode.core.view.SettingValue
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
@@ -49,21 +47,24 @@ private fun choices(key: ConfigKey): List<String>? = when (key) {
     else -> null
 }
 
+/** The values that a connect needs. */
+private val connectionKeys: Set<ConfigKey> = setOf(ConfigKey.ServiceUrl, ConfigKey.Username, ConfigKey.Password)
+
+/** While a value that a connect needs is missing, the view shows only the values of the connection. */
 @Composable
 internal fun SettingsScreen(
     state: SettingsState,
-    service: ServiceSettingsState,
     devices: DevicesState,
     onAction: (SettingsAction) -> Unit,
-    onService: (ServiceSettingsAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
 ) {
+    val incomplete: Boolean = state.values.any { it.key in connectionKeys && !it.isSet }
     var editing: ConfigKey? by rememberSaveable { mutableStateOf(null) }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.m),
         verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        Text(text = "Settings", style = MaterialTheme.typography.titleLarge)
+        Text(text = "App settings", style = MaterialTheme.typography.titleLarge)
         if (state.pendingConnect) {
             Text(
                 text = "Applies at the next login, also at an automatic one",
@@ -74,7 +75,7 @@ internal fun SettingsScreen(
         for (error in state.errors.filter { it.key == null }) {
             Text(text = error.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
-        for (value in state.values) {
+        for (value in state.values.filter { !incomplete || it.key in connectionKeys }) {
             SettingCard(
                 value = value,
                 reasons = state.errors.filter { it.key == value.key }.map { it.reason },
@@ -82,8 +83,9 @@ internal fun SettingsScreen(
                 onReset = { onAction(SettingsAction.Reset(key = value.key)) },
             )
         }
-        ServiceSettings(state = service, onAction = onService)
-        DeviceSettings(devices = devices.known, onAction = onDevices)
+        if (!incomplete) {
+            DeviceSettings(devices = devices.known, onAction = onDevices)
+        }
     }
     val key: ConfigKey? = editing
     val edited: SettingValue? = state.values.firstOrNull { it.key == key }

@@ -33,6 +33,7 @@ import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The implementations of the ports that the logic of the app needs from outside. */
 class CorePorts(
@@ -55,7 +56,7 @@ class CorePorts(
  * The logic of the app: the session and the logic of each view.
  * All of it runs in the scope, on one thread.
  */
-class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
+class AppCore(ports: CorePorts, private val scope: CoroutineScope, appVersion: String) {
     val configuration: Configuration = Configuration(store = ports.configStore)
     val session: Session = Session(
         link = ports.serviceLink,
@@ -79,7 +80,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         log = ports.log,
         scope = scope,
     )
-    val navigation: NavigationLogic = NavigationLogic()
+    val navigation: NavigationLogic = NavigationLogic(onQuit = ::quit)
     val settings: SettingsLogic = SettingsLogic(configuration = configuration) { key ->
         if (key == ConfigKey.GuardEnabled) {
             session.guardChanged()
@@ -121,6 +122,7 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
 
     private val meter: SoundMeter = ports.soundMeter
     private val log: AppLog = ports.log
+    private val exit: AppExit = ports.appExit
 
     /** The sound that moves the background now. */
     fun sound(): SoundLevel = when (conversation.state.value.soundSource) {
@@ -135,6 +137,14 @@ class AppCore(ports: CorePorts, scope: CoroutineScope, appVersion: String) {
         // The button of the car ends only the audio: the connection stays.
         scope.launch { ports.audioDevices.hangUps.collect { session.setVoice(on = false) } }
         conversation.showNotices(notices = sessionLimits.notice)
+    }
+
+    /** Ends the app after the end of the connection. A connection that does not end holds the app for QUIT_WAIT. */
+    private fun quit() {
+        scope.launch {
+            withTimeoutOrNull(timeout = QUIT_WAIT) { session.disconnectAndWait() }
+            exit.quit()
+        }
     }
 
     private fun giveContent(item: ContentItem) {

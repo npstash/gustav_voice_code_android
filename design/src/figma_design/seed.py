@@ -1,16 +1,16 @@
-"""Writes the first editable design file: the pages Tokens, Components and Screens with the named layers of the app.
+"""Writes the first editable design file: the pages Tokens, Components and Screens with the named layers of the app, in dp.
 
-The icons come from an earlier Figma file of the app. The other layers are made here, in dp.
+An earlier Figma file of the app gives the format of the file and its document layer.
 """
 
-import copy
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
 from figma_design.fig_file import FigFile, read_fig, write_fig
+from figma_design.icons import VIEWPORT, VectorNetwork, vector_network
 from figma_design.kiwi import Value
-from figma_design.tree import Axis, Node, build_tree
+from figma_design.tree import Axis
 
 SESSION: int = 100
 FONT_FAMILY: str = "Roboto"
@@ -46,7 +46,14 @@ class Box:
     stroke: str | None = None
     stroke_width: float = 0.0
     radius: float = 0.0
+    # A radial gradient: the colour stays opaque up to this part of the radius and is transparent at the edge.
+    core: float | None = None
+    # The glow outside of the contour: its colour, and its reach as the width of an outside stroke.
+    glow: str | None = None
+    glow_reach: float = 0.0
     opacity: float = 1.0
+    # The frame hides the parts of its layers that are outside of it.
+    clip: bool = False
     children: list["Box"] = field(default_factory=list)
     text: str = ""
     font_size: float = 14.0
@@ -111,7 +118,7 @@ def measure(box: Box) -> tuple[float, float]:
                 px, py = child.position or (0.0, 0.0)
                 width = max(width, px + child_width + box.padding[2])
                 height = max(height, py + child_height + box.padding[3])
-        return width, height
+        return box.width or width, box.height or height
     flow: list[Box] = [child for child in box.children if child.position is None]
     sizes: list[tuple[float, float]] = [measure(box=child) for child in flow]
     start, top, end, bottom = box.padding
@@ -190,16 +197,31 @@ def _paint(color: str) -> dict[str, Value]:
     }
 
 
+def _circle_paint(color: str, core: float) -> dict[str, Value]:
+    red, green, blue = (int(color[index:index + 2], 16) / 255 for index in (1, 3, 5))
+    return {
+        "type": "GRADIENT_RADIAL",
+        "stops": [
+            {"color": {"r": red, "g": green, "b": blue, "a": 1.0}, "position": core},
+            {"color": {"r": red, "g": green, "b": blue, "a": 0.0}, "position": 1.0},
+        ],
+        "transform": {"m00": 1.0, "m01": 0.0, "m02": 0.0, "m10": 0.0, "m11": 1.0, "m12": 0.0},
+        "opacity": 1.0,
+        "visible": True,
+        "blendMode": "NORMAL",
+    }
+
+
 def _position_key(index: int) -> str:
     # The order of the siblings: Figma sorts these keys as text.
     return chr(34 + index // 90) + chr(34 + index % 90)
 
 
 class Emitter:
-    def __init__(self, icons: dict[str, Node]) -> None:
+    def __init__(self) -> None:
         self.next_id: int = 1
         self.nodes: list[dict[str, Value]] = []
-        self.icons: dict[str, Node] = icons
+        self.blobs: list[Value] = []
 
     def new_guid(self) -> tuple[int, int]:
         self.next_id += 1
@@ -264,17 +286,24 @@ class Emitter:
             box.stroke = box.stroke or "#9747FF"
             box.stroke_width = box.stroke_width or 1.0
             box.radius = box.radius or 5.0
-        node["fillPaints"] = [_paint(color=box.fill)] if box.fill else []
+        if box.fill and box.core is not None:
+            node["fillPaints"] = [_circle_paint(color=box.fill, core=box.core)]
+        else:
+            node["fillPaints"] = [_paint(color=box.fill)] if box.fill else []
         if box.stroke:
             node["strokePaints"] = [_paint(color=box.stroke)]
             node["strokeWeight"] = box.stroke_width
             node["strokeAlign"] = "INSIDE"
+        if box.glow:
+            node["strokePaints"] = [_paint(color=box.glow)]
+            node["strokeWeight"] = box.glow_reach
+            node["strokeAlign"] = "OUTSIDE"
         if box.radius:
             node["cornerRadius"] = box.radius
             for corner in ("TopLeft", "TopRight", "BottomLeft", "BottomRight"):
                 node[f"rectangle{corner}CornerRadius"] = box.radius
         if box.kind != Kind.RECTANGLE:
-            node["frameMaskDisabled"] = True
+            node["frameMaskDisabled"] = not box.clip
         if box.max_width is not None:
             node["maxSize"] = {"value": {"x": box.max_width, "y": 100000.0}}
         if box.axis is not None:
@@ -285,8 +314,11 @@ class Emitter:
             node["stackVerticalPadding"] = top
             node["stackPaddingRight"] = end
             node["stackPaddingBottom"] = bottom
-            fixed_width: bool = box.width is not None
-            fixed_height: bool = box.height is not None
+            # A frame that fills its parent does not get its size from its own content.
+            in_row: bool = parent_box is not None and parent_box.axis == Axis.ROW
+            in_column: bool = parent_box is not None and parent_box.axis == Axis.COLUMN
+            fixed_width: bool = box.width is not None or (box.grow and in_row) or (box.stretch and in_column)
+            fixed_height: bool = box.height is not None or (box.grow and in_column) or (box.stretch and in_row)
             primary_fixed, counter_fixed = (fixed_width, fixed_height) if box.axis == Axis.ROW else (fixed_height, fixed_width)
             node["stackPrimarySizing"] = "FIXED" if primary_fixed else "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE"
             node["stackCounterSizing"] = "FIXED" if counter_fixed else "RESIZE_TO_FIT_WITH_IMPLICIT_SIZE"
@@ -314,34 +346,30 @@ class Emitter:
         self.nodes.append(node)
 
     def _icon(self, node: dict[str, Value], box: Box) -> None:
-        source: Node = self.icons[box.icon]
-        scale: float = box.w / max(source.size[0], 0.001)
+        network: VectorNetwork = vector_network(name=box.icon)
+        scale: float = box.w / VIEWPORT
         node.update({"type": "FRAME", "fillPaints": [], "frameMaskDisabled": False})
         self.nodes.append(node)
-        self._copy_children(source=source, parent=box.guid, scale=scale, color=box.fill or "#FFFFFF")
-
-    def _copy_children(self, source: Node, parent: tuple[int, int], scale: float, color: str) -> None:
-        for position, child in enumerate(source.children):
-            raw: dict[str, Value] = copy.deepcopy(child.raw)
-            guid: tuple[int, int] = self.new_guid()
-            raw["guid"] = {"sessionID": guid[0], "localID": guid[1]}
-            raw["parentIndex"] = {"guid": {"sessionID": parent[0], "localID": parent[1]}, "position": _position_key(index=position)}
-            for derived in ("fillGeometry", "strokeGeometry", "editInfo"):
-                raw.pop(derived, None)
-            width, height = child.size
-            raw["size"] = {"x": width * scale, "y": height * scale}
-            x, y = child.offset
-            raw["transform"] = {"m00": 1.0, "m01": 0.0, "m02": x * scale, "m10": 0.0, "m11": 1.0, "m12": y * scale}
-            weight: Value | None = raw.get("strokeWeight")
-            if isinstance(weight, (int, float)):
-                raw["strokeWeight"] = float(weight) * scale
-            for key in ("fillPaints", "strokePaints"):
-                paints: Value | None = raw.get(key)
-                if isinstance(paints, list) and child.type != "FRAME":
-                    raw[key] = [_paint(color=color) if isinstance(paint, dict) and paint.get("visible") is not False else paint
-                                for paint in paints]
-            self.nodes.append(raw)
-            self._copy_children(source=child, parent=guid, scale=scale, color=color)
+        guid: tuple[int, int] = self.new_guid()
+        self.blobs.append({"bytes": network.blob})
+        self.nodes.append({
+            "guid": {"sessionID": guid[0], "localID": guid[1]},
+            "phase": "CREATED",
+            "parentIndex": {"guid": {"sessionID": box.guid[0], "localID": box.guid[1]}, "position": _position_key(index=0)},
+            "type": "VECTOR",
+            "name": "Vector",
+            "visible": True,
+            "opacity": 1.0,
+            "size": {"x": network.size[0] * scale, "y": network.size[1] * scale},
+            "transform": {"m00": 1.0, "m01": 0.0, "m02": network.offset[0] * scale, "m10": 0.0, "m11": 1.0, "m12": network.offset[1] * scale},
+            "fillPaints": [_paint(color=box.fill or WHITE)],
+            "horizontalConstraint": "SCALE",
+            "verticalConstraint": "SCALE",
+            "vectorData": {
+                "vectorNetworkBlob": len(self.blobs) - 1,
+                "normalizedSize": {"x": network.size[0], "y": network.size[1]},
+            },
+        })
 
 
 # The design -----------------------------------------------------------------------------------------------------
@@ -350,16 +378,23 @@ WHITE: str = "#FFFFFF"
 OUTLINE: str = "#73818E"
 OUTLINE_SOFT: str = "#73818E4D"
 PANEL: str = "#2A31384D"
+GLOW: str = "#FFFFFF2E"
+GLOW_REACH: float = 14.0
+# The glow of the chosen device, and the name of the device in use.
+ITEM_GLOW: str = "#FFFFFFCC"
+ITEM_GLOW_REACH: float = 5
+ITEM_IN_USE: str = "#4DF07A"
+DIM: str = "#98A1AA"
+BEHIND_POPUP: float = 0.35
 TEXT_MAIN: str = "#E2E6EA"
 TEXT_SOFT: str = "#BCC5CE"
 STATUS_TEXT: str = "#DCE3EB"
-OFF_FILL: str = "#1F2A33"
 
 THEME: dict[str, str] = {
     "primary": "#8FC7F2", "onPrimary": "#06283F", "primaryContainer": "#16466A", "onPrimaryContainer": "#CFE5F7",
     "background": "#101418", "onBackground": "#E2E6EA", "surface": "#181C20", "onSurface": "#E2E6EA",
     "surfaceVariant": "#2A3138", "onSurfaceVariant": "#BCC5CE", "outline": "#7B858F", "error": "#F2B8B5",
-    "onError": "#601410", "positive": "#7FD6A2", "caution": "#F0C36B", "active": "#6BB1FF", "onSignal": "#101418",
+    "onError": "#601410", "caution": "#F0C36B",
     "agentIdle": "#5CFF8A", "agentWorking": "#FFC23D", "agentStopped": "#FF6B6B", "agentOther": "#B0BEC5",
 }
 TEXT_STYLES: dict[str, tuple[float, str]] = {
@@ -367,28 +402,20 @@ TEXT_STYLES: dict[str, tuple[float, str]] = {
     "bodyMedium": (14, "Regular"), "bodySmall": (12, "Regular"), "labelLarge": (14, "Medium"),
     "labelMedium": (12, "Medium"), "labelSmall": (12, "Regular"),
 }
-TONES: dict[str, str] = {
-    "green": "#11301F", "lime": "#34420F", "red": "#421D1D", "orange": "#422C11", "blue": "#112842", "gray": "#1F2225",
-    "dark": "#080B0D",
+# Each state: the background and the animated circle.
+TONES: dict[str, tuple[str, str]] = {
+    "green": ("#05160C", "#11301F"), "lime": ("#192104", "#34420F"), "red": ("#210B0B", "#421D1D"),
+    "orange": ("#211405", "#422C11"), "blue": ("#051221", "#112842"), "gray": ("#0C0E10", "#1F2225"),
+    "dark": ("#020304", "#080B0D"),
 }
-BUTTONS: dict[tuple[str, str], tuple[str, str]] = {
-    ("connection", "active"): ("#163659", WHITE),
-    ("connection", "inactive"): (OFF_FILL, TEXT_SOFT),
-    ("connection", "connecting"): (OFF_FILL, TEXT_SOFT),
-    ("mic", "active"): ("#974744", WHITE),
-    ("mic", "inactive"): (OFF_FILL, TEXT_SOFT),
-    ("voice", "active"): ("#17385C", WHITE),
-    ("voice", "inactive"): (OFF_FILL, TEXT_SOFT),
-}
-LABELS: dict[tuple[str, str], str] = {
-    ("connection", "active"): "Connected", ("connection", "inactive"): "Disconnected",
-    ("connection", "connecting"): "Connecting", ("mic", "active"): "Mic", ("mic", "inactive"): "Mic",
-    ("voice", "active"): "Voice", ("voice", "inactive"): "Voice",
-}
-ICONS: dict[str, str] = {
-    "mic": "Mic icon", "voice": "Voice icon", "send": "Send icon", "copy": "Copy icon", "replay": "Replay icon",
-    "phone": "Phone icon", "list": "List icon", "settings": "Settings icon",
-}
+CIRCLES: dict[str, str] = {"white": WHITE, "blue": "#5CAAFF", "red": "#FF625A", "green": "#4DF07A"}
+BUTTONS: list[tuple[str, str, str]] = [
+    ("Connection", "blue", "plug"), ("Mic", "red", "mic"), ("Voice", "green", "voice"), ("Devices", "white", "bluetooth"),
+    ("Guard", "white", "exclamation"), ("Chats", "white", "chats"), ("Menu", "white", "menu"),
+]
+CAR_SCALE: float = 1.375
+# The app draws a circle with dots. The layer opacity gives about the same brightness, and the white icon stays visible on white.
+CIRCLE_LOOK: float = 0.45
 
 
 def _caption(content: str) -> Box:
@@ -410,33 +437,35 @@ def tokens_page() -> Box:
     radii: list[Box] = [row(name=f"radius {name}", token=Box(name=f"radius/{name}", width=56, height=40, radius=value, fill=THEME["surfaceVariant"],
                                                               stroke=OUTLINE, stroke_width=1))
                         for name, value in {"s": 8.0, "m": 14.0, "l": 22.0}.items()]
+    sizes: list[Box] = [row(name="size dot", token=Box(name="size/dot", width=1, height=1, fill=WHITE)),
+                        row(name="size popup", token=Box(name="size/popupMax", width=480, height=360, radius=14, fill=PANEL))]
     styles: list[Box] = [text(name=f"text/{name}", content=f"{name} {int(size)}", size=size, style=style, color=WHITE)
                          for name, (size, style) in TEXT_STYLES.items()]
-    opacity: Box = row(name="opacity disabled", token=Box(name="opacity/disabled", width=48, height=32, fill=THEME["primary"], opacity=0.5))
+    styles.append(text(name="text/carEntry", content="carEntry 22", size=22, color=WHITE))
+    opacities: list[Box] = [row(name=f"opacity {name}", token=Box(name=f"opacity/{name}", width=48, height=32, fill=THEME["primary"], opacity=value))
+                            for name, value in {"disabled": 0.5, "behindPopup": BEHIND_POPUP}.items()]
     sheet: Box = Box(name="Tokens", axis=Axis.ROW, gap=48, padding=(32, 32, 32, 32), fill="#101418", position=(0, 0),
                      children=[section(title="Colours", rows=colors),
                                section(title="Spacing", rows=spacings),
                                section(title="Corner radius", rows=radii),
                                section(title="Text styles", rows=styles),
-                               section(title="Opacity", rows=[opacity])])
+                               section(title="Opacity", rows=opacities),
+                               section(title="Sizes", rows=sizes)])
     return Box(name="Tokens", kind=Kind.PAGE, children=[sheet])
 
 
 @dataclass
 class Library:
     page: Box
-    buttons: dict[tuple[str, str], Box]
-    device_items: dict[tuple[str, str], Box]
+    device_panels: dict[str, Box]
     bubbles: dict[str, Box]
-    send: dict[str, Box]
-    nav_items: dict[str, Box]
+    fields: dict[str, Box]
     backgrounds: dict[str, Box]
-    device_panel: Box
+    popup: Box
     conversation_panel: Box
-    command_field: Box
+    entry_actions: Box
     status_area: Box
-    nav_bar: Box
-    nav_rail: Box
+    work_status: Box
 
 
 def _set(name: str, variants: list[Box], x: float, y: float) -> Box:
@@ -448,133 +477,132 @@ def _set(name: str, variants: list[Box], x: float, y: float) -> Box:
     return Box(name=name, kind=Kind.COMPONENT_SET, position=(x, y), padding=(0, 0, gap, gap), children=variants)
 
 
+def _button(name: str, circle: str, source: str, kind: Kind = Kind.FRAME, mark: bool = False, opacity: float = 1.0,
+            size: float = 48) -> Box:
+    children: list[Box] = [
+        Box(name="circle", kind=Kind.RECTANGLE, width=52, height=52, radius=26, fill=CIRCLES[circle], core=0.3, opacity=CIRCLE_LOOK,
+            position=((size - 52) / 2, (size - 52) / 2)),
+        Box(name="icon", kind=Kind.ICON, icon=source, width=22, height=22, fill=WHITE, position=((size - 22) / 2, (size - 22) / 2)),
+    ]
+    if mark:
+        children.append(Box(name="mark", kind=Kind.TEXT, text="auto", font_size=9, line_height=10, fill=WHITE, position=(15, 38)))
+    return Box(name=name, kind=kind, width=size, height=size, opacity=opacity, children=children)
+
+
+def _bubble(name: str, kind: str, header: str, content: str, component: bool, scale: float = 1.0) -> Box:
+    user: bool = kind in ("spoken", "typed")
+    fill: str | None = {"spoken": "#16466A4D", "typed": "#16466A4D", "reply": PANEL}.get(kind)
+    return Box(
+        name=name, kind=Kind.COMPONENT if component else Kind.FRAME, axis=Axis.ROW, padding=(12 * scale, 8 * scale, 12 * scale, 8 * scale),
+        radius=14 * scale, width=None if user or not component else 340, max_width=320 * scale if user else None, fill=fill,
+        stretch=not user and not component, align_self=Align.END if user and not component else None, children=[
+            Box(name="body", axis=Axis.COLUMN, grow=not user, children=[
+                text(name="header", content=header, size=12 * scale, style="Medium", color=TEXT_SOFT),
+                text(name="text", content=content, size=(14 if kind == "notice" else 16) * scale, color=TEXT_MAIN),
+            ]),
+        ],
+    )
+
+
+def _action(name: str, scale: float = 1.0) -> Box:
+    return Box(name=name, width=32 * scale, height=24 * scale, axis=Axis.ROW, primary_align=Align.CENTER, counter_align=Align.CENTER,
+               children=[icon(name="glyph", source=name, size=14 * scale, color=TEXT_MAIN)])
+
+
 def components_page() -> Library:
-    buttons: dict[tuple[str, str], Box] = {}
-    for (kind, state), (fill, content) in BUTTONS.items():
-        children: list[Box] = []
-        if kind != "connection":
-            children.append(icon(name="icon", source=ICONS[kind], size=18, color=content))
-        children.append(text(name="label", content=LABELS[(kind, state)], size=14, style="Medium", color=content))
-        buttons[(kind, state)] = Box(
-            name=f"kind={kind}, state={state}", kind=Kind.COMPONENT, width=116, height=61, axis=Axis.ROW, gap=7,
-            padding=(8, 0, 8, 0), fill=fill, stroke=OUTLINE, stroke_width=1, radius=14,
-            primary_align=Align.CENTER, counter_align=Align.CENTER, children=children,
-        )
+    buttons: list[Box] = [
+        _button(name=f"circle={circle}", circle=circle, source=source, kind=Kind.COMPONENT, mark=circle == "white")
+        for circle, source in {"white": "exclamation", "blue": "plug", "red": "mic", "green": "voice"}.items()
+    ]
 
     device_items: dict[tuple[str, str], Box] = {}
     for chosen in ("true", "false"):
         for in_use in ("true", "false"):
-            label: Box = text(name="label", content="Bluetooth headset" if in_use == "true" else "Automatic", size=14,
-                              style="Bold" if in_use == "true" else "Regular",
-                              color=THEME["active"] if in_use == "true" else TEXT_MAIN)
-            parts: list[Box] = [label]
-            if chosen == "false" and in_use == "false":
-                label.text = "Car"
+            color: str = ITEM_IN_USE if in_use == "true" else WHITE if chosen == "true" else DIM
+            sample: str = {("true", "false"): "Automatic", ("false", "true"): "Phone microphone", ("true", "true"): "Headset"}.get((chosen, in_use), "Car")
+            parts: list[Box] = [text(name="label", content=sample, size=14, color=color)]
+            if color == DIM:
                 parts.append(text(name="note", content="no voice link", size=12, color=THEME["caution"]))
             device_items[(chosen, in_use)] = Box(
-                name=f"chosen={chosen}, inUse={in_use}", kind=Kind.COMPONENT, width=172, height=36, axis=Axis.COLUMN,
-                padding=(8, 0, 8, 0), radius=8, fill="#181C2099" if chosen == "true" else None,
+                name=f"chosen={chosen}, inUse={in_use}", kind=Kind.COMPONENT, width=138, height=34, axis=Axis.COLUMN,
+                padding=(8, 0, 8, 0), radius=8, glow=ITEM_GLOW if chosen == "true" else None, glow_reach=ITEM_GLOW_REACH if chosen == "true" else 0,
                 primary_align=Align.CENTER, children=parts,
             )
 
-    bubbles: dict[str, Box] = {}
-    samples: dict[str, tuple[str, str]] = {
-        "spoken": ("spoken · 10:19", "Count from 1 to 20."),
-        "typed": ("typed · 10:20", "git status"),
-        "reply": ("reply · 10:19", "One, two, three, four, five, six,\nseven, eight, nine, ten."),
-        "notice": ("notice · 10:22", "The agent stopped."),
+    bubbles: dict[str, Box] = {
+        kind: _bubble(name=f"kind={kind}", kind=kind, header=header, content=content, component=True)
+        for kind, (header, content) in {
+            "spoken": ("spoken · 10:19", "Count from 1 to 20."),
+            "typed": ("typed · 10:20", "git status"),
+            "reply": ("reply · 10:19", "One, two, three, four, five, six,\nseven, eight, nine, ten."),
+            "notice": ("notice · 10:22", "The agent stopped."),
+        }.items()
     }
-    for kind, (header, body_text) in samples.items():
-        user: bool = kind in ("spoken", "typed")
-        header_color: str = TEXT_SOFT
-        body: Box = Box(name="body", axis=Axis.COLUMN, grow=not user, children=[
-            text(name="header", content=header, size=12, style="Medium", color=header_color),
-            text(name="text", content=body_text, size=14 if kind == "notice" else 16, color=TEXT_MAIN),
-        ])
-        children = [body]
-        if not user:
-            children.append(Box(name="actions", axis=Axis.COLUMN, gap=0, children=[
-                Box(name=name, width=36, height=36, axis=Axis.ROW, primary_align=Align.CENTER, counter_align=Align.CENTER,
-                    children=[icon(name="glyph", source=ICONS[name], size=18, color=TEXT_MAIN)])
-                for name in ("copy", "replay")
-            ]))
-        bubbles[kind] = Box(
-            name=f"kind={kind}", kind=Kind.COMPONENT, axis=Axis.ROW, padding=(12, 8, 12, 8), radius=14,
-            width=None if user else 340, max_width=320 if user else None,
-            fill={"spoken": "#16466A4D", "typed": "#16466A4D", "reply": PANEL}.get(kind),
-            children=children,
-        )
+    entry_actions: Box = Box(name="EntryActions", kind=Kind.COMPONENT, axis=Axis.ROW, gap=4, children=[_action(name="copy"), _action(name="replay")])
 
-    send: dict[str, Box] = {
-        state: Box(name=f"state={state}", kind=Kind.COMPONENT, width=40, height=40, radius=20, axis=Axis.ROW,
-                   primary_align=Align.CENTER, counter_align=Align.CENTER, fill=fill,
-                   children=[icon(name="icon", source=ICONS["send"], size=22, color=color)])
-        for state, (fill, color) in {"enabled": (THEME["primary"], THEME["onPrimary"]), "disabled": ("#263F57", "#8093A4")}.items()
+    fields: dict[str, Box] = {
+        state: Box(
+            name=f"state={state}", kind=Kind.COMPONENT, width=312, height=41, axis=Axis.ROW, padding=(15, 8, 15, 8),
+            counter_align=Align.CENTER, fill=PANEL if state == "text" else None, glow=GLOW, glow_reach=GLOW_REACH, radius=15,
+            children=[text(name="placeholder" if state == "empty" else "text", content="Type a command" if state == "empty" else "run the tests",
+                           size=16, color=TEXT_SOFT if state == "empty" else TEXT_MAIN)])
+        for state in ("empty", "text")
     }
-
-    nav_items: dict[str, Box] = {}
-    for selected in ("true", "false"):
-        on: bool = selected == "true"
-        nav_items[selected] = Box(
-            name=f"selected={selected}", kind=Kind.COMPONENT, width=120, height=80, axis=Axis.COLUMN, gap=4,
-            padding=(0, 12, 0, 16), counter_align=Align.CENTER, children=[
-                Box(name="indicator", width=64, height=32, radius=16, axis=Axis.ROW, primary_align=Align.CENTER,
-                    counter_align=Align.CENTER, fill=THEME["primaryContainer"] if on else None,
-                    children=[icon(name="icon", source=ICONS["phone"], size=24, color=THEME["onPrimaryContainer"] if on else TEXT_SOFT)]),
-                text(name="label", content="Conversation" if on else "Commands", size=12, style="Medium",
-                     color=THEME["primary"] if on else TEXT_SOFT),
-            ])
 
     backgrounds: dict[str, Box] = {
-        tone: Box(name=f"tone={tone}", kind=Kind.COMPONENT, width=384, height=720, fill=value) for tone, value in TONES.items()
+        tone: Box(name=f"tone={tone}", kind=Kind.COMPONENT, width=384, height=800, fill=fill, children=[
+            Box(name="circle", kind=Kind.RECTANGLE, width=320, height=320, radius=160, fill=circle, position=(32, 240)),
+        ]) for tone, (fill, circle) in TONES.items()
     }
 
-    device_panel: Box = Box(
-        name="DevicePanel", kind=Kind.COMPONENT, width=180, axis=Axis.COLUMN, padding=(4, 4, 4, 4), fill=PANEL,
-        stroke=OUTLINE_SOFT, stroke_width=1, radius=14, children=[
-            text(name="title", content="Input", size=12, color=STATUS_TEXT),
-            Box(name="items", axis=Axis.COLUMN, stretch=True, children=[
-                instance(name="Automatic", of=device_items[("true", "false")], stretch=True),
-                instance(name="Phone microphone", of=device_items[("false", "true")], stretch=True),
-            ]),
+    def device_panel(name: str, items: list[tuple[str, str]], component: bool) -> Box:
+        return Box(
+            name=name, kind=Kind.COMPONENT if component else Kind.FRAME, width=156, axis=Axis.COLUMN, padding=(4, 4, 4, 4),
+            glow=GLOW, glow_reach=GLOW_REACH, radius=14, children=[
+                text(name="title", content=name if not component else "Input", size=12, color=STATUS_TEXT),
+                Box(name="items", axis=Axis.COLUMN, stretch=True, height=132, gap=10, padding=(5, 5, 5, 5), children=[
+                    instance(name=f"item {index + 1}", of=device_items[item], stretch=True) for index, item in enumerate(items)
+                ]),
+            ])
+
+    input_items: list[tuple[str, str]] = [("true", "false"), ("false", "true")]
+    component_panel: Box = device_panel(name="DevicePanel", items=input_items, component=True)
+
+    popup: Box = Box(
+        name="Popup", kind=Kind.COMPONENT, width=200, axis=Axis.COLUMN, padding=(8, 8, 8, 8), glow=GLOW, glow_reach=GLOW_REACH,
+        radius=14, children=[
+            Box(name=label, axis=Axis.ROW, gap=12, padding=(12, 12, 12, 12), stretch=True, counter_align=Align.CENTER, children=[
+                icon(name="glyph", source=source, size=24, color=TEXT_MAIN), text(name="label", content=label, size=16, color=TEXT_MAIN),
+            ]) for label, source in (
+                ("Commands", "list"), ("App settings", "settings"), ("User settings", "person"), ("Exit application", "exit"),
+            )
         ])
+
+    work_status: Box = Box(name="WorkStatus", kind=Kind.COMPONENT, width=360, axis=Axis.COLUMN, padding=(12, 0, 12, 8), children=[
+        text(name="work", content="idle · Listening · Read the file Theme.kt", size=12, color=STATUS_TEXT, line_height=16),
+        text(name="background", content="Background tasks unknown", size=12, color=STATUS_TEXT, line_height=16),
+        text(name="error", content="The service is not available", size=12, color=THEME["error"], line_height=16),
+    ])
 
     conversation_panel: Box = Box(
         name="ConversationPanel", kind=Kind.COMPONENT, width=360, height=420, axis=Axis.COLUMN, gap=5, padding=(6, 6, 6, 6),
-        stroke=OUTLINE_SOFT, stroke_width=1, radius=15, primary_align=Align.END, children=[
+        glow=GLOW, glow_reach=GLOW_REACH, radius=15, primary_align=Align.END, children=[
             instance(name="spoken entry", of=bubbles["spoken"], align_self=Align.END),
             instance(name="reply entry", of=bubbles["reply"], stretch=True),
+            instance(name="reply actions", of=entry_actions),
+            instance(name="WorkStatus", of=work_status, stretch=True),
         ])
 
-    command_field: Box = Box(
-        name="CommandField", kind=Kind.COMPONENT, width=304, height=41, axis=Axis.ROW, padding=(15, 8, 15, 8),
-        counter_align=Align.CENTER, fill=PANEL, stroke=OUTLINE_SOFT, stroke_width=1, radius=15,
-        children=[text(name="placeholder", content="Type a command", size=16, color=TEXT_SOFT)])
+    status_area: Box = Box(name="StatusArea", kind=Kind.COMPONENT, width=360, axis=Axis.COLUMN, children=[
+        text(name=name, content=content, size=12, color=STATUS_TEXT, line_height=16) for name, content in (
+            ("connection", "Connected · Phone mic · Speakerphone"),
+            ("agent", "claude · model unknown · effort unknown · context unknown"),
+            ("chat", "Connection test · voice_code_workspace"),
+        )
+    ])
 
-    status_area: Box = Box(
-        name="StatusArea", kind=Kind.COMPONENT, width=360, height=48, axis=Axis.ROW, children=[
-            Box(name="lines", axis=Axis.COLUMN, grow=True, children=[
-                text(name="agent", content="claude · idle · Listening · Connection test · voice_code_workspace", size=12,
-                     color=STATUS_TEXT, line_height=16),
-                text(name="action", content="Reads the file Theme.kt", size=12, style="Italic", color=STATUS_TEXT, line_height=16),
-                text(name="error", content="The service is not available", size=12, color=THEME["error"], line_height=16),
-            ]),
-        ])
-
-    nav_bar: Box = Box(
-        name="NavBar", kind=Kind.COMPONENT, width=384, height=80, axis=Axis.ROW, fill=THEME["surfaceVariant"], children=[
-            instance(name="Conversation", of=nav_items["true"], grow=True, stretch=True),
-            instance(name="Commands", of=nav_items["false"], grow=True, stretch=True),
-            instance(name="Settings", of=nav_items["false"], grow=True, stretch=True),
-        ])
-
-    nav_rail: Box = Box(
-        name="NavRail", kind=Kind.COMPONENT, width=88, height=352, axis=Axis.COLUMN, fill=THEME["surfaceVariant"],
-        primary_align=Align.CENTER, children=[
-            instance(name="Conversation", of=nav_items["true"], stretch=True),
-            instance(name="Commands", of=nav_items["false"], stretch=True),
-            instance(name="Settings", of=nav_items["false"], stretch=True),
-        ])
+    close_bar: Box = Box(name="CloseBar", kind=Kind.COMPONENT, width=384, axis=Axis.ROW, padding=(8, 8, 8, 8), fill=THEME["background"],
+                         primary_align=Align.CENTER, children=[_button(name="Close", circle="white", source="close")])
 
     flames: Box = Box(name="Flames", kind=Kind.COMPONENT, width=384, height=720, fill="#11301F", children=[
         Box(name="flame/edge", kind=Kind.RECTANGLE, width=40, height=40, radius=20, fill="#700E06", position=(24, 24)),
@@ -583,116 +611,134 @@ def components_page() -> Library:
         Box(name="flame/baseline", kind=Kind.RECTANGLE, width=384, height=2, fill="#F0C36B", position=(0, 720 - 144 - 1)),
     ])
 
-    column_x: list[float] = [0, 440, 840, 1240, 1680, 2120]
+    column_x: list[float] = [0, 440, 880, 1320]
     page_children: list[Box] = [
-        _set(name="ControlButton", variants=list(buttons.values()), x=column_x[0], y=0),
-        _set(name="DeviceItem", variants=list(device_items.values()), x=column_x[0], y=640),
-        _set(name="SendButton", variants=list(send.values()), x=column_x[0], y=900),
-        _set(name="NavItem", variants=list(nav_items.values()), x=column_x[0], y=1040),
+        _set(name="RoundButton", variants=buttons, x=column_x[0], y=0),
+        _set(name="DeviceItem", variants=list(device_items.values()), x=column_x[0], y=320),
+        _set(name="CommandField", variants=list(fields.values()), x=column_x[0], y=600),
         _set(name="Bubble", variants=list(bubbles.values()), x=column_x[1], y=0),
         _set(name="Background", variants=list(backgrounds.values()), x=column_x[3], y=0),
     ]
-    for box, (x, y) in ((device_panel, (column_x[1], 560)), (command_field, (column_x[1], 760)),
-                        (status_area, (column_x[1], 840)), (nav_bar, (column_x[1], 920)), (nav_rail, (column_x[1], 1040)),
-                        (conversation_panel, (column_x[2], 0)), (flames, (column_x[2], 480))):
+    for box, (x, y) in ((entry_actions, (column_x[1], 360)), (component_panel, (column_x[1], 440)), (popup, (column_x[1], 660)),
+                        (status_area, (column_x[1], 840)), (work_status, (column_x[1], 920)), (close_bar, (column_x[1], 1000)),
+                        (conversation_panel, (column_x[2], 20)), (flames, (column_x[2], 500))):
         box.position = (x, y)
         page_children.append(box)
-    library: Library = Library(
-        page=Box(name="Components", kind=Kind.PAGE, children=page_children), buttons=buttons, device_items=device_items,
-        bubbles=bubbles, send=send, nav_items=nav_items, backgrounds=backgrounds, device_panel=device_panel,
-        conversation_panel=conversation_panel, command_field=command_field, status_area=status_area, nav_bar=nav_bar,
-        nav_rail=nav_rail,
+    return Library(
+        page=Box(name="Components", kind=Kind.PAGE, children=page_children),
+        device_panels={
+            "Input": device_panel(name="Input", items=input_items, component=False),
+            "Output": device_panel(name="Output", items=[("true", "false"), ("false", "false"), ("false", "true")], component=False),
+        },
+        bubbles=bubbles, fields=fields, backgrounds=backgrounds, popup=popup, conversation_panel=conversation_panel,
+        entry_actions=entry_actions, status_area=status_area, work_status=work_status,
     )
-    return library
+
+
+def _bar(name: str, axis: Axis, active: str | None = None, menu: bool = True, gap: float = 4.0) -> Box:
+    """The buttons in their order. The button of the open popup is green."""
+    return Box(name=name, axis=axis, gap=gap, stretch=True, primary_align=Align.CENTER, children=[
+        _button(name=label, circle="green" if label == active else circle, source=source, mark=label == "Guard")
+        for label, circle, source in BUTTONS if menu or label != "Menu"
+    ])
+
+
+def _main(library: Library, command_bar: bool, behind_popup: bool = False, car: bool = False) -> Box:
+    opacity: float = BEHIND_POPUP if behind_popup else 1.0
+    # Figma can drop an own opacity of an instance: the frame around it has the opacity.
+    panel: Box = Box(name="ConversationPanel", axis=Axis.COLUMN, grow=True, stretch=True, children=[
+        instance(name="ConversationPanel", of=library.conversation_panel, grow=True, stretch=True),
+    ])
+    if car:
+        # The entries of the car view are larger, and they have no icon Copy.
+        panel = Box(name="ConversationPanel", axis=Axis.COLUMN, gap=5, padding=(6, 6, 6, 6), glow=GLOW, glow_reach=GLOW_REACH, radius=15,
+                    grow=True, stretch=True, primary_align=Align.END, children=[
+            _bubble(name="spoken entry", kind="spoken", header="spoken · 10:19", content="Count from 1 to 20.", component=False, scale=CAR_SCALE),
+            _bubble(name="reply entry", kind="reply", header="reply · 10:19", content="One, two, three, four, five, six, seven.",
+                    component=False, scale=CAR_SCALE),
+            _action(name="replay", scale=CAR_SCALE),
+        ])
+    panel.opacity = opacity
+    children: list[Box] = [instance(name="StatusArea", of=library.status_area, stretch=True), panel]
+    if command_bar:
+        children.append(Box(name="CommandBar", axis=Axis.ROW, gap=8, stretch=True, counter_align=Align.CENTER, opacity=opacity, children=[
+            instance(name="CommandField", of=library.fields["empty"], grow=True),
+            _button(name="Send", circle="white", source="send", opacity=0.5, size=40),
+        ]))
+    return Box(name="Main", axis=Axis.COLUMN, gap=14, grow=True, stretch=True, children=children)
+
+
+def _background(library: Library, width: float, height: float) -> Box:
+    """The background of a screen. Figma can drop an own size of an instance: a screen of another size gets own layers."""
+    tone: Box = library.backgrounds["green"]
+    fill, circle = TONES["green"]
+    layers: list[Box] = [instance(name="tone", of=tone)] if measure(box=tone) == (width, height) else [
+        Box(name="circle", kind=Kind.RECTANGLE, width=320, height=320, radius=160, fill=circle, position=((width - 320) / 2, (height - 320) / 2)),
+    ]
+    return Box(name="slot/background", width=width, height=height, position=(0, 0), fill=fill, clip=True, children=layers)
+
+
+def _screen(library: Library, name: str, x: float, y: float, width: float, height: float, content: Box, popups: Box | None = None) -> Box:
+    content.width, content.height, content.position = width, height, (0, 0)
+    slot: Box = _background(library=library, width=width, height=height)
+    children: list[Box] = [slot, content]
+    if popups is not None:
+        popups.width = width - 24
+        popups.position = (12, height - 12 - 48 - 8 - measure(box=popups)[1])
+        children.append(popups)
+    return Box(name=name, width=width, height=height, position=(x, y), fill="#101418", children=children)
+
+
+def _portrait(library: Library, active: str | None) -> Box:
+    return Box(name="Content", axis=Axis.COLUMN, gap=8, padding=(12, 12, 12, 12), children=[
+        _main(library=library, command_bar=True, behind_popup=active is not None),
+        _bar(name="ButtonBar", axis=Axis.ROW, active=active),
+    ])
+
+
+def _popups(children: list[Box], align: Align = Align.START) -> Box:
+    return Box(name="Popups", axis=Axis.ROW, gap=28, padding=(12, 12, 12, 12), primary_align=align, children=children)
 
 
 def screens_page(library: Library) -> Box:
-    # The screen has no auto layout: the slot of the background lies under the content, and the bar is at the bottom.
-    content: Box = Box(name="Content", width=384, height=720, axis=Axis.COLUMN, gap=8, padding=(12, 12, 12, 12), position=(0, 0), children=[
-        instance(name="StatusArea", of=library.status_area, stretch=True),
-        Box(name="ButtonRow", axis=Axis.ROW, gap=8, stretch=True, height=61, children=[
-            instance(name="Connection", of=library.buttons[("connection", "active")], grow=True, stretch=True),
-            instance(name="Mic", of=library.buttons[("mic", "active")], grow=True, stretch=True),
-            instance(name="Voice", of=library.buttons[("voice", "active")], grow=True, stretch=True),
-        ]),
-        Box(name="DeviceRow", axis=Axis.ROW, gap=8, stretch=True, children=[
-            instance(name="Input", of=library.device_panel, grow=True),
-            instance(name="Output", of=library.device_panel, grow=True),
-        ]),
-        instance(name="ConversationPanel", of=library.conversation_panel, grow=True, stretch=True),
-        Box(name="CommandBar", axis=Axis.ROW, gap=8, stretch=True, counter_align=Align.CENTER, children=[
-            instance(name="CommandField", of=library.command_field, grow=True),
-            instance(name="Send", of=library.send["disabled"]),
-        ]),
+    """The view Conversation in portrait, alone and with each popup, in landscape, and on the screen of a car."""
+    chats: Box = Box(
+        name="Chats", axis=Axis.COLUMN, padding=(8, 8, 8, 8), glow=GLOW, glow_reach=GLOW_REACH, radius=14, grow=True,
+        children=[text(name="title", content="Chats", size=12, color=STATUS_TEXT)] + [
+            Box(name=f"chat {index + 1}", axis=Axis.ROW, padding=(8, 12, 8, 12), stretch=True,
+                children=[text(name="label", content=label, size=14, color=TEXT_MAIN)])
+            for index, label in enumerate(("New chat", "New chat in…", "Fix the tests (current): voice_code", "Plan the release: deployment"))
+        ])
+    lists: list[Box] = list(library.device_panels.values())
+    for panel in lists:
+        panel.width = None
+        panel.grow = True
+    popups: list[tuple[str, str | None, Box | None]] = [
+        ("screen/Conversation", None, None),
+        ("screen/ConversationDevices", "Devices", _popups(children=lists)),
+        ("screen/ConversationChats", "Chats", _popups(children=[chats])),
+        ("screen/ConversationMenu", "Menu", _popups(children=[instance(name="Menu", of=library.popup)], align=Align.END)),
+    ]
+    screens: list[Box] = [
+        _screen(library=library, name=name, x=index * 464, y=0, width=384, height=800, content=_portrait(library=library, active=active), popups=popup)
+        for index, (name, active, popup) in enumerate(popups)
+    ]
+    landscape: Box = Box(name="Content", axis=Axis.ROW, gap=12, padding=(12, 12, 12, 12), children=[
+        _main(library=library, command_bar=True), _bar(name="ButtonColumn", axis=Axis.COLUMN),
     ])
-    screen: Box = Box(name="screen/Conversation", width=384, height=800, position=(0, 0), fill="#101418", children=[
-        instance(name="slot/background", of=library.backgrounds["green"], width=384, height=720),
-        content,
-        instance(name="NavBar", of=library.nav_bar, width=384, height=80),
+    car: Box = Box(name="Content", axis=Axis.COLUMN, gap=8, padding=(12, 12, 12, 12), children=[
+        _main(library=library, command_bar=False, car=True),
+        _bar(name="ButtonBar", axis=Axis.ROW, menu=False, gap=24),
     ])
-    screen.children[0].position = (0, 0)
-    screen.children[2].position = (0, 720)
-    return Box(name="Screens", kind=Kind.PAGE, children=[screen, landscape_screen(library=library)])
-
-
-def landscape_screen(library: Library) -> Box:
-    """The view Conversation in landscape, from left to right: the bar of the views, the status and the conversation,
-    the device lists, and the buttons Connection, Mic and Voice."""
-    width: float = 832
-    height: float = 352
-    rail: float = 88
-    content: Box = Box(name="Content", width=width - rail, height=height, axis=Axis.ROW, gap=8, padding=(12, 12, 12, 12),
-                       position=(rail, 0), children=[
-        Box(name="MainColumn", axis=Axis.COLUMN, gap=8, grow=True, stretch=True, children=[
-            instance(name="StatusArea", of=library.status_area, stretch=True),
-            instance(name="ConversationPanel", of=library.conversation_panel, grow=True, stretch=True),
-            Box(name="CommandBar", axis=Axis.ROW, gap=8, stretch=True, counter_align=Align.CENTER, children=[
-                instance(name="CommandField", of=library.command_field, grow=True),
-                instance(name="Send", of=library.send["disabled"]),
-            ]),
-        ]),
-        Box(name="DeviceColumn", width=160, axis=Axis.COLUMN, gap=8, stretch=True, children=[
-            instance(name="Input", of=library.device_panel, grow=True, stretch=True),
-            instance(name="Output", of=library.device_panel, grow=True, stretch=True),
-        ]),
-        Box(name="ButtonColumn", axis=Axis.COLUMN, gap=8, children=[
-            instance(name="Connection", of=library.buttons[("connection", "active")]),
-            instance(name="Mic", of=library.buttons[("mic", "active")]),
-            instance(name="Voice", of=library.buttons[("voice", "active")]),
-        ]),
-    ])
-    screen: Box = Box(name="screen/ConversationLandscape", width=width, height=height, position=(480, 0), fill="#101418",
-                      children=[
-        instance(name="slot/background", of=library.backgrounds["green"], width=width - rail, height=height),
-        content,
-        instance(name="NavRail", of=library.nav_rail, width=rail, height=height),
-    ])
-    screen.children[0].position = (rail, 0)
-    screen.children[2].position = (0, 0)
-    return screen
-
-
-def _icon_sources(source: FigFile) -> dict[str, Node]:
-    root: Node = build_tree(message=source.message)
-    found: dict[str, Node] = {}
-
-    def walk(node: Node) -> None:
-        if node.name in ICONS.values() and node.name not in found:
-            found[node.name] = node
-        for child in node.children:
-            walk(node=child)
-
-    walk(node=root)
-    missing: list[str] = [name for name in ICONS.values() if name not in found]
-    if missing:
-        raise ValueError(f"the source file has no icon layers {missing}")
-    return found
+    screens.append(_screen(library=library, name="screen/ConversationLandscape", x=0, y=880, width=832, height=384, content=landscape))
+    screens.append(_screen(library=library, name="screen/ConversationCar", x=928, y=880, width=800, height=480, content=car))
+    return Box(name="Screens", kind=Kind.PAGE, children=screens)
 
 
 def build(source_path: Path, target: Path) -> None:
-    """Writes the design file `target`. `source_path` is an earlier Figma file of the app, with its icons."""
+    """Writes the design file `target`. `source_path` is an earlier Figma file of the app."""
     source: FigFile = read_fig(path=source_path)
-    emitter: Emitter = Emitter(icons=_icon_sources(source=source))
+    emitter: Emitter = Emitter()
     library: Library = components_page()
     pages: list[Box] = [tokens_page(), library.page, screens_page(library=library)]
     for page in pages:
@@ -730,4 +776,5 @@ def build(source_path: Path, target: Path) -> None:
     for position, page in enumerate(pages):
         emitter.emit(box=page, parent=(session, local), index=position, parent_box=None)
     source.message["nodeChanges"] = list(emitter.nodes)
+    source.message["blobs"] = list(emitter.blobs)
     write_fig(path=target, fig=source, file_name="Voice Code design")

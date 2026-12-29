@@ -189,7 +189,11 @@ interface DisconnectAlert {
     fun showNotification(reason: String)
 }
 
-/** Closes the screen of the app. The app stays in the recent apps. */
+/** Closes the app. */
 interface AppExit {
+    /** Closes the screen of the app. The app stays in the recent apps. */
     fun close()
+
+    /** Ends the app with its service and its process, and removes it from the recent apps. */
+    fun quit()
 }

@@ -14,13 +14,12 @@ from figma_design.contract import (
     Prop,
     Rule,
     TokenType,
-    required_layers,
     rules,
 )
 from figma_design.kiwi import Value
-from figma_design.tree import Axis, Color, Node
+from figma_design.tree import Axis, Color, GradientStop, Node
 
-TOKEN_GROUPS: tuple[str, ...] = ("color/", "spacing/", "radius/", "text/", "opacity/")
+TOKEN_GROUPS: tuple[str, ...] = ("color/", "spacing/", "radius/", "text/", "opacity/", "size/")
 CONTAINER_TYPES: tuple[str, ...] = ("FRAME", "SECTION", "GROUP")
 VECTOR_TYPES: tuple[str, ...] = (
     "VECTOR", "BOOLEAN_OPERATION", "STAR", "LINE", "ELLIPSE", "REGULAR_POLYGON", "RECTANGLE", "ROUNDED_RECTANGLE",
@@ -115,16 +114,6 @@ def _text_node(node: Node) -> Node:
     return node
 
 
-def _offset_in(chain: list[Node], ancestor: int) -> tuple[float, float]:
-    x: float = 0.0
-    y: float = 0.0
-    for node in chain[ancestor + 1:]:
-        dx, dy = node.offset
-        x += dx
-        y += dy
-    return x, y
-
-
 def _round(value: float) -> float:
     rounded: float = round(value, 2)
     return 0.0 if rounded == 0 else rounded
@@ -137,22 +126,27 @@ def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValu
     if prop == Prop.STROKE:
         return _color(node=node, key="strokePaints", required=False).hex()
     if prop == Prop.STROKE_WIDTH:
-        return _round(node.number(key="strokeWeight", default=0.0) if node.paint(key="strokePaints") else 0.0)
+        return _round(value=node.number(key="strokeWeight", default=0.0) if node.paint(key="strokePaints") else 0.0)
     if prop == Prop.RADIUS:
-        return _round(node.number(key="cornerRadius", default=0.0))
+        return _round(value=node.number(key="cornerRadius", default=0.0))
     if prop == Prop.WIDTH:
-        return _round(node.size[0])
+        return _round(value=node.size[0])
     if prop == Prop.HEIGHT:
-        return _round(node.size[1])
+        if required and node.size[1] <= 0:
+            raise _Missing(f"a height of more than 0 on {node.name}")
+        return _round(value=node.size[1])
     if prop == Prop.GAP:
         _auto_layout(node=node)
-        return _round(node.number(key="stackSpacing", default=0.0))
+        return _round(value=node.number(key="stackSpacing", default=0.0))
     if prop in (Prop.PAD_START, Prop.PAD_TOP, Prop.PAD_END, Prop.PAD_BOTTOM):
         _auto_layout(node=node)
         padding = node.padding
-        return _round({Prop.PAD_START: padding.start, Prop.PAD_TOP: padding.top, Prop.PAD_END: padding.end}.get(prop, padding.bottom))
+        return _round(value={Prop.PAD_START: padding.start, Prop.PAD_TOP: padding.top, Prop.PAD_END: padding.end}.get(prop, padding.bottom))
     if prop == Prop.FONT_SIZE:
-        return _round(_text_node(node=node).number(key="fontSize", default=0.0))
+        font_size: float = _text_node(node=node).number(key="fontSize", default=0.0)
+        if font_size <= 0:
+            raise _Missing(f"a font size of more than 0 on {node.name}")
+        return _round(value=font_size)
     if prop == Prop.FONT_WEIGHT:
         weight: int | None = _text_node(node=node).font_weight
         if weight is None:
@@ -163,12 +157,12 @@ def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValu
         if isinstance(line, dict):
             amount: Value | None = line.get("value")
             if line.get("units") == "PIXELS" and isinstance(amount, (int, float)) and amount > 0:
-                return _round(float(amount))
+                return _round(value=float(amount))
         raise _Missing(f"a line height in px on {node.name} (not Auto and not a percentage)")
     if prop == Prop.ITALIC:
         return _text_node(node=node).italic
     if prop == Prop.OPACITY:
-        return _round(node.number(key="opacity", default=1.0))
+        return _round(value=node.number(key="opacity", default=1.0))
     if prop == Prop.AXIS:
         return _auto_layout(node=node).value
     if prop == Prop.HUG_WIDTH:
@@ -184,32 +178,19 @@ def value_of(chain: list[Node], prop: Prop, required: bool = False) -> TokenValu
         inner: Value | None = limit.get("value") if isinstance(limit, dict) else None
         max_x: Value | None = inner.get("x") if isinstance(inner, dict) else None
         if isinstance(max_x, (int, float)) and not isinstance(max_x, bool) and max_x > 0:
-            return _round(float(max_x))
+            return _round(value=float(max_x))
         if value_of(chain=chain, prop=Prop.HUG_WIDTH) is True:
             raise _Missing(f"a max width on {node.name}, which hugs its width")
-        return _round(node.size[0])
+        return _round(value=node.size[0])
     if prop == Prop.ICON_COLOR:
         return _icon_color(node=node).hex()
-    if prop in (Prop.INSET_START, Prop.INSET_TOP, Prop.INSET_END, Prop.INSET_BOTTOM, Prop.INSET_BOTTOM_EDGE):
-        screen: Node = chain[1]
-        x, y = _offset_in(chain=chain, ancestor=1)
-        width, height = node.size
-        screen_width, screen_height = screen.size
-        bottom: float = screen_height
-        if prop == Prop.INSET_BOTTOM:
-            bar: Node | None = screen.child(name="NavBar")
-            if bar is None:
-                raise _Missing(f"the layer NavBar in {screen.name}")
-            bottom = bar.offset[1]
-        inset: float = _round({
-            Prop.INSET_START: x,
-            Prop.INSET_TOP: y,
-            Prop.INSET_END: screen_width - x - width,
-        }.get(prop, bottom - y - height))
-        if inset < 0:
-            place: str = "above NavBar" if prop == Prop.INSET_BOTTOM else "inside its edges"
-            raise _Missing(f"{node.name} inside {screen.name} and {place} (it is {-inset} outside)")
-        return inset
+    if prop in (Prop.CIRCLE_COLOR, Prop.CIRCLE_CORE):
+        stop: GradientStop | None = node.radial_stop()
+        if stop is None:
+            raise _Missing(f"a radial gradient on {node.name}")
+        if not 0 < stop.position < 1:
+            raise _Missing(f"a colour that ends between the middle and the edge of {node.name} (it ends at {stop.position} of the radius)")
+        return stop.color.hex() if prop == Prop.CIRCLE_COLOR else round(stop.position, 3)
     if prop == Prop.Y_FRACTION:
         parent_height: float = chain[-2].size[1]
         if parent_height <= 0:
@@ -324,10 +305,5 @@ def import_design(document: Node) -> ImportResult:
             )
             continue
         _put(tokens=result.tokens, path=rule.token, token_type=_token_type(prop=rule.prop), value=value)
-    for address, use in required_layers():
-        try:
-            resolve(document=document, address=address)
-        except _Missing as missing:
-            result.errors.append(f"Missing {missing}. The app needs {address} for {use}.")
     result.warnings = _warnings(document=document)
     return result

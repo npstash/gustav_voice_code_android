@@ -50,6 +50,28 @@ internal object AudioIcons {
         path = "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z",
     )
 
+    val plug: ImageVector = icon(
+        name = "Plug",
+        path = "M16.01,7L16,3h-2v4h-4V3H8v4h-0.01C7,6.99 6,7.99 6,8.99v5.49L9.5,18v3h5v-3l3.5,-3.51v-5.5c0,-1 -1,-2 -1.99,-1.99z",
+    )
+
+    val bluetooth: ImageVector = icon(
+        name = "Bluetooth",
+        path = "M17.71,7.71L12,2h-1v7.59L6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 11,14.41V22h1l5.71,-5.71 -4.3,-4.29 4.3,-4.29z" +
+            "M13,5.83l1.88,1.88L13,9.59V5.83zM14.88,16.29L13,18.17v-3.76l1.88,1.88z",
+    )
+
+    val exclamation: ImageVector = icon(
+        name = "Exclamation",
+        path = "M10,3h4v12h-4zM14,19a2,2 0 1,1 -4,0a2,2 0 1,1 4,0z",
+    )
+
+    val chats: ImageVector = icon(
+        name = "Chats",
+        path = "M21,6h-2v9H6v2c0,0.55 0.45,1 1,1h11l4,4V7c0,-0.55 -0.45,-1 -1,-1zM17,12V3c0,-0.55 -0.45,-1 -1,-1H3" +
+            "c-0.55,0 -1,0.45 -1,1v14l4,-4h10c0.55,0 1,-0.45 1,-1z",
+    )
+
     val stop: ImageVector = icon(name = "Stop", path = "M6,6h12v12H6z")
 
     private fun icon(name: String, path: String): ImageVector = ImageVector.Builder(

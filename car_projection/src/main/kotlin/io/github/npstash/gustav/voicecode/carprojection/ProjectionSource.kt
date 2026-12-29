@@ -1,10 +1,13 @@
 package io.github.npstash.gustav.voicecode.carprojection
 
 import io.github.npstash.gustav.voicecode.core.ports.SoundLevel
+import io.github.npstash.gustav.voicecode.core.view.CommandsAction
+import io.github.npstash.gustav.voicecode.core.view.CommandsState
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
 import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
+import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import kotlinx.coroutines.flow.StateFlow
 
@@ -14,11 +17,14 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class ProjectionSource(
     val conversation: StateFlow<ConversationState>,
+    val commands: StateFlow<CommandsState>,
     val settings: StateFlow<SettingsState>,
     val devices: StateFlow<DevicesState>,
     val sound: () -> SoundLevel,
     val onConversation: (ConversationAction) -> Unit,
+    val onCommands: (CommandsAction) -> Unit,
     val onDevices: (DevicesAction) -> Unit,
+    val onSettings: (SettingsAction) -> Unit,
     val onVisible: (Boolean) -> Unit,
 )
 

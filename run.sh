@@ -5,7 +5,7 @@
 #   run.sh lint               the static analysis only
 #   run.sh build              read the design (design-import), then the debug build; prints the path of the APK
 #   run.sh design-import      read figma/design.fig, check it, and write theme/tokens.json
-#   run.sh design-seed SOURCE write figma/design.fig from SOURCE, an earlier Figma file with the icons
+#   run.sh design-seed SOURCE write figma/design.fig from SOURCE, an earlier Figma file of the app
 #   run.sh release --vault NAME --system NAME   build the APK of a release from the commit, signed with the release
 #                             key in the vault system; on a branch, the version has the branch and the commit
 #   run.sh install            install the debug build on the attached device

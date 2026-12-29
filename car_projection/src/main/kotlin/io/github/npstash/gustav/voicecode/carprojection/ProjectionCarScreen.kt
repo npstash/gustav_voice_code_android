@@ -18,11 +18,12 @@ import io.github.npstash.gustav.aauto.ProjectionException
 import io.github.npstash.gustav.aauto.ScreenObserver
 import io.github.npstash.gustav.aauto.ScreenSession
 import io.github.npstash.gustav.aauto.ScreenState
+import io.github.npstash.gustav.voicecode.core.view.CommandsState
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
-import io.github.npstash.gustav.voicecode.ui.ConversationUi
+import io.github.npstash.gustav.voicecode.ui.CarUi
 
 private const val TAG: String = "CarProjection"
 
@@ -76,15 +77,19 @@ class ProjectionCarScreen : CarScreen() {
         view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         view.setContent {
             val conversation: ConversationState by source.conversation.collectAsState()
+            val commands: CommandsState by source.commands.collectAsState()
             val settings: SettingsState by source.settings.collectAsState()
             val devices: DevicesState by source.devices.collectAsState()
-            ConversationUi(
+            CarUi(
                 conversation = conversation,
+                commands = commands,
                 devices = devices,
                 settings = settings,
                 sound = source.sound,
                 onConversation = { action: ConversationAction -> source.onConversation(carAction(action = action)) },
+                onCommands = source.onCommands,
                 onDevices = source.onDevices,
+                onSettings = source.onSettings,
             )
         }
         session.setContent(view)

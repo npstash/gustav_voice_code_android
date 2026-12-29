@@ -8,6 +8,7 @@ import io.github.npstash.gustav.voicecode.core.ports.LoginOutcome
 import io.github.npstash.gustav.voicecode.core.ports.UnlockResult
 import io.github.npstash.gustav.voicecode.core.session.SessionState
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
+import io.github.npstash.gustav.voicecode.core.view.NavigationAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,6 +17,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.TestScope
@@ -115,6 +117,40 @@ class AccessTest {
             entry(app = app)
             left -= step
         }
+    }
+
+    @Test
+    fun theExitEndsTheConnectionAndTheServiceBeforeTheApp() = runTest {
+        val app: TestApp = app(lock = false)
+        connect(app = app)
+        app.core.navigation.onAction(NavigationAction.Quit)
+        assertEquals(expected = 0, actual = app.exit.quits)
+        runCurrent()
+        assertEquals(expected = ConnectionState.Disconnected, actual = app.state.connection)
+        assertEquals(expected = 1, actual = app.exit.quits)
+        assertEquals(expected = emptyList<String>(), actual = app.alert.calls)
+    }
+
+    @Test
+    fun theExitDoesNotWaitLongerThanTheLimitForTheEndOfTheConnection() = runTest {
+        val app: TestApp = app(lock = false)
+        connect(app = app)
+        app.link.leaveHangs = true
+        app.core.navigation.onAction(NavigationAction.Quit)
+        advanceTimeBy(delayTime = QUIT_WAIT - 1.milliseconds)
+        runCurrent()
+        assertEquals(expected = 0, actual = app.exit.quits)
+        advanceTimeBy(delayTime = 1.milliseconds)
+        runCurrent()
+        assertEquals(expected = 1, actual = app.exit.quits)
+    }
+
+    @Test
+    fun theExitWithoutAConnectionEndsTheApp() = runTest {
+        val app: TestApp = app(lock = false)
+        app.core.navigation.onAction(NavigationAction.Quit)
+        runCurrent()
+        assertEquals(expected = 1, actual = app.exit.quits)
     }
 
     @Test

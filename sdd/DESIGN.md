@@ -243,7 +243,7 @@ flowchart TD
 
 | Container | Technology | Responsibility |
 | --- | --- | --- |
-| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The three views, the car view, the connection and the audio. The code is Kotlin, in one Gradle module for each part of section 5.1; the logic of the views is in the module `core`, which has no Android UI. |
+| App | Kotlin, Jetpack Compose, LiveKit Android SDK 2.32.0, kotlinx.coroutines, kotlinx.serialization | One APK with the application ID `io.github.npstash.gustav.voicecode`. The four views, the car view, the connection and the audio. The code is Kotlin, in one Gradle module for each part of section 5.1; the logic of the views is in the module `core`, which has no Android UI. |
 | `config.json` | JSON file | The local configuration values of the phone (section 8.1). The owner puts it there with adb. The view Settings writes it. |
 | Default values | JSON file in the APK | The default value of each key (section 8.1). |
 
@@ -364,7 +364,7 @@ Module `core` (a Kotlin JVM module):
 | ports | The interfaces that `core` needs from outside: `ServiceLink`, `AudioDevices`, `VoiceGate`, `NetworkWatch`, `ConfigStore`, `ForegroundControl`, `Permissions`, `Clock`, `AppLog`, `DeviceLock`, `DisconnectAlert`, `AppExit` (section 6.2). `transport` and `app` implement them. Tests give fakes (QAS-008). |
 | session | The state of the connection: Disconnected, Connecting, Connected, Reconnecting, Replaced, Failed. The steps of a connect: the permissions, login, join, Hello, start items (KF-01, REQ-003). The rejoin with waits that grow from REJOIN_INTERVAL (5 s) to REJOIN_WAIT_MAX (30 s), and the end of the timed tries after REJOIN_TIME_MAX (5 min) (REQ-004, KF-03). It starts the audio of the call after `Welcome` and stops it when the connection ends for good (section 5.1.6). The calls of the room protocol: Hello, typed command, command run, hold, replay, user settings, password. Puts the content items in the order of `seq` and gives them to the view logics (section 5.1.2). Sends Hello again after each reconnect of the SDK. Mutes the track while the microphone or the voice is off, or the voice gate is closed. Sends the hold while the app can play no audio of the service (section 6.1). Sends the start and the stop of a replay (REQ-028). It is the only owner of the settings of the user for the microphone and the voice. |
 | model | The content items as Kotlin types. The room protocol of gustav_voice_code gives their schemas. Parses each item. |
-| view logic | One logic for each view: Conversation, Commands, Settings, one for the list of the audio devices in the view Conversation, and one for the user settings and the password in the view Settings. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation, Commands and the user settings get each content item and each change of the connection state from the session. |
+| view logic | One logic for each view: Conversation, Commands, Settings, one for the list of the audio devices in the view Conversation, and one for the view User settings with the password. One more logic holds the navigation: the view that the app shows. Each one has an immutable state and a list of the actions of the user. Its function turns the actions and the content items into new states (section 6.2). The logics of Conversation, Commands and the user settings get each content item and each change of the connection state from the session. |
 | configuration | The keys, their defaults and their checks. Merges the default values and the local values. Gives the effective configuration (REQ-024 to REQ-026). |
 | access | The unlock with the lock of the phone: at the first start of the screen in the process and at Connect, valid for UNLOCK_VALID_TIME (30 min), again after UNLOCK_RENEW_TIME (12 h) while the app is connected and visible. A Connect of the car view needs no unlock: the access asks when the phone screen comes to the front during this connection (section 6.2.3). A failed unlock stops the session and closes the screen (REQ-031). The visibility of the app, from the activity. The visibility of the car view, from the car screen. The time limits of a connection: the voice off without a new conversation entry, the disconnect after the voice off and after the time in the background (REQ-032 to REQ-034). Each running time starts again from zero at a change of its value. A time limit has no effect while the car view is visible (section 6.2.3). The disconnect alert for each end of the connection without a Disconnect of the user: the sound with the voice on and no call, else the notification (REQ-035). |
 | voice gate interface | `VoiceGate`: decides if the audio of the microphone goes out. The session mutes the track while the gate is closed. The implementation is the call gate: closed during a call of the system (REQ-009, REQ-010). |
@@ -400,15 +400,15 @@ Module `ui`:
 | Part | Responsibility |
 | --- | --- |
 | screens | One composable function for each view. It takes the state of the view and a function for its actions, and draws the state. It holds no logic of the app: no network, no audio, no configuration file. The view Conversation draws the background of the module `background` behind its content; the view Settings also draws the device settings. |
-| navigation | The bar with the views Conversation, Commands and Settings. It draws the navigation state of `core` and sends its actions. |
-| entry | Two composable functions. `AppUi` is the root of the UI: it takes the states of all views and the action functions. The module `app` calls only this function. `ConversationUi` is the view Conversation alone, without the bar of the views, for a screen with no other view. The module `car_projection` calls only this function. |
+| navigation | The menu of the view Conversation with the views Commands, App settings and User settings and the exit, and the button Close of these views. It draws the navigation state of `core` and sends its actions. |
+| entry | Two composable functions. `AppUi` is the root of the UI: it takes the states of all views and the action functions. The module `app` calls only this function. `CarUi` is the view Conversation alone, for the screen of a car: without the menu, without the command field and without Copy. It does not use the density of the car: it sets its own density, so that its area has the height of `screen/ConversationCar` (section 9.3) or, in a narrow area, the width of its buttons. The font size setting of Android still applies. It takes the states and the actions of Conversation, Commands, Audio devices and Settings. The module `car_projection` calls only this function. |
 
 Module `car_projection` (an Android library module, in the build only with the library file of the Gustav Android Auto SDK):
 
 | Part | Responsibility |
 | --- | --- |
 | car service | The exported service that Android Auto binds to (section 6.1). It names the car screen, and lets the SDK verify the signing certificate of Android Auto before the car view shows. When the service ends, the car view is not visible. |
-| car screen | The car view (REQ-037): it draws `ConversationUi` of the module `ui` on the area that Android Auto gives, from the states of its source, and sends the actions to its source (section 6.2.3). It sends `ConnectWithoutUnlock` in place of `Connect`. It tells its source when the car view is visible. It holds no logic of the app. |
+| car screen | The car view (REQ-037): it draws `CarUi` of the module `ui` on the area that Android Auto gives, from the states of its source, and sends the actions to its source (section 6.2.3). It sends `ConnectWithoutUnlock` in place of `Connect`. It tells its source when the car view is visible. It holds no logic of the app. |
 
 Module `app` (the Android application module):
 
@@ -418,7 +418,7 @@ Module `app` (the Android application module):
 | foreground service | `VoiceService`: a foreground service of the type `microphone`, or `phoneCall` while Android refuses the first type (section 5.1.6). It keeps the process while the app is connecting, connected or reconnecting (REQ-006, QAS-004). The wake lock is held in this time, except while the app makes no timed try to connect (KF-03). The objects of the app are in the app graph of the process. It starts at Connect, also before the audio is on, and ends at Disconnect, `Replaced` or `Failed`. |
 | notification | The notification of the foreground service: the state of the connection, and the actions Disconnect, "Mute" or "Unmute", and "Voice off" or "Voice on" (REQ-006). The action "Voice on" is not there during a call. While the app makes no timed try: the text "No connection. Waits for the network" (REQ-004). |
 | activity | `MainActivity`: shows `AppUi` with the states of the view logics. The connection does not depend on it: the activity can end while the service runs. Its first start in the process starts the unlock. Its start makes the app visible. Its stop makes the app invisible only while the screen is on and not locked (REQ-034). |
-| access of the phone | Implements `DeviceLock` with `KeyguardManager` and `BiometricPrompt` of Android: a biometric (weak or strong) or the credential of the device. Each error of the prompt is a failed unlock; a wrong try is not. Implements `DisconnectAlert`: two falling tones of 250 ms each with the usage media, and a notification of the channel "Disconnect" with high importance. Implements `AppExit`: it finishes the activity, and the app stays in the recent apps. |
+| access of the phone | Implements `DeviceLock` with `KeyguardManager` and `BiometricPrompt` of Android: a biometric (weak or strong) or the credential of the device. Each error of the prompt is a failed unlock; a wrong try is not. Implements `DisconnectAlert`: two falling tones of 250 ms each with the usage media, and a notification of the channel "Disconnect" with high importance. Implements `AppExit`: it finishes the activity, and the app stays in the recent apps; for the exit (REQ-041) it ends the foreground service, removes the app from the recent apps and ends the process. |
 | permissions | `AppPermissions`: implements `Permissions`. The activity on the screen asks the user for the permissions that the app does not have. Without an activity, it gives only the present permissions. |
 
 #### 5.1.1 The separate UI
@@ -666,7 +666,7 @@ Other rules:
 | `AppLog` | Write a line into the log of the app, with one of three operations: debug, info and warning. `run.sh logcat` prints the log (section 9) | `app`, into the logcat with the tag `VoiceCode` |
 | `DeviceLock` | If the phone has a lock; ask the user for the lock and give unlocked, or failed with the reason. The request waits until the screen of the app can show the prompt | access of the phone of `app` |
 | `DisconnectAlert` | Play the disconnect sound with the media volume; show the notification of an end with its reason | access of the phone of `app` |
-| `AppExit` | Close the screen of the app | access of the phone of `app` |
+| `AppExit` | Close the screen of the app; or end the app with its service and its process | access of the phone of `app` |
 
 - The login and the join give their result as the answer of the call. A join that fails leaves the room.
 - The system can refuse the foreground service, at its start or later: the session then goes to `Failed` with the reason. The activity is not needed for it.
@@ -725,7 +725,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `connectionMessage` | The reason of `Failed`, `Replaced` or `Reconnecting`, the time until the end of a block, or in `Connected` the functions that are off without a permission; else null. While the app makes no timed try: "No connection. The app waits for the network." |
 | `micOn`, `voiceOn` | The settings of the user for the microphone and for the voice, from the session. The field `muted` of the item `state` does not change them. The icon of each button shows the setting (REQ-007) |
 | `callActive` | A call of the phone or of another app has the audio |
-| `notice` | The note of the app for the status area: "Voice off: no reply for N min" after REQ-032, until the voice goes on or the connection ends; else null. The status area shows it after `connectionMessage` |
+| `notice` | The note of the app for the lines of the work: "Voice off: no reply for N min" after REQ-032, until the voice goes on or the connection ends; else null. The view shows it after `connectionMessage` |
 | `micActive`, `voiceActive` | The facts, made from the other fields. `voiceActive`: the state is `Connected`, the voice is on and no call is active. `micActive`: also the microphone is on. The colour of each button shows the fact |
 | `canSetMic`, `canSetVoice` | The button can be used: in `Connecting`, `Connected` and `Reconnecting`. `canSetVoice` is false during a call with the voice off |
 | `shownPhase` | The phase of the state line. While `micActive` is false, it is null in place of `Listening` (REQ-019) |
@@ -787,7 +787,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `SetEnabled(deviceId, enabled)` | REQ-010; not for the speaker |
 | `Remove(deviceId)` | REQ-010; only for a device that is not connected |
 
-**Settings** (UI-04):
+**Settings** (the view App settings, UI-04):
 
 | State field | Content |
 | --- | --- |
@@ -801,7 +801,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `Set(key, value)` | REQ-025. If the app cannot read or write the local file: the reason at the key, and the file stays (REQ-026) |
 | `Reset(key)` | Removes the key from the local file: the default applies. An error of the file: as `Set` |
 
-**User settings** (in the view Settings, UI-04):
+**User settings** (UI-05):
 
 | State field | Content |
 | --- | --- |
@@ -823,12 +823,13 @@ Each view has one state type and one action type in `core`. The state is immutab
 
 | State field | Content |
 | --- | --- |
-| `view` | The view that the app shows: `Conversation`, `Commands` or `Settings` |
+| `view` | The view that the app shows: `Conversation`, `Commands`, `Settings` or `UserSettings` |
 
 | Action | Effect |
 | --- | --- |
 | `Open(view)` | Shows the view |
 | `Back` | Shows the view Conversation |
+| `Quit` | REQ-041 |
 
 - A Connect with a missing value opens the view Settings, with the reason at its key (REQ-001).
 - The new states of the view logics go to the activity. It gives them to `AppUi`.
@@ -1341,7 +1342,7 @@ The states and the actions of the views are in section 6.2.2. The view logics ke
 | `run.sh lint` | The static analysis only. |
 | `run.sh build` | Runs `run.sh design-import`, then the debug build with the Gradle wrapper: `.local_assets/build/app/outputs/apk/debug/app-debug.apk`. |
 | `run.sh design-import` | Reads `figma/design.fig` and writes `theme/tokens.json` (section 9.3). A stop gives the list of all missing layers. It makes the Python runtime of the design tool in `.local_assets/design/`. |
-| `run.sh design-seed SOURCE` | Writes a new `figma/design.fig` with the pages, the components and the screen of the app. SOURCE is an earlier Figma file with the icons. |
+| `run.sh design-seed SOURCE` | Writes a new `figma/design.fig` with the pages, the components and the screens of the app. SOURCE is an earlier Figma file of the app. |
 | `run.sh release --vault NAME --system NAME` | Makes the APK of a release in `.local_assets/release/`, signed with the release key from the vault. It stops if the work tree has changes that are not in a commit, or if the library file of the Gustav Android Auto SDK is missing or is not the version of the commit: a release has the car view. On a branch that is not `main`, the version is `<x.y.z>-<branch>-<commit>`. It publishes nothing. |
 | `run.sh install` | `adb install -r` of the debug build. |
 | `run.sh grant` | Gives the app the permissions to record audio, to show notifications and to connect to Bluetooth devices, with adb. |
@@ -1430,29 +1431,37 @@ A path names a layer from its page. `>` separates two layers. `[name=value]` sel
 
 | Page | Layer | The app reads |
 | --- | --- | --- |
-| Tokens | `color/primary`, `color/onPrimary`, `color/primaryContainer`, `color/onPrimaryContainer`, `color/background`, `color/onBackground`, `color/surface`, `color/onSurface`, `color/surfaceVariant`, `color/onSurfaceVariant`, `color/outline`, `color/error`, `color/onError`, `color/positive`, `color/caution`, `color/active`, `color/onSignal`, `color/agentIdle`, `color/agentWorking`, `color/agentStopped`, `color/agentOther` | The fill: the colours of the theme; the colour of the state of the agent: idle, working, stopped, and another state or no connection |
+| Tokens | `color/primary`, `color/onPrimary`, `color/primaryContainer`, `color/onPrimaryContainer`, `color/background`, `color/onBackground`, `color/surface`, `color/onSurface`, `color/surfaceVariant`, `color/onSurfaceVariant`, `color/outline`, `color/error`, `color/onError`, `color/caution`, `color/agentIdle`, `color/agentWorking`, `color/agentStopped`, `color/agentOther` | The fill: the colours of the theme; the colour of the state of the agent: idle, working, stopped, and another state or no connection |
 | Tokens | `spacing/xs`, `spacing/s`, `spacing/m`, `spacing/l`, `spacing/xl` | The width |
 | Tokens | `radius/s`, `radius/m`, `radius/l` | The corner radius |
 | Tokens | `text/titleLarge`, `text/titleMedium`, `text/bodyLarge`, `text/bodyMedium`, `text/bodySmall`, `text/labelLarge`, `text/labelMedium`, `text/labelSmall` | The text size and the font weight: the text styles of the theme |
-| Tokens | `opacity/disabled` | The layer opacity of a part that the user cannot use now |
-| Components | `ControlButton[kind=connection, state=active\|inactive\|connecting]`, `ControlButton[kind=mic\|voice, state=active\|inactive]`, each with `label`; `mic` and `voice` with `icon` | The buttons Connection, Mic and Voice: fill, outline and the colour of `label` per state; height, corners, outline width, gap and side padding of `kind=connection, state=active`; size of `icon` of `kind=mic, state=active`; text style of `label` |
-| Components | `DevicePanel` with `title` | A device list: fill, outline, corners, gap, padding, the text style of the title |
-| Components | `DeviceItem[chosen=true\|false, inUse=true\|false]` with `label`; `chosen=false, inUse=false` also with `note` | A device in a list: the fill per choice, the colour and the weight of the name per use; height, corners, side padding and text size of `chosen=false, inUse=false`; the text style of the note "no voice link" |
-| Components | `ConversationPanel` | The frame of the conversation: fill, outline, corners, gap between entries, padding |
-| Components | `Bubble[kind=spoken\|typed\|reply\|notice]` with `body > header` and `body > text`; `kind=reply` also with `actions > copy > glyph` | An entry of each kind: fill, corners, padding, hug or fill width, max width (required for a hug width), the text styles of the header and of the text; the direction, the gap and the icon colour of `actions`, the touch size of `copy` and the size of `glyph` |
-| Components | `CommandField` with `placeholder` | The command field: fill, outline, corners, height, padding, the text style of the hint |
-| Components | `SendButton[state=enabled\|disabled]` with `icon` | The button Send: fill and icon colour per state; the width and the icon size of `state=enabled` |
-| Components | `StatusArea` with `lines > agent`, `lines > action` and `lines > error` | The text style, the line height in px and the italic font of each status line; the largest line height is the height of one line of the status area |
-| Components | `NavBar`; `NavItem[selected=true\|false]` with `indicator > icon` and `label` | The bar of the views: its fill; the mark, the icon colour and the text style of a selected and of another view |
-| Components | `NavRail` | The bar of the views in landscape: its fill and its width. Its items have the look of `NavItem` |
-| Components | `Background[tone=green\|lime\|red\|orange\|blue\|gray\|dark]` | The fill: the tone of each state (REQ-029) |
+| Tokens | `opacity/disabled`, `opacity/behindPopup` | The layer opacity of a part that the user cannot use now, and of the content behind an open popup |
+| Tokens | `size/dot`, `size/popupMax` | The side of a dot of a circle or of a glow; the largest width of a popup and the largest height of the chats |
+| Tokens | `text/carEntry` | The text size of a reply on the screen of a car. Each entry grows by the same factor |
+| Components | `RoundButton[circle=white\|blue\|red\|green]` with `circle`; `circle=white` also with `icon` and `mark` | A round button: the colour of each circle, from a radial gradient. From `circle=white` also the touch size, the size of the circle, the opaque part in its middle, the size and the colour of the icon, and the text style of the small text |
+| Components | `Popup` | The popups of the chats and of the menu: fill, glow, corners, padding; the width of the menu |
+| Components | `DevicePanel` with `title` | A device list: fill, glow, corners, gap, padding, the text style of the title |
+| Components | `DeviceItem[chosen=true\|false, inUse=true\|false]` with `label`; `chosen=false, inUse=false` also with `note` | A device in a list: the fill per choice, the colour and the weight of the name per use; the glow of `chosen=true, inUse=false`; height, corners, side padding and text size of `chosen=false, inUse=false`; the text style of the note "no voice link" |
+| Components | `ConversationPanel` | The frame of the conversation: fill, glow, corners, gap between entries, padding |
+| Components | `Bubble[kind=spoken\|typed\|reply\|notice]` with `body > header` and `body > text` | An entry of each kind: fill, corners, padding, hug or fill width, max width (required for a hug width), the text styles of the header and of the text |
+| Components | `EntryActions` with `copy > glyph` | The icons below an entry: direction, gap, colour, the touch size of `copy` and the size of `glyph` |
+| Components | `CommandField[state=empty\|text]`; `state=empty` with `placeholder` | The command field: the fill per state; glow, corners, height and padding of `state=text`; the text style of the hint |
+| Components | `StatusArea` with `connection` | The text style and the line height in px of the lines above the conversation |
+| Components | `WorkStatus` with `work`, `background` and `error` | The lines below the entries: padding, the text style and the line height in px of each line |
+| Components | `CloseBar` | The bar with the button Close: fill and padding |
+| Components | `Background[tone=green\|lime\|red\|orange\|blue\|gray\|dark]` with `circle` | The fill and the fill of `circle`: the tone of each state and of its animated circle (REQ-029) |
 | Components | `Flames` with `flame/edge`, `flame/middle`, `flame/core` and `flame/baseline` | The fill of the edge, the middle and the core of a flame; the line of the flames: the middle of `flame/baseline` as a part of the height of `Flames`, from the bottom, above the bottom and not above the middle |
-| Screens | `screen/Conversation > Content` with `StatusArea`, `ButtonRow`, `DeviceRow`, `ConversationPanel` and `CommandBar` | The padding of the view and the gap between its parts; the gaps in `ButtonRow`, `DeviceRow` and `CommandBar` |
-| Screens | `screen/Conversation > slot/background`, `screen/Conversation > NavBar` | The area of the animated background: the distances of the slot from the left, top and right edges of the screen and from the top of `NavBar`. The slot lies inside the screen and above `NavBar` |
-| Screens | `screen/ConversationLandscape > Content` with `MainColumn` (with `StatusArea`, `ConversationPanel` and `CommandBar`), `DeviceColumn` and `ButtonColumn`; `screen/ConversationLandscape > NavRail` | The view Conversation in landscape: the padding of the view and the gap between its columns; the gap in each column; the width of `DeviceColumn` and of `ButtonColumn` |
-| Screens | `screen/ConversationLandscape > slot/background` | The area of the animated background in landscape: the distances of the slot from the four edges of the screen. The slot lies inside the screen |
+| Screens | `screen/Conversation > Content`, `screen/ConversationLandscape > Content`, `screen/ConversationCar > Content`, each with `Main` | The view Conversation in portrait, in landscape and in a car: the padding of the view, the gap between `Main` and the buttons, the gap between the parts of `Main` |
+| Screens | `screen/Conversation > Content > Main > CommandBar` with `Send` | The gap between the command field and the button Send, and the touch size of Send |
+| Screens | `screen/ConversationCar` | The height of the car view on each car screen. A smaller height makes the text and the buttons larger |
+| Screens | `screen/ConversationCar > Content > ButtonBar` | The gap between the buttons in a car |
+| Screens | `screen/ConversationDevices > Popups` | The place of a popup and the gap between the device lists |
 
-The layers above use auto layout where the app reads a gap, a padding or a direction. A colour that the app reads is a solid paint. The colours of the page Tokens, the tones and the colours of the flames must have one; another part without a fill is transparent. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
+A glow is an outline outside of a layer: its colour is the strongest colour of the glow, and its width is the reach. The app draws a circle and a glow with dots. The screens `screen/ConversationChats` and `screen/ConversationMenu` and the layer `slot/background` show the look; the app reads no value from them. The layer opacity of a `circle` in a button gives the brightness of the dots only in Figma: the app does not read it.
+
+An export of Figma can change the name of an instance to the name of its component, and drop its own size and opacity. Thus the app reads no value from an instance, and `design-seed` writes own layers where a size or an opacity differs from the component.
+
+The layers above use auto layout where the app reads a gap, a padding or a direction. A colour that the app reads is a solid paint, except the circle of a button. The colours of the page Tokens, the tones and the colours of the flames must have one; another part without a fill is transparent. A component set is the Figma form of the states of a part: each state is one variant. The screens show instances of the components with sample texts.
 
 ## 10. Open issues
 

@@ -313,6 +313,12 @@ class Session(
         end(state = SessionState(connection = ConnectionState.Disconnected))
     }
 
+    /** Disconnects, and waits until the app left the room and the foreground service got its end. */
+    suspend fun disconnectAndWait() {
+        disconnect()
+        teardown?.join()
+    }
+
     /** Ends the connection with a reason of the app, e.g. a time limit or a failed unlock. */
     fun stop(message: String) {
         if (job?.isActive != true) {

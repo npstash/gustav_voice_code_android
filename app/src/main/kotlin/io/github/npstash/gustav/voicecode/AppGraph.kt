@@ -71,7 +71,7 @@ class AppGraph(context: Context) {
             soundMeter = transport.soundMeter,
             deviceLock = PhoneLock(context = context, holder = activities, log = log),
             disconnectAlert = PhoneDisconnectAlert(context = context, log = log),
-            appExit = ActivityExit(holder = activities),
+            appExit = ActivityExit(context = context, holder = activities),
         ),
         scope = scope,
         appVersion = BuildConfig.VERSION_NAME,

@@ -49,3 +49,6 @@ val UNLOCK_VALID_TIME: Duration = 30.minutes
 
 /** The time after the last unlock at which a connected app asks for the lock again. */
 val UNLOCK_RENEW_TIME: Duration = 12.hours
+
+/** The longest time that the end of the app waits for the end of the connection. */
+val QUIT_WAIT: Duration = 5.seconds

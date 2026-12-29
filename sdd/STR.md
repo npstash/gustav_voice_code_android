@@ -6,17 +6,17 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 6179eb40e03f + changes |
-| Version of the app | 0.7.0 |
-| Date of the test run | 2026-12-28 |
+| Commit | 01b5bf7ed070 + changes |
+| Version of the app | 0.8.0 |
+| Date of the test run | 2026-12-29 |
 | Build | With the module `car_projection`: the library file of the Gustav Android Auto SDK 0.1.0 was present |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| JUnit (the modules `core`, `transport`, `background` and `ui`) | 268 |
-| pytest (the design tool) | 18 |
+| JUnit (the modules `core`, `transport`, `background` and `ui`) | 299 |
+| pytest (the design tool) | 37 |
 
 Checks passed: 7
 
@@ -46,7 +46,7 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `background/` | 100 % |
 | `car_projection/` | 0 % |
 | `core/` | 98 % |
-| `design/` | 71 % |
+| `design/` | 72 % |
 | `generated/` | 100 % |
 | `theme/` | 99 % |
 | `transport/` | 56 % |
@@ -91,10 +91,11 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `design/src/figma_design/__main__.py` | 57 % |
 | `design/src/figma_design/contract.py` | 100 % |
 | `design/src/figma_design/fig_file.py` | 96 % |
-| `design/src/figma_design/importer.py` | 92 % |
+| `design/src/figma_design/icons.py` | 100 % |
+| `design/src/figma_design/importer.py` | 90 % |
 | `design/src/figma_design/kiwi.py` | 93 % |
-| `design/src/figma_design/seed.py` | 25 % |
-| `design/src/figma_design/tree.py` | 92 % |
+| `design/src/figma_design/seed.py` | 28 % |
+| `design/src/figma_design/tree.py` | 90 % |
 | `generated/io/github/npstash/gustav/voicecode/theme/Tokens.kt` | 100 % |
 | `theme/src/main/kotlin/io/github/npstash/gustav/voicecode/theme/Design.kt` | 99 % |
 | `theme/src/main/kotlin/io/github/npstash/gustav/voicecode/theme/Theme.kt` | 100 % |
@@ -114,13 +115,17 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Sounds.kt` | 0 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SystemCall.kt` | 7 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Transport.kt` | 0 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` | 98 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` | 97 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AudioIcons.kt` | 100 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AudioRow.kt` | 99 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/CommandInput.kt` | 88 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/CommandsScreen.kt` | 92 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationScreen.kt` | 95 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationParts.kt` | 93 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationView.kt` | 95 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceLists.kt` | 99 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceSettings.kt` | 95 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DottedGlow.kt` | 100 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/MarkdownText.kt` | 99 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ServiceSettings.kt` | 83 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/SettingsScreen.kt` | 84 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/PopupHoles.kt` | 100 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/RoundButton.kt` | 100 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ServiceSettings.kt` | 84 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/SettingsScreen.kt` | 85 % |

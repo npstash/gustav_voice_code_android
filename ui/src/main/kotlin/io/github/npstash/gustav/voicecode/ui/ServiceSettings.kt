@@ -3,6 +3,7 @@ package io.github.npstash.gustav.voicecode.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -36,9 +37,9 @@ import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsAction
 import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsState
 import io.github.npstash.gustav.voicecode.theme.Spacing
 
-/** The settings of the user at the service, and the change of the password. The service keeps them. */
+/** The view User settings: the settings of the user at the service, and the change of the password. The service keeps them. */
 @Composable
-internal fun ServiceSettings(state: ServiceSettingsState, onAction: (ServiceSettingsAction) -> Unit) {
+internal fun UserSettingsScreen(state: ServiceSettingsState, onAction: (ServiceSettingsAction) -> Unit) {
     var editing: String? by rememberSaveable { mutableStateOf(null) }
     var changesPassword: Boolean by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.load, state.available) {
@@ -46,8 +47,11 @@ internal fun ServiceSettings(state: ServiceSettingsState, onAction: (ServiceSett
             onAction(ServiceSettingsAction.Refresh)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        Text(text = "Your settings at the service", style = MaterialTheme.typography.titleLarge)
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        Text(text = "User settings", style = MaterialTheme.typography.titleLarge)
         if (!state.available) {
             Text(text = "They show during a connection.", style = MaterialTheme.typography.bodyMedium)
         } else {

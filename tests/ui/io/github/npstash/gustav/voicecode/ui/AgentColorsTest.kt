@@ -16,13 +16,13 @@ class AgentColorsTest {
         "other" to AgentColors.other,
     )
     private val tones: Map<String, Color> = mapOf(
-        "green" to ToneColors.green,
-        "lime" to ToneColors.lime,
-        "red" to ToneColors.red,
-        "orange" to ToneColors.orange,
-        "blue" to ToneColors.blue,
-        "gray" to ToneColors.gray,
-        "dark" to ToneColors.dark,
+        "green" to ToneColors.green.circle,
+        "lime" to ToneColors.lime.circle,
+        "red" to ToneColors.red.circle,
+        "orange" to ToneColors.orange.circle,
+        "blue" to ToneColors.blue.circle,
+        "gray" to ToneColors.gray.circle,
+        "dark" to ToneColors.dark.circle,
     )
 
     private fun contrast(text: Color, background: Color): Float =

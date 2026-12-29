@@ -50,6 +50,15 @@
 - **Trigger:** The user selects Disconnect (UI-01), or Disconnect in the notification (REQ-006).
 - **Basic Flow:** The app shall leave the room, stop the microphone and end the foreground service. It shall clear the content of the views and show the state "disconnected".
 
+#### REQ-041 — Exit
+
+- **Trigger:** The user selects Exit application in the menu of the view Conversation (UI-01).
+- **Basic Flow:** The app shall disconnect as REQ-002 says. Then it shall end completely: its screen, its foreground service and its process. It is no longer in the recent apps.
+- **Alternative Flow:**
+  - The app is not connected → the app ends at once.
+  - The connection does not end in QUIT_WAIT (5 s) → the app ends without the end of the connection.
+  - A car shows the car view (REQ-037) → Android Auto can start the app again.
+
 #### REQ-003 — Permissions
 
 - **Trigger:** The user selects Connect, and the app does not have a permission that it needs.
@@ -168,7 +177,7 @@
 
 #### REQ-010 — Audio device
 
-- **Trigger:** The user selects an output device or a microphone in the lists of the view Conversation (UI-01).
+- **Trigger:** The user selects an output device or a microphone in the device lists of the view Conversation (UI-01).
 - **Basic Flow:** The app shall use the selected output device. The output list shall have this order: Automatic, each connected Bluetooth device, hearing aids, a wired headset, the speaker of the phone. It shall not have the earpiece. The input list shall have Automatic and the microphone of the phone.
 - A headset, a car and a wired headset shall always use their own microphone with their sound: the input list then shows Automatic with the name of the device, and the microphone of the phone cannot be selected. With hearing aids and with the speaker, the app shall use the microphone of the phone.
 - While hearing aids are connected, Android offers no other Bluetooth device to an app. Then the app shall still show each connected headset and car, and use it.
@@ -268,11 +277,13 @@
 - **Trigger:** The user selects the app in the launcher of Android Auto on the car screen.
 - **Basic Flow:**
   1. The app shall show the view Conversation (UI-01) on the car screen. This is the car view.
-  2. The car view shall show the same content as the view Conversation of the phone: the state lines, the conversation entries, the device lists and the background that the user selected (REQ-017, REQ-019, REQ-029).
-  3. The car view shall have the controls of the connection, the microphone, the voice and the audio devices. Each control shall work as on the phone screen (REQ-001, REQ-002, REQ-007, REQ-010). The car view shall also have the command field with Send, and Copy and Replay at the entries (REQ-018, REQ-028).
-  4. The car view shall fill the area that Android Auto gives the app. It shall have no bar of the views.
+  2. The car view shall show the same content as the view Conversation of the phone: the status, the conversation entries and the background that the user selected (REQ-017, REQ-019, REQ-029). The entries shall have a larger text than on the phone.
+  3. The car view shall have the controls of the connection, the microphone, the voice, the audio devices, the guard and the agent chats. Each control shall work as on the phone screen (REQ-001, REQ-002, REQ-007, REQ-010, REQ-030, REQ-021). The entries shall have Replay (REQ-028). The car view shall have no command field and no Copy. It shall not offer a choice that needs a text, e.g. the name of a new workspace.
+  4. The car view shall fill the area that Android Auto gives the app. It shall have no menu with the other views.
+  5. The text and the controls shall have the same size relative to the height of the area on each car screen. The resolution and the density of the car shall not change it.
 - **Alternative Flow:**
   - The app does not run → Android Auto starts it. The app does not come to the front on the phone screen.
+  - The area is too narrow for the controls at this size → the car view shall be smaller, so that all controls show.
   - The car view needs no unlock (REQ-031).
   - While the car view is visible, the time limits have no effect (REQ-032, REQ-033, REQ-034). The car view is visible while it is on the car screen.
 
@@ -312,7 +323,7 @@
 #### REQ-038 — User settings
 
 - **Pre-condition:** The app is connected.
-- **Trigger:** The user opens the view Settings, or changes a user setting in it (UI-04).
+- **Trigger:** The user opens the view User settings, or changes a user setting in it (UI-05).
 - **Basic Flow:**
   1. The app shall read the user settings from the service and show each one with its title, its value and the mark default or own value (gustav_voice_code:REQ-202, gustav_voice_code:REQ-207).
   2. The app shall send a change to the service and show the values of the answer.
@@ -325,7 +336,7 @@
 #### REQ-039 — Change of the password
 
 - **Pre-condition:** The app is connected.
-- **Trigger:** The user enters the current password, the new password and the new password again in the view Settings (UI-04).
+- **Trigger:** The user enters the current password, the new password and the new password again in the view User settings (UI-05).
 - **Basic Flow:**
   1. The app shall send the current and the new password to the service (gustav_voice_code:REQ-201, gustav_voice_code:REQ-207).
   2. After the service accepted the change, the app shall write the new password into the local file and show that the password changed.
@@ -339,7 +350,7 @@
 
 ## User interface
 
-The views follow the principles of the user interface of the requirements of the project gustav_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has three views. A bar gives the views Conversation, Commands and Settings: at the bottom, or at the left side when the window is wider than high. The content of Commands and Settings is the same in both layouts. The app has no view of the log of the service.
+The views follow the principles of the user interface of the requirements of the project gustav_voice_code. A spoken answer is enough for each spoken action; the views help when a screen is safe to use. Each view has one purpose. The app has four views: Conversation, Commands, App settings and User settings. The menu of the view Conversation opens the other views; each of them has the button Close. In this document, "the view Settings" is the view App settings. The app has no view of the log of the service.
 
 ### UI-01 — Conversation
 
@@ -353,8 +364,11 @@ The views follow the principles of the user interface of the requirements of the
   - The keys of a hardware keyboard → the focus, the send, a new line and the cursor of the command field (REQ-036).
   - Select a device in the list → the audio uses it at once; for a device without a voice link, the app asks for the link again. Select Automatic → the automatic order. Select a microphone (REQ-010).
   - Copy, Replay and Stop at a reply or a notice (REQ-028).
+  - Guard → APP_GUARD changes to on, or from on to off (REQ-030).
+  - Chats → the agent chats of the command `chats`. Select a chat → it is the current agent chat, and the list closes. New chat → a new agent chat in the current workspace. New chat in… → the list of the workspaces; select one, or give the name of a new one → a new agent chat in it. The list closes after the change of the chat. A refusal of the service, and a call that fails, stay in the list with the reason (REQ-021; gustav_voice_code:REQ-160).
+  - Menu → the views Commands, App settings and User settings (UI-02, UI-04, UI-05), or the end of the app (REQ-041).
 - **Feedback:** The state of the connection, the sounds of the service (REQ-011), the delivery result of a typed command that waits or failed. An error tells its reason in one short sentence.
-- **Realization:** The first screen of the app, in the look of the design file. At the top a status area with the height of three status lines, also when it shows fewer lines. The first line shows the agent, its state, the phase, the chat and the workspace. The state of the agent has a bright colour for each state: idle, working, stopped, and another state or no connection. Each colour is readable on each tone of the background. The second line shows the latest action of the agent. The last line shows an error and the note of REQ-032. The error stays in one line: a long error scrolls in its line. A new line does not move the parts below the area. Below it one row with the buttons Connection, Mic and Voice, each with the icon beside the text. The button Connection shows a ring while the app connects. Below it the input list and the output list side by side. Each list shows three items, has no scrollbar and scrolls to the device in use. Below them the frame of the conversation, with the newest entry at the bottom. A reply and a notice have the icons Copy and Replay beside the text. At the bottom the command field and the button Send. The animated background fills the area of the slot of the background. When the window is wider than high, the view has columns, from left to right: the bar of the views, then the status area, the frame of the conversation and the command field one below the other, then the input list above the output list, then the buttons Connection, Mic and Voice one below the other. Each device list takes half of the height of its column and scrolls to the device in use. The frame of the conversation takes the remaining width. The sizes adapt to the size of the screen. Android Auto shows the same view on the car screen, without the bar of the views (REQ-037).
+- **Realization:** The first screen of the app, in the look of the design file. At the top a status area with the height of three lines, also when it shows fewer lines. The first line shows the state of the connection and the audio devices in use. The second line shows the agent with the model, the effort and the context fill of its chat; a value that the service does not give shows as "unknown". The third line shows the agent chat and its workspace. Below it the frame of the conversation, with the newest entry at the bottom. A reply and a notice have the icons Copy and Replay below the text. The last lines in the frame show the work: the state of the agent, the phase and the latest action, then the background tasks of the agent, and below them an error or a note, e.g. the note of REQ-032. The line of the background tasks is always there; it shows "unknown" while the service does not give them. Another line without a text takes no space. The error stays in one line: a long error scrolls in its line. The state of the agent has a bright colour for each state: idle, working, stopped, and another state or no connection. Each colour is readable on each tone of the background. Below the frame the command field and the button Send. At the bottom one bar with a round button with an icon for each of these: the connection, the microphone, the voice, the audio devices, the guard, the agent chats and the menu. Each button has a circle of dots of the same size in each state. Its colour shows the state: blue for the connection, red for the microphone and for the guard, green for the voice and for an open popup, white for a state that is off. The circle of the connection blinks while the app connects. The guard shows "auto" while the service decides. The audio devices, the agent chats and the menu open a popup above the frame. The popup hides the content behind it and has the same background as the frame of the conversation, and the other content gets darker. A touch beside the popup, the button or Back closes it. The device lists show three items, have no scrollbar and scroll to the device in use. The choice of the user has a glow around it, and the device in use has a green name. The menu has Commands, App settings, User settings and Exit application. The animated background fills the screen. When the window is wider than high, the bar is at the right side, with the buttons one below the other in the same order; the other parts keep their order at the left. In a low window, and in a narrow window with the bar at the bottom, the buttons are smaller, so that each of them is visible. Android Auto shows the car view (REQ-037): the bar is at the bottom.
 
 ### UI-02 — Commands
 
@@ -364,16 +378,25 @@ The views follow the principles of the user interface of the requirements of the
   - Select a command → the output and the choices (gustav_voice_code:REQ-057, gustav_voice_code:REQ-141, gustav_voice_code:REQ-153, gustav_voice_code:REQ-160, gustav_voice_code:REQ-188).
   - Select a choice, with a value if it needs one → the next output (gustav_voice_code:REQ-064 to gustav_voice_code:REQ-066, gustav_voice_code:REQ-189).
   - Back (`0`) → the step before.
+  - Close → the view Conversation.
 - **Feedback:** The output lines of the service. An error line of the service.
-- **Realization:** A screen of the app, with a button for each command and each choice, in the tokens of the design file.
+- **Realization:** A screen of the app, with a button for each command and each choice, in the tokens of the design file. The button Close is at the bottom, or at the right side when the window is wider than high.
 
-### UI-04 — Settings
+### UI-04 — App settings
 
-- **Purpose:** Show and change the local configuration, the user settings and the password.
-- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029). During a connection, the user settings (REQ-038).
-- **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies. Switch a device on or off; swipe a device that is not connected to remove it (REQ-010). Change or reset a user setting (REQ-038). Change the password at the service (REQ-039).
-- **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid. The result of a change at the service, or its reason.
-- **Realization:** A screen of the app, in the tokens of the design file.
+- **Purpose:** Show and change the local configuration of the app on the phone.
+- **Shows:** Each value of the configuration, with the mark default or local. The password only as set or not set (REQ-027). The reason of a value that is not valid, and of a local file that the app cannot read or write (REQ-026). The input devices and each output device that the app saw, with a check mark (REQ-010). The background (REQ-029). While the address of the service, the username or the password is missing: only these three values.
+- **Actions:** Change a value → the app writes it into the local file (REQ-025). Reset a local value → the app removes it from the local file, and the default applies. Switch a device on or off; swipe a device that is not connected to remove it (REQ-010). Close → the view Conversation.
+- **Feedback:** "Applies at the next login, also at an automatic one" after a change. The reason of a value that is not valid.
+- **Realization:** A screen of the app, in the tokens of the design file. The button Close is at the bottom, or at the right side when the window is wider than high.
+
+### UI-05 — User settings
+
+- **Purpose:** Show and change the settings of the user at the service, and the password.
+- **Shows:** During a connection, the user settings (REQ-038). Without a connection, that they need one.
+- **Actions:** Change or reset a user setting (REQ-038). Change the password at the service (REQ-039). Close → the view Conversation.
+- **Feedback:** The result of a change at the service, or its reason.
+- **Realization:** A screen of the app, in the tokens of the design file. The button Close is as in UI-04.
 
 ---
 
@@ -381,7 +404,7 @@ The views follow the principles of the user interface of the requirements of the
 
 | PRD entry | Requirements |
 | --- | --- |
-| S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-040, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, REQ-038, REQ-039, UI-01, UI-02, UI-04 |
+| S-01 | REQ-001, REQ-002, REQ-003, REQ-031, REQ-040, REQ-004, REQ-005, REQ-006, REQ-032, REQ-033, REQ-034, REQ-035, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-016, REQ-017, REQ-018, REQ-036, REQ-028, REQ-029, REQ-019, REQ-021, REQ-037, REQ-024, REQ-025, REQ-026, REQ-027, REQ-030, REQ-038, REQ-039, REQ-041, UI-01, UI-02, UI-04, UI-05 |
 | D-01 | REQ-007, REQ-008, REQ-010 |
 | D-02 | REQ-008, REQ-009, REQ-010, REQ-011 |
 | D-03 | REQ-004, REQ-006, REQ-040 |
@@ -416,6 +439,7 @@ None.
 | VOICE_IDLE_TIMEOUT | 15 | min | `voice_idle_timeout_min` | Time without a new conversation entry until the voice goes off; 1 to 60. It applies at once |
 | VOICE_OFF_TIMEOUT | 15 | min | `voice_off_timeout_min` | Time with the voice off until the app disconnects; 1 to 60. It applies at once |
 | BACKGROUND_TIME_MAX | 60 | min | `background_time_max_min` | Time in the background until the app disconnects; 1 to 240. It applies at once |
+| QUIT_WAIT | 5 | s | — | Longest wait of the exit for the end of the connection |
 | UNLOCK_VALID_TIME | 30 | min | — | Time in which a successful unlock approves each later request for the lock |
 | UNLOCK_RENEW_TIME | 12 | h | — | Time after the last unlock at which a connected app asks for the lock again |
 | START_RESTORE_WAITS | 1 | s | — | Wait before the one new try to open a voice link that did not open at the start of the audio; no try follows it |

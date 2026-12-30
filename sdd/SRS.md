@@ -199,6 +199,7 @@
 #### REQ-011 — Speech of the service
 
 - **Basic Flow:** The app shall play the audio track of the service on the audio device.
+- **Alternative Flow:** The voice is on and no call has the audio, but the app does not get the audio track that the service published for SPEECH_TRACK_MISSING_WAIT (5 s) → the app shall log in and join again one time, as REQ-004 says. The voice stays on. The track does not come after that either → the app shall stay connected and show "No audio from the service" until the track comes or the voice goes off.
 
 ## 3. Content
 
@@ -440,6 +441,7 @@ None.
 | VOICE_OFF_TIMEOUT | 15 | min | `voice_off_timeout_min` | Time with the voice off until the app disconnects; 1 to 60. It applies at once |
 | BACKGROUND_TIME_MAX | 60 | min | `background_time_max_min` | Time in the background until the app disconnects; 1 to 240. It applies at once |
 | QUIT_WAIT | 5 | s | — | Longest wait of the exit for the end of the connection |
+| SPEECH_TRACK_MISSING_WAIT | 5 | s | — | Maximum wait for the audio track that the service published, before the app joins again or shows a note |
 | UNLOCK_VALID_TIME | 30 | min | — | Time in which a successful unlock approves each later request for the lock |
 | UNLOCK_RENEW_TIME | 12 | h | — | Time after the last unlock at which a connected app asks for the lock again |
 | START_RESTORE_WAITS | 1 | s | — | Wait before the one new try to open a voice link that did not open at the start of the audio; no try follows it |

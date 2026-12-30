@@ -23,6 +23,9 @@ val SERVICE_RETURN_WAIT: Duration = 5.seconds
 /** The maximum wait for the track `speech` after the voice goes on, before the hold of the service ends anyway. */
 val SPEECH_TRACK_WAIT: Duration = 2.seconds
 
+/** The maximum wait for the track `speech` that the service published, before the app joins again or shows a note. */
+val SPEECH_TRACK_MISSING_WAIT: Duration = 5.seconds
+
 /** The number of tries of a Hello that the service does not accept yet. */
 const val HELLO_TRIES: Int = 3
 

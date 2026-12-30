@@ -117,6 +117,9 @@ interface ServiceLink {
      */
     fun setVoice(on: Boolean)
 
+    /** Tells if the service published its audio track in the room, also if the app does not get the track. */
+    fun hasServiceTrack(): Boolean
+
     /**
      * Leaves the room. The recording ends with the room. The audio of the call stays as it is for a limited
      * time: the link switches it off if no `startAudio` comes in that time.

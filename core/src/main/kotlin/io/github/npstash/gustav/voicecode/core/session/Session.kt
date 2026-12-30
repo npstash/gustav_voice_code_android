@@ -12,6 +12,7 @@ import io.github.npstash.gustav.voicecode.core.REJOIN_TIME_MAX
 import io.github.npstash.gustav.voicecode.core.REJOIN_WAIT_MAX
 import io.github.npstash.gustav.voicecode.core.SDK_RECONNECT_MAX
 import io.github.npstash.gustav.voicecode.core.SERVICE_RETURN_WAIT
+import io.github.npstash.gustav.voicecode.core.SPEECH_TRACK_MISSING_WAIT
 import io.github.npstash.gustav.voicecode.core.SPEECH_TRACK_WAIT
 import io.github.npstash.gustav.voicecode.core.config.AppConfig
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
@@ -52,6 +53,7 @@ import io.github.npstash.gustav.voicecode.core.ports.VoiceGate
 import java.util.TreeMap
 import kotlin.random.Random
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -64,6 +66,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -97,8 +100,14 @@ data class SessionEnd(
 /** The `seq` of the first content item of a load. */
 private const val FIRST_SEQ: Long = 1
 
+/** The wait between two looks for the track `speech` that the service did not publish yet. */
+private val SPEECH_TRACK_CHECK_INTERVAL: Duration = 500.milliseconds
+
 /** The message of the state while the app makes no timed try to connect. */
 const val IDLE_TEXT: String = "No connection. The app waits for the network."
+
+/** The message of the state Connected while the voice is on and the audio track of the service does not come. */
+const val NO_SPEECH_TEXT: String = "No audio from the service"
 
 sealed interface ConnectStart {
     data object Started : ConnectStart
@@ -164,6 +173,9 @@ class Session(
         /** The SDK started a reconnect and gave no event after it. */
         data object SdkReconnect : Timeout
 
+        /** The voice is on, the service published the track `speech`, and the app does not get it. */
+        data object SpeechTrack : Timeout
+
         /** The service refused a call: the user session of the app ended. */
         data object UserSession : Timeout
     }
@@ -191,6 +203,12 @@ class Session(
 
     /** True while the app gets the track `speech` of the service, as the link reports it. */
     private val speechTrack: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    /** The app joined again because the track `speech` did not come, and the track did not come since then. */
+    private var speechRejoined: Boolean = false
+
+    /** The state Connected shows that the audio of the service does not come. */
+    private var speechNote: Boolean = false
     private val helloLock: Mutex = Mutex()
     private var job: Job? = null
     private var teardown: Job? = null
@@ -477,6 +495,7 @@ class Session(
         lastLogin = null
         networkChange = null
         triesEnd = null
+        speechRejoined = false
         rejoinWait = configuration.load().config.rejoinInterval
         while (true) {
             val config: AppConfig = configuration.load().config
@@ -635,6 +654,9 @@ class Session(
         while (linkEvents.tryReceive().isSuccess) {
             // An event of the connection before is not valid for the new one.
         }
+        // The track of the room before ends without an event.
+        speechTrack.value = false
+        speechNote = false
         emptyLoads = 0
         sdkReconnecting = false
         serviceJoined = null
@@ -788,7 +810,7 @@ class Session(
             currentLoad = welcome.load
         }
         shownLoad = welcome.load
-        publishConnected(welcome = welcome, message = permissionNote)
+        publishConnected(welcome = welcome, message = connectedMessage)
         waitForLoadStart()
         if (serving != null) {
             applyMic()
@@ -821,6 +843,10 @@ class Session(
         }
         return false
     }
+
+    /** The message of the state Connected. */
+    private val connectedMessage: String?
+        get() = if (speechNote) NO_SPEECH_TEXT else permissionNote
 
     private fun publishConnected(welcome: Welcome, message: String?) {
         publish(
@@ -865,6 +891,7 @@ class Session(
                 start = false
             }
         }
+        val speechWatch: Job = launch { watchSpeechTrack() }
         serving = this
         holdSink = onHold
         while (timeouts.tryReceive().isSuccess) {
@@ -893,7 +920,49 @@ class Session(
             reconnectWait = null
             holder.cancel()
             gateWatch.cancel()
+            speechWatch.cancel()
         }
+    }
+
+    /**
+     * Reports a track `speech` that does not come while the app can play it: the SDK can wait without an end for
+     * the answer of the server to its offer, and gives no event for it.
+     */
+    private suspend fun watchSpeechTrack() {
+        combine(gate.open, mutableState, speechTrack) { open, state, playing ->
+            open && state.voiceOn && state.connection == ConnectionState.Connected && !playing
+        }.distinctUntilChanged().collectLatest { missing ->
+            if (missing) {
+                // The service publishes the track some time after the answer Welcome: the wait starts only then.
+                do {
+                    while (!link.hasServiceTrack()) {
+                        clock.wait(duration = SPEECH_TRACK_CHECK_INTERVAL)
+                    }
+                    clock.wait(duration = SPEECH_TRACK_MISSING_WAIT)
+                } while (!link.hasServiceTrack())
+                timeouts.trySend(Timeout.SpeechTrack)
+            } else if (speechNote) {
+                speechNote = false
+                if (mutableState.value.connection == ConnectionState.Connected) {
+                    publish(state = mutableState.value.copy(message = connectedMessage))
+                }
+            }
+        }
+    }
+
+    /** The first time, the app joins again. If the track does not come after that, the app only shows a note. */
+    private fun onSpeechTrackMissing(): End? {
+        if (speechTrack.value || !audible || mutableState.value.connection != ConnectionState.Connected) {
+            return null
+        }
+        if (!speechRejoined) {
+            speechRejoined = true
+            return End.Lost(reason = "the audio of the service did not come")
+        }
+        log.warning(message = "The audio of the service did not come after a new join")
+        speechNote = true
+        publish(state = mutableState.value.copy(message = connectedMessage))
+        return null
     }
 
     /** Sets the participant attributes of the app: the hold and the guard of the configuration. */
@@ -947,6 +1016,9 @@ class Session(
             is LinkEvent.TextItem -> onContent(event = event, hold = true)
             is LinkEvent.ServiceTrack -> {
                 speechTrack.value = event.playing
+                if (event.playing) {
+                    speechRejoined = false
+                }
                 log.info(message = "The audio track of the service: playing=${event.playing}")
             }
         }
@@ -997,6 +1069,7 @@ class Session(
     }
 
     private suspend fun onTimeout(timeout: Timeout): End? = when (timeout) {
+        is Timeout.SpeechTrack -> onSpeechTrackMissing()
         is Timeout.UserSession -> End.Lost(reason = "the login is not valid any more")
         is Timeout.SdkReconnect ->
             if (sdkReconnecting) End.Lost(reason = "the reconnect of the SDK did not end") else null

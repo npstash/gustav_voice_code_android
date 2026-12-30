@@ -29,6 +29,8 @@ import io.livekit.android.room.track.LocalTrackPublication
 import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.rpc.RpcError
+import io.livekit.android.util.LKLog
+import io.livekit.android.util.LoggingLevel
 import io.livekit.android.util.flow
 import java.nio.ByteBuffer
 import kotlin.time.Duration
@@ -115,6 +117,15 @@ internal class RoomLink(
     )
 
     private val loginClient: LoginClient = LoginClient()
+
+    init {
+        LiveKit.loggingLevel = LoggingLevel.WARN
+        LiveKit.logger = object : LKLog.Logger {
+            override fun log(priority: LoggingLevel, t: Throwable?, message: String) {
+                log.warning(message = "LiveKit: ${sdkLogText(message = message, error = t)}")
+            }
+        }
+    }
 
     /** The state callback of the recorder of one room. The recorder calls it on its own thread. */
     private fun recorderState(key: RoomKey): JavaAudioDeviceModule.AudioRecordStateCallback =
@@ -309,6 +320,10 @@ internal class RoomLink(
         }
     }
 
+    override fun hasServiceTrack(): Boolean =
+        joined?.room?.remoteParticipants?.get(Participant.Identity(SERVICE_IDENTITY))
+            ?.getTrackPublicationByName(SPEECH_TRACK) != null
+
     override suspend fun stopAudio() {
         audio.release()
     }
@@ -379,6 +394,9 @@ internal class RoomLink(
             is RoomEvent.TrackSubscribed -> {
                 // A subscription of the SDK while the voice is off ends at once.
                 subscribeSpeech(room = room)
+                if (!voiceOn) {
+                    return
+                }
                 RoomChange.Track(
                     identity = event.participant.identity?.value,
                     name = event.track.name,

@@ -121,6 +121,10 @@ class FakeServiceLink : ServiceLink {
 
     override suspend fun join(login: LoginResult): JoinOutcome {
         calls += "join"
+        // As the room link: a new room gives the track `speech` while the voice is on.
+        if (joinOutcome is JoinOutcome.Joined && voiceOn && reportsSpeechTrack) {
+            emit(event = LinkEvent.ServiceTrack(playing = true))
+        }
         return joinOutcome
     }
 
@@ -150,6 +154,11 @@ class FakeServiceLink : ServiceLink {
 
     /** True: the room gives no answer to a leave. */
     var leaveHangs: Boolean = false
+
+    /** The service has the track `speech` in the room. */
+    var serviceTrack: Boolean = true
+
+    override fun hasServiceTrack(): Boolean = serviceTrack
 
     override suspend fun leave() {
         calls += "leave"

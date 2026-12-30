@@ -18,6 +18,7 @@ import io.github.npstash.gustav.voicecode.core.ports.RpcMethod
 import io.github.npstash.gustav.voicecode.core.ports.RpcOutcome
 import io.github.npstash.gustav.voicecode.core.session.CallResult
 import io.github.npstash.gustav.voicecode.core.session.ConnectStart
+import io.github.npstash.gustav.voicecode.core.session.NO_SPEECH_TEXT
 import io.github.npstash.gustav.voicecode.core.session.Session
 import io.github.npstash.gustav.voicecode.core.session.SessionState
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
@@ -1591,5 +1592,135 @@ class SessionTest {
         advanceTimeBy(delayTime = 200.milliseconds)
         assertEquals(expected = "false", actual = holds().last())
         assertEquals(expected = 3, actual = holds().size)
+    }
+
+    /** Connected with the voice on, in a room that does not give the track `speech`. */
+    private fun TestScope.connectedWithoutSpeech(): Setup {
+        val setup: Setup = connected()
+        setup.app.link.content(json = Examples.catalog(seq = 1))
+        setup.session.setVoice(on = false)
+        runCurrent()
+        setup.app.link.reportsSpeechTrack = false
+        setup.session.setVoice(on = true)
+        runCurrent()
+        return setup
+    }
+
+    @Test
+    fun aMissingTrackSpeechGivesOneRejoinAndThenANote() = runTest {
+        val setup: Setup = connectedWithoutSpeech()
+        val link = setup.app.link
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT - 100.milliseconds)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+        advanceTimeBy(delayTime = 200.milliseconds)
+        assertEquals(expected = 2, actual = link.count(call = "join"))
+        assertEquals(expected = ConnectionState.Connected, actual = setup.state.connection)
+        assertTrue(actual = setup.state.voiceOn)
+        assertEquals(expected = null, actual = setup.state.message)
+
+        // The track does not come in the new room either: a note, and no other join.
+        link.content(json = Examples.catalog(seq = 1, load = link.load))
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        assertEquals(expected = NO_SPEECH_TEXT, actual = setup.state.message)
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = 2, actual = link.count(call = "join"))
+
+        // The track comes: the note goes away, and a later loss can give a join again.
+        link.emit(event = LinkEvent.ServiceTrack(playing = true))
+        runCurrent()
+        assertEquals(expected = null, actual = setup.state.message)
+        link.emit(event = LinkEvent.ServiceTrack(playing = false))
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        assertEquals(expected = 3, actual = link.count(call = "join"))
+    }
+
+    @Test
+    fun noRejoinFollowsWhileTheAppDoesNotNeedTheTrackSpeech() = runTest {
+        // The track comes in time.
+        val setup: Setup = connectedWithoutSpeech()
+        val link = setup.app.link
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT - 100.milliseconds)
+        link.emit(event = LinkEvent.ServiceTrack(playing = true))
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+
+        // The voice is off.
+        link.emit(event = LinkEvent.ServiceTrack(playing = false))
+        setup.session.setVoice(on = false)
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+
+        // A call has the audio.
+        setup.session.setVoice(on = true)
+        setup.app.gate.open.value = false
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+
+        // The service has no track in the room. It publishes one, and the app does not get it.
+        link.serviceTrack = false
+        setup.app.gate.open.value = true
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+        link.serviceTrack = true
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 600.milliseconds)
+        assertEquals(expected = 2, actual = link.count(call = "join"))
+    }
+
+    @Test
+    fun theTrackSpeechOfTheRoomBeforeDoesNotCountInANewRoom() = runTest {
+        val setup: Setup = connected()
+        val link = setup.app.link
+        link.content(json = Examples.catalog(seq = 1))
+        advanceTimeBy(delayTime = 1.minutes)
+        link.reportsSpeechTrack = false
+        link.emit(event = LinkEvent.Disconnected(reason = DisconnectReason.Other(text = "lost")))
+        runCurrent()
+        assertEquals(expected = 2, actual = link.count(call = "join"))
+        link.content(json = Examples.catalog(seq = 1, load = link.load))
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        assertEquals(expected = 3, actual = link.count(call = "join"))
+    }
+
+    @Test
+    fun theWaitForTheTrackSpeechStartsWhenTheServicePublishesIt() = runTest {
+        val setup: Setup = connected()
+        val link = setup.app.link
+        link.content(json = Examples.catalog(seq = 1))
+        setup.session.setVoice(on = false)
+        runCurrent()
+        link.reportsSpeechTrack = false
+        link.serviceTrack = false
+        setup.session.setVoice(on = true)
+
+        // The service publishes the track just before the end of the first wait, and the app gets it a short time later.
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT - 100.milliseconds)
+        link.serviceTrack = true
+        advanceTimeBy(delayTime = 1.seconds)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+        link.emit(event = LinkEvent.ServiceTrack(playing = true))
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+    }
+
+    @Test
+    fun theNoteOfTheMissingAudioStaysInANewLoadAndEndsWithTheVoice() = runTest {
+        val setup: Setup = connectedWithoutSpeech()
+        val link = setup.app.link
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        link.content(json = Examples.catalog(seq = 1, load = link.load))
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        assertEquals(expected = NO_SPEECH_TEXT, actual = setup.state.message)
+
+        // A new Hello in the same room gives a new load.
+        val load: Int = link.load
+        link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = load + 1, actual = link.load)
+        assertEquals(expected = NO_SPEECH_TEXT, actual = setup.state.message)
+
+        setup.session.setVoice(on = false)
+        runCurrent()
+        assertEquals(expected = null, actual = setup.state.message)
     }
 }

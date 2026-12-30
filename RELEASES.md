@@ -1,5 +1,13 @@
 # Releases
 
+## 0.8.1 — 2026-12-30 — cbdb2217171b
+
+### Functional changes
+- If the voice is on and the audio of the service does not come, the app connects again by itself one time. If that does not help, it shows "No audio from the service" (REQ-011).
+
+### Bug fixes
+- The replies and the replays do not stay silent until the end of the connection when the audio connection to the service gets stuck (REQ-011).
+
 ## 0.8.0 — 2026-12-29 — 01b5bf7ed070
 
 ### Functional changes

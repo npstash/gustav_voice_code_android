@@ -72,6 +72,7 @@ None.
 | REQ-010 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-010 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceLists.kt` |
 | REQ-010 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceSettings.kt` |
+| REQ-011 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-011 | App | room link | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomLink.kt` |
 | REQ-016 | App | view logic | — |
 | REQ-017 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` |

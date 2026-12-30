@@ -6,16 +6,16 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 01b5bf7ed070 + changes |
-| Version of the app | 0.8.0 |
-| Date of the test run | 2026-12-29 |
+| Commit | cbdb2217171b + changes |
+| Version of the app | 0.8.1 |
+| Date of the test run | 2026-12-30 |
 | Build | With the module `car_projection`: the library file of the Gustav Android Auto SDK 0.1.0 was present |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| JUnit (the modules `core`, `transport`, `background` and `ui`) | 299 |
+| JUnit (the modules `core`, `transport`, `background` and `ui`) | 304 |
 | pytest (the design tool) | 37 |
 
 Checks passed: 7
@@ -78,7 +78,7 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/ports/Ports.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/ports/ServiceLink.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` | 98 % |
-| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Commands.kt` | 99 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Commands.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/DeviceMemory.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Devices.kt` | 100 % |
@@ -109,6 +109,7 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/OwnRecorders.kt` | 100 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomChanges.kt` | 100 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/RoomLink.kt` | 0 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SdkLog.kt` | 100 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SendRetry.kt` | 100 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SilenceGate.kt` | 100 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SoundMeters.kt` | 100 % |

@@ -211,6 +211,7 @@ class FakeAudioDevices : AudioDevices {
 
     override val offered: MutableStateFlow<List<AudioDevice>> = MutableStateFlow(emptyList())
     override val hangUps: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
+    override val callStarts: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
     var off: Set<String> = emptySet()
 
     override fun setDisabled(deviceIds: Set<String>) {

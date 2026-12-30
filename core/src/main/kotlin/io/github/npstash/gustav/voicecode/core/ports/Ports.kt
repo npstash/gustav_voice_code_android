@@ -54,6 +54,9 @@ interface AudioDevices {
     /** One item each time the user ends the call with the button of the car or of the headset. */
     val hangUps: Flow<Unit>
 
+    /** One item each time the call of the app in the call system of Android becomes active. */
+    val callStarts: Flow<Unit>
+
     /** The devices that the app must not use. They are not in `list`. */
     fun setDisabled(deviceIds: Set<String>)
 

@@ -128,6 +128,8 @@ internal class CallAudio(
     private val mutableHangUps: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
 
     override val hangUps: SharedFlow<Unit> = mutableHangUps
+    private val mutableCallStarts: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1)
+    override val callStarts: SharedFlow<Unit> = mutableCallStarts
     private val mutableOffered: MutableStateFlow<List<AudioDevice>> = MutableStateFlow(emptyList())
     private val mutableInput: MutableStateFlow<AudioInput> = MutableStateFlow(AudioInput.Automatic)
 
@@ -424,7 +426,10 @@ internal class CallAudio(
     private fun onCall(report: CallReport) {
         val audio: Int = active?.takeIf { it.handler != null }?.audio ?: return
         when (report) {
-            is CallReport.Active -> leaveRouteToCall()
+            is CallReport.Active -> {
+                mutableCallStarts.tryEmit(Unit)
+                leaveRouteToCall()
+            }
             is CallReport.Route -> route.send(event = AudioEvent.Route(audio = audio, kind = report.kind))
             is CallReport.Refused -> route.send(event = AudioEvent.LinkState(audio = audio, report = LinkReport.Error))
             is CallReport.HungUp -> mutableHangUps.tryEmit(Unit)

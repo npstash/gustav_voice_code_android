@@ -1,5 +1,10 @@
 package io.github.npstash.gustav.voicecode
 
+import java.io.File
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.app.Application
 import android.content.Context
 import android.os.SystemClock
@@ -37,6 +42,46 @@ private class LogcatLog : AppLog {
     }
 }
 
+/**
+ * Writes each line of the log into a file of the app too: the log of the phone keeps only a short time.
+ * The file `log.txt` has a maximum size; the file `log.1.txt` holds the lines before it.
+ */
+private class FileLog(context: Context, private val log: AppLog) : AppLog {
+    private val folder: File = context.getExternalFilesDir(null) ?: context.filesDir
+    private val file = File(folder, "log.txt")
+    private val before = File(folder, "log.1.txt")
+    private val time = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+
+    override fun debug(message: String) = log.debug(message = message)
+
+    override fun info(message: String) {
+        log.info(message = message)
+        write(level = "I", message = message)
+    }
+
+    override fun warning(message: String) {
+        log.warning(message = message)
+        write(level = "W", message = message)
+    }
+
+    @Synchronized
+    private fun write(level: String, message: String) {
+        try {
+            if (file.length() > MAX_BYTES) {
+                before.delete()
+                file.renameTo(before)
+            }
+            file.appendText("${time.format(Date())} $level $message\n")
+        } catch (error: IOException) {
+            log.debug(message = "The log file is not written: $error")
+        }
+    }
+
+    private companion object {
+        const val MAX_BYTES: Long = 4L * 1024 * 1024
+    }
+}
+
 private class DeviceClock : Clock {
     override fun elapsed(): Duration = SystemClock.elapsedRealtime().milliseconds
 
@@ -47,7 +92,7 @@ private class DeviceClock : Clock {
 
 /** One object of each part for the process. It connects the ports of `core` to their implementations. */
 class AppGraph(context: Context) {
-    private val log: AppLog = LogcatLog()
+    val log: AppLog = FileLog(context = context.applicationContext, log = LogcatLog())
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val transport: Transport = Transport(context = context, log = log, scope = scope)
 
@@ -103,6 +148,6 @@ class VoiceCodeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(context = this)
-        connectProjection(core = graph.core)
+        connectProjection(core = graph.core, log = graph.log)
     }
 }

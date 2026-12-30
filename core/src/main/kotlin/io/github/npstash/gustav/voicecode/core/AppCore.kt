@@ -32,6 +32,7 @@ import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -123,6 +124,9 @@ class AppCore(ports: CorePorts, private val scope: CoroutineScope, appVersion: S
     private val meter: SoundMeter = ports.soundMeter
     private val log: AppLog = ports.log
     private val exit: AppExit = ports.appExit
+
+    /** One item each time the call of the app in the call system of Android becomes active. */
+    val callStarts: Flow<Unit> = ports.audioDevices.callStarts
 
     /** The sound that moves the background now. */
     fun sound(): SoundLevel = when (conversation.state.value.soundSource) {

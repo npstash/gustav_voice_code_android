@@ -1663,7 +1663,7 @@ class SessionTest {
         advanceTimeBy(delayTime = 1.minutes)
         assertEquals(expected = 1, actual = link.count(call = "join"))
         link.serviceTrack = true
-        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 600.milliseconds)
         assertEquals(expected = 2, actual = link.count(call = "join"))
     }
 
@@ -1680,5 +1680,47 @@ class SessionTest {
         link.content(json = Examples.catalog(seq = 1, load = link.load))
         advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
         assertEquals(expected = 3, actual = link.count(call = "join"))
+    }
+
+    @Test
+    fun theWaitForTheTrackSpeechStartsWhenTheServicePublishesIt() = runTest {
+        val setup: Setup = connected()
+        val link = setup.app.link
+        link.content(json = Examples.catalog(seq = 1))
+        setup.session.setVoice(on = false)
+        runCurrent()
+        link.reportsSpeechTrack = false
+        link.serviceTrack = false
+        setup.session.setVoice(on = true)
+
+        // The service publishes the track just before the end of the first wait, and the app gets it a short time later.
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT - 100.milliseconds)
+        link.serviceTrack = true
+        advanceTimeBy(delayTime = 1.seconds)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+        link.emit(event = LinkEvent.ServiceTrack(playing = true))
+        advanceTimeBy(delayTime = 1.minutes)
+        assertEquals(expected = 1, actual = link.count(call = "join"))
+    }
+
+    @Test
+    fun theNoteOfTheMissingAudioStaysInANewLoadAndEndsWithTheVoice() = runTest {
+        val setup: Setup = connectedWithoutSpeech()
+        val link = setup.app.link
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        link.content(json = Examples.catalog(seq = 1, load = link.load))
+        advanceTimeBy(delayTime = SPEECH_TRACK_MISSING_WAIT + 100.milliseconds)
+        assertEquals(expected = NO_SPEECH_TEXT, actual = setup.state.message)
+
+        // A new Hello in the same room gives a new load.
+        val load: Int = link.load
+        link.emit(event = LinkEvent.ServiceJoined)
+        runCurrent()
+        assertEquals(expected = load + 1, actual = link.load)
+        assertEquals(expected = NO_SPEECH_TEXT, actual = setup.state.message)
+
+        setup.session.setVoice(on = false)
+        runCurrent()
+        assertEquals(expected = null, actual = setup.state.message)
     }
 }

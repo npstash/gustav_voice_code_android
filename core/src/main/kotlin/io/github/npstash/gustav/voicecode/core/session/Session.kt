@@ -53,6 +53,7 @@ import io.github.npstash.gustav.voicecode.core.ports.VoiceGate
 import java.util.TreeMap
 import kotlin.random.Random
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -98,6 +99,9 @@ data class SessionEnd(
 
 /** The `seq` of the first content item of a load. */
 private const val FIRST_SEQ: Long = 1
+
+/** The wait between two looks for the track `speech` that the service did not publish yet. */
+private val SPEECH_TRACK_CHECK_INTERVAL: Duration = 500.milliseconds
 
 /** The message of the state while the app makes no timed try to connect. */
 const val IDLE_TEXT: String = "No connection. The app waits for the network."
@@ -202,6 +206,9 @@ class Session(
 
     /** The app joined again because the track `speech` did not come, and the track did not come since then. */
     private var speechRejoined: Boolean = false
+
+    /** The state Connected shows that the audio of the service does not come. */
+    private var speechNote: Boolean = false
     private val helloLock: Mutex = Mutex()
     private var job: Job? = null
     private var teardown: Job? = null
@@ -649,6 +656,7 @@ class Session(
         }
         // The track of the room before ends without an event.
         speechTrack.value = false
+        speechNote = false
         emptyLoads = 0
         sdkReconnecting = false
         serviceJoined = null
@@ -802,7 +810,7 @@ class Session(
             currentLoad = welcome.load
         }
         shownLoad = welcome.load
-        publishConnected(welcome = welcome, message = permissionNote)
+        publishConnected(welcome = welcome, message = connectedMessage)
         waitForLoadStart()
         if (serving != null) {
             applyMic()
@@ -835,6 +843,10 @@ class Session(
         }
         return false
     }
+
+    /** The message of the state Connected. */
+    private val connectedMessage: String?
+        get() = if (speechNote) NO_SPEECH_TEXT else permissionNote
 
     private fun publishConnected(welcome: Welcome, message: String?) {
         publish(
@@ -921,12 +933,19 @@ class Session(
             open && state.voiceOn && state.connection == ConnectionState.Connected && !playing
         }.distinctUntilChanged().collectLatest { missing ->
             if (missing) {
+                // The service publishes the track some time after the answer Welcome: the wait starts only then.
                 do {
+                    while (!link.hasServiceTrack()) {
+                        clock.wait(duration = SPEECH_TRACK_CHECK_INTERVAL)
+                    }
                     clock.wait(duration = SPEECH_TRACK_MISSING_WAIT)
                 } while (!link.hasServiceTrack())
                 timeouts.trySend(Timeout.SpeechTrack)
-            } else if (mutableState.value.connection == ConnectionState.Connected && mutableState.value.message == NO_SPEECH_TEXT) {
-                publish(state = mutableState.value.copy(message = permissionNote))
+            } else if (speechNote) {
+                speechNote = false
+                if (mutableState.value.connection == ConnectionState.Connected) {
+                    publish(state = mutableState.value.copy(message = connectedMessage))
+                }
             }
         }
     }
@@ -941,7 +960,8 @@ class Session(
             return End.Lost(reason = "the audio of the service did not come")
         }
         log.warning(message = "The audio of the service did not come after a new join")
-        publish(state = mutableState.value.copy(message = NO_SPEECH_TEXT))
+        speechNote = true
+        publish(state = mutableState.value.copy(message = connectedMessage))
         return null
     }
 

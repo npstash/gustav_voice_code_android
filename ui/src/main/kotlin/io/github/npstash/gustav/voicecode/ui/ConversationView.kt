@@ -269,6 +269,7 @@ private fun MainPart(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     canCopy = !car,
                     scale = if (car) Design.Car.entryScale else 1f,
+                    textScale = if (car) Design.Car.bubbleTextScale else 1f,
                     reach = settings.highlightReach,
                     elapsed = elapsed,
                 ) {

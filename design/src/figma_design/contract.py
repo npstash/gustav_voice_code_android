@@ -174,6 +174,8 @@ def rules() -> list[Rule]:
                        use="the largest height of the chats"))
     result.append(Rule(token="text.carEntry.size", address=f"{PAGE_TOKENS} > text/carEntry", prop=Prop.FONT_SIZE,
                        use="the text size of a reply on the screen of a car: each entry grows by the same factor"))
+    result.append(Rule(token="text.carBubble.size", address=f"{PAGE_TOKENS} > text/carBubble", prop=Prop.FONT_SIZE,
+                       use="the text size of the text of a bubble on the screen of a car"))
     result += _box(token="highlight", address=f"{PAGE_TOKENS} > highlight/peak", use="the peak of the highlight of the spoken words",
                    props=[Prop.FILL, Prop.STROKE, Prop.STROKE_WIDTH])
 

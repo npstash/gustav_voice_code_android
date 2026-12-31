@@ -82,6 +82,9 @@ object Design {
 
         /** The size of the entries as a multiple of their size on the phone. */
         val entryScale: Float = Tokens.textCarEntrySize / Tokens.bubbleReplyTextSize
+
+        /** The size of the text of a bubble as a multiple of its size in an entry of the car. */
+        val bubbleTextScale: Float = Tokens.textCarBubbleSize / Tokens.textCarEntrySize
     }
 
     object Status {

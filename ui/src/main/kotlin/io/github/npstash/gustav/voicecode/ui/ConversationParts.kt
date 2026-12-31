@@ -62,6 +62,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.isSpecified
 import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
@@ -97,7 +98,7 @@ private const val READING_LINE: Float = 1f / 3f
 
 /**
  * The entries of the conversation in their frame, with the footer below them. `scale` gives the size of the entries
- * and of the footer. The spoken words of the speech of the state get the highlight with `reach` characters on each
+ * and of the footer; `textScale` makes the text of each bubble larger by one more factor. The spoken words of the speech of the state get the highlight with `reach` characters on each
  * side of its peak; `elapsed` gives the time of the clock of the app.
  */
 @Composable
@@ -107,6 +108,7 @@ internal fun Entries(
     modifier: Modifier,
     canCopy: Boolean,
     scale: Float,
+    textScale: Float,
     reach: Int,
     elapsed: () -> Duration,
     footer: @Composable () -> Unit,
@@ -246,6 +248,7 @@ internal fun Entries(
                             state = state,
                             onAction = onAction,
                             canCopy = canCopy,
+                            textScale = textScale,
                             highlight = if (index == spokenIndex) highlight else null,
                             textPlace = if (index == spokenIndex) textPlace else null,
                         )
@@ -273,11 +276,21 @@ private fun EntryRow(
     state: ConversationState,
     onAction: (ConversationAction) -> Unit,
     canCopy: Boolean,
+    textScale: Float,
     highlight: TextHighlight?,
     textPlace: TextPlace?,
 ) {
     val fromUser: Boolean = entry.kind == EntryKind.Spoken || entry.kind == EntryKind.Typed
     val look: Design.BubbleLook = Design.Bubble.look(kind = bubbleKind(kind = entry.kind))
+    // The text of the bubble can be larger than the rest of the entry, e.g. in a car.
+    val bodyText: TextStyle = if (textScale == 1f) {
+        look.text
+    } else {
+        look.text.copy(
+            fontSize = look.text.fontSize * textScale,
+            lineHeight = if (look.text.lineHeight.isSpecified) look.text.lineHeight * textScale else look.text.lineHeight,
+        )
+    }
     val alignment: Alignment = when {
         entry.kind == EntryKind.Notice || entry.kind == EntryKind.Unknown -> Alignment.Center
         fromUser -> Alignment.CenterEnd
@@ -312,9 +325,9 @@ private fun EntryRow(
                             textPlace.height = coordinates.size.height.toFloat()
                         }
                     }
-                    MarkdownText(text = entry.text, style = look.text, modifier = place, highlight = highlight)
+                    MarkdownText(text = entry.text, style = bodyText, modifier = place, highlight = highlight)
                 } else {
-                    Text(text = entry.text, style = look.text)
+                    Text(text = entry.text, style = bodyText)
                 }
                 val original: String? = entry.original
                 if (original != null && original != entry.text) {

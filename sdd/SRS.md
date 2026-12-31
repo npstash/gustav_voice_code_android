@@ -249,7 +249,7 @@
 
 - **Trigger:** The service speaks a reply or a notice, also a replay (REQ-028), and gives the times of its words (gustav_voice_code:REQ-198).
 - **Basic Flow:**
-  1. The app shall start the time of the words one time: at the first sound of the speech of the service after the first word times of the entry came. A later sentence, and word times that come late, shall not start the time again.
+  1. The app shall start the time of the words one time: at the first sound of the speech of the service that starts at most SOUND_EARLY_MAX (1 s) before the first word times of the entry came, or after them. A later sentence, and word times that come late, shall not start the time again.
   2. The app shall show a highlight on the text of the entry around a peak. In a word, the peak shall move through its letters at an even pace from the start to the end of the word. In the pause between two words, the peak shall cross the spaces and the punctuation between them. The peak shall move smoothly from letter to letter, not from word to word.
   3. The highlight shall have a smooth bell shape around the peak, with HIGHLIGHT_REACH (8 letters) on each side. Spaces count as letters. At the peak, the text shall have the colour and the glow of the highlight of the design file. Along the bell, the colour and the glow shall fade to the usual colour of the text, with no glow at the edges.
   4. At the start and at the end of the text, the highlight shall be as if the missing letters were there: the text cuts it.
@@ -304,7 +304,7 @@
 - **Trigger:** The user selects the app in the launcher of Android Auto on the car screen.
 - **Basic Flow:**
   1. The app shall show the view Conversation (UI-01) on the car screen. This is the car view.
-  2. The car view shall show the same content as the view Conversation of the phone: the status, the conversation entries, the highlight of the spoken words and the background that the user selected (REQ-017, REQ-019, REQ-042, REQ-043, REQ-029). The entries shall have a larger text than on the phone.
+  2. The car view shall show the same content as the view Conversation of the phone: the status, the conversation entries, the highlight of the spoken words and the background that the user selected (REQ-017, REQ-019, REQ-042, REQ-043, REQ-029). The entries shall be larger than on the phone, and the text of a bubble shall be larger again than the rest of its entry.
   3. The car view shall have the controls of the connection, the microphone, the voice, the audio devices, the guard and the agent chats. Each control shall work as on the phone screen (REQ-001, REQ-002, REQ-007, REQ-010, REQ-030, REQ-021). The entries shall have Replay (REQ-028). The car view shall have no command field and no Copy. It shall not offer a choice that needs a text, e.g. the name of a new workspace.
   4. The car view shall fill the area that Android Auto gives the app. It shall have no menu with the other views.
   5. The text and the controls shall have the same size relative to the height of the area on each car screen. The resolution and the density of the car shall not change it.
@@ -467,6 +467,7 @@ None.
 | VOICE_OFF_TIMEOUT | 15 | min | `voice_off_timeout_min` | Time with the voice off until the app disconnects; 1 to 60. It applies at once |
 | BACKGROUND_TIME_MAX | 60 | min | `background_time_max_min` | Time in the background until the app disconnects; 1 to 240. It applies at once |
 | HIGHLIGHT_REACH | 8 | letters | `highlight_reach_letters` | Width of the highlight of the spoken words on each side of its peak, with the spaces; 1 to 30. It applies at once |
+| SOUND_EARLY_MAX | 1 | s | — | Longest time by which the first sound of a speech can start before its first word times, and still start the time of the words |
 | READING_LINE | 1/3 | of the height of the frame | — | Place of the line that the speech reads, while the text of a high bubble scrolls |
 | QUIT_WAIT | 5 | s | — | Longest wait of the exit for the end of the connection |
 | SPEECH_TRACK_MISSING_WAIT | 5 | s | — | Maximum wait for the audio track that the service published, before the app joins again or shows a note |

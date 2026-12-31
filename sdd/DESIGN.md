@@ -742,7 +742,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `tone`, `soundSource` | Made from the other fields: the colour of the background and the sound that moves it (REQ-029) |
 | `canSend` | A typed command can go out now |
 | `load` | The load of the content: the load of the last change `Connected` |
-| `speech` | The speech of a reply, a notice or a replay whose words the view highlights: the ID of its entry, the word times that came, and the time of its first sound; or null (REQ-042). The first `speech_timing` of an entry starts it; the first start of the sound of the service after it gives the time, one time. Words of another entry, or words that start before the start of the last known word, start a new speech, e.g. a replay. The end of the phase Speaking removes a speech that has its first sound |
+| `speech` | The speech of a reply, a notice or a replay whose words the view highlights: the ID of its entry, the word times that came, and the time of its first sound; or null (REQ-042). The first `speech_timing` of an entry starts it; the first start of the sound of the service from SOUND_EARLY_MAX (1 s) before it gives the time, one time. Words of another entry, or words that start before the start of the last known word, start a new speech, e.g. a replay. The end of the phase Speaking removes a speech that has its first sound |
 
 | Action | Effect |
 | --- | --- |
@@ -1443,6 +1443,7 @@ A path names a layer from its page. `>` separates two layers. `[name=value]` sel
 | Tokens | `opacity/disabled`, `opacity/behindPopup` | The layer opacity of a part that the user cannot use now, and of the content behind an open popup |
 | Tokens | `size/dot`, `size/popupMax` | The side of a dot of a circle or of a glow; the largest width of a popup and the largest height of the chats |
 | Tokens | `text/carEntry` | The text size of a reply on the screen of a car. Each entry grows by the same factor |
+| Tokens | `text/carBubble` | The text size of the text of a bubble on the screen of a car. Only this text grows by the factor of this size to `text/carEntry` |
 | Tokens | `highlight/peak` | The fill: the colour of the spoken text at the peak of the highlight. The glow: the colour and the reach of the glow at the peak (REQ-042) |
 | Components | `RoundButton[circle=white\|blue\|red\|green]` with `circle`; `circle=white` also with `icon` | A round button: the colour of each circle, from a radial gradient. From `circle=white` also the touch size, the size of the circle, the opaque part in its middle, and the size and the colour of the icon |
 | Components | `Popup` | The popups of the chats and of the menu: fill, glow, corners, padding; the width of the menu |

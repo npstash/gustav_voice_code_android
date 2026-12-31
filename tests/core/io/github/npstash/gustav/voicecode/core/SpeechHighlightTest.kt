@@ -42,15 +42,13 @@ class SpeechHighlightTest {
         app.link.content(json = Examples.state(seq = 2, state = "Speaking"))
         runCurrent()
         assertNull(app.speech())
-        advanceTimeBy(1_000)
-        // A sound before the words is the sound of something else.
-        sound(app = app, at = app.clock.elapsed() - 10.milliseconds)
+        advanceTimeBy(5_000)
+        // A sound more than SOUND_EARLY_MAX before the words is the sound of something else.
+        sound(app = app, at = app.clock.elapsed() - 1_100.milliseconds)
         app.link.content(json = Examples.speechTiming(seq = 3, entry = 5))
         runCurrent()
         val came: Duration = app.clock.elapsed()
         assertEquals(expected = 5L, actual = app.speech()?.entryId)
-        assertNull(app.speech()?.startedAt)
-        sound(app = app, at = came - 1.milliseconds)
         assertNull(app.speech()?.startedAt)
 
         advanceTimeBy(120)
@@ -68,6 +66,37 @@ class SpeechHighlightTest {
         assertNotNull(speech)
         assertEquals(expected = listOf(0, 180, 700, 900), actual = speech.words.map { it.startMs })
         assertEquals(expected = came + 120.milliseconds, actual = speech.startedAt)
+    }
+
+    @Test
+    fun aSoundUpTo1sBeforeTheFirstWordsStartsTheTime() = runTest {
+        val app: TestApp = connected()
+        app.link.content(json = Examples.entry(seq = 1, id = 5))
+        runCurrent()
+        advanceTimeBy(5_000)
+        val sound: Duration = app.clock.elapsed()
+        sound(app = app, at = sound)
+        advanceTimeBy(900)
+        app.link.content(json = Examples.speechTiming(seq = 2, entry = 5))
+        runCurrent()
+        assertEquals(expected = sound, actual = app.speech()?.startedAt)
+    }
+
+    @Test
+    fun aSoundMoreThan1sBeforeTheFirstWordsDoesNotCountAndTheNextStartAfterThemDoes() = runTest {
+        val app: TestApp = connected()
+        app.link.content(json = Examples.entry(seq = 1, id = 5))
+        runCurrent()
+        advanceTimeBy(5_000)
+        sound(app = app, at = app.clock.elapsed())
+        advanceTimeBy(1_100)
+        app.link.content(json = Examples.speechTiming(seq = 2, entry = 5))
+        runCurrent()
+        assertNull(app.speech()?.startedAt)
+        advanceTimeBy(50)
+        val next: Duration = app.clock.elapsed()
+        sound(app = app, at = next)
+        assertEquals(expected = next, actual = app.speech()?.startedAt)
     }
 
     @Test

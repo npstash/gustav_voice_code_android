@@ -434,6 +434,11 @@ def _row(name: str, token: Box) -> Box:
     return Box(name=name, axis=Axis.ROW, gap=12, counter_align=Align.CENTER, children=[token, _caption(content=token.name)])
 
 
+def car_bubble_style() -> Box:
+    """The text style of the text of a bubble on the screen of a car."""
+    return text(name="text/carBubble", content="carBubble 33", size=33, color=WHITE)
+
+
 def highlight_section() -> Box:
     """The section of the page Tokens with the peak of the highlight: its fill and its glow."""
     peak: Box = Box(name="highlight/peak", width=48, height=32, fill=HIGHLIGHT, radius=6, glow=HIGHLIGHT_GLOW, glow_reach=HIGHLIGHT_GLOW_REACH)
@@ -454,6 +459,7 @@ def tokens_page() -> Box:
     styles: list[Box] = [text(name=f"text/{name}", content=f"{name} {int(size)}", size=size, style=style, color=WHITE)
                          for name, (size, style) in TEXT_STYLES.items()]
     styles.append(text(name="text/carEntry", content="carEntry 22", size=22, color=WHITE))
+    styles.append(car_bubble_style())
     opacities: list[Box] = [_row(name=f"opacity {name}", token=Box(name=f"opacity/{name}", width=48, height=32, fill=THEME["primary"], opacity=value))
                             for name, value in {"disabled": 0.5, "behindPopup": BEHIND_POPUP}.items()]
     sheet: Box = Box(name="Tokens", axis=Axis.ROW, gap=48, padding=(32, 32, 32, 32), fill="#101418", position=(0, 0),

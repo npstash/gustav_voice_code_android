@@ -41,7 +41,7 @@ cmdline_sha256="7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee
 wrapper_sha256="7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172"
 # The library file of the Gustav Android Auto SDK that a release holds.
 sdk_version="0.2.0"
-sdk_sha256="9d620fdb4fdc19e2cb2bd1fe68d9f17ffa2184fc0229bb749d8ef418eab5a57c"
+sdk_sha256="3c305044e5a6f8b654773c683a331413ec80d6113b3f836bbbcd69648cd1a2b8"
 sdk_packages=("platforms;android-36" "build-tools;36.1.0" "platform-tools")
 
 if [[ -f "$assets/local.env" ]]; then

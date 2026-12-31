@@ -7,13 +7,14 @@ import android.os.Looper
 import android.os.SystemClock
 import io.github.npstash.gustav.aauto.ProjectionException
 import io.github.npstash.gustav.aauto.ScreenSession
+import io.github.npstash.gustav.aauto.ScreenState
 import io.github.npstash.gustav.voicecode.core.ports.AppLog
 
 /** The car view lost the front a maximum of this time before the call became active: the call took the front. */
-private const val LOSS_BEFORE_CALL_MILLIS: Long = 2_000
+private const val LOSS_BEFORE_CALL_MILLIS: Long = 500
 
 /** The car view lost the front a maximum of this time after the call became active: the call took the front. */
-private const val LOSS_AFTER_CALL_MILLIS: Long = 5_000
+private const val LOSS_AFTER_CALL_MILLIS: Long = 1_000
 
 /** Android Auto gets this time to show its view of the call before a request, and to obey a request. */
 private const val REQUEST_DELAY_MILLIS: Long = 2_000
@@ -27,17 +28,24 @@ private const val REQUEST_COUNT: Int = 2
  * All functions run on the main thread.
  */
 internal class ScreenReturn(private val log: AppLog) {
-    private class Loss(val session: ScreenSession, val time: Long)
-
     private val handler: Handler = Handler(Looper.getMainLooper())
+
+    /** The sessions of the screens that the host did not destroy. A request goes through one of them. */
+    private val sessions: MutableSet<ScreenSession> = mutableSetOf()
     private var front: ScreenSession? = null
-    private var loss: Loss? = null
+    private var lossTime: Long? = null
     private var callStart: Long? = null
 
-    /** The screen of [session] is in front. */
+    /** The host made the screen of [session]. */
+    fun onCreated(session: ScreenSession) {
+        sessions.add(session)
+    }
+
+    /** The screen of [session] is in front: no request is necessary. */
     fun onFront(session: ScreenSession) {
         front = session
-        loss = null
+        lossTime = null
+        handler.removeCallbacksAndMessages(null)
     }
 
     /** The screen of [session] is not in front. */
@@ -46,19 +54,14 @@ internal class ScreenReturn(private val log: AppLog) {
             return
         }
         front = null
-        loss = Loss(session = session, time = SystemClock.elapsedRealtime())
+        lossTime = SystemClock.elapsedRealtime()
         check()
     }
 
     /** The host destroyed the screen of [session]: it takes no request. */
     fun onGone(session: ScreenSession) {
-        if (front === session) {
-            front = null
-        }
-        if (loss?.session === session) {
-            log.info(message = "The car view lost the front and Android Auto destroyed it: no request brings it back")
-            loss = null
-        }
+        sessions.remove(session)
+        onFrontLost(session = session)
     }
 
     /** The call of the app is active. */
@@ -67,26 +70,41 @@ internal class ScreenReturn(private val log: AppLog) {
         check()
     }
 
+    /** The host is gone: it tells no screen. */
+    fun reset() {
+        sessions.clear()
+        front = null
+        lossTime = null
+        callStart = null
+        handler.removeCallbacksAndMessages(null)
+    }
+
     private fun check() {
         val start: Long = callStart ?: return
-        val lost: Loss = loss ?: return
-        if (lost.time - start !in -LOSS_BEFORE_CALL_MILLIS..LOSS_AFTER_CALL_MILLIS) {
+        val lost: Long = lossTime ?: return
+        if (lost - start > LOSS_AFTER_CALL_MILLIS) {
+            callStart = null
+            return
+        }
+        if (lost - start < -LOSS_BEFORE_CALL_MILLIS) {
             return
         }
         callStart = null
-        loss = null
-        log.info(message = "The car view lost the front ${lost.time - start} ms after the start of the call")
-        ask(session = lost.session, requests = REQUEST_COUNT)
+        lossTime = null
+        log.info(message = "The car view lost the front ${lost - start} ms after the start of the call")
+        handler.removeCallbacksAndMessages(null)
+        ask(requests = REQUEST_COUNT)
     }
 
-    private fun ask(session: ScreenSession, requests: Int) {
+    private fun ask(requests: Int) {
         handler.postDelayed({
-            if (front != null) {
-                log.info(message = "The car view is in front again")
-                return@postDelayed
-            }
             if (requests == 0) {
                 log.warning(message = "The car view is not in front after $REQUEST_COUNT requests")
+                return@postDelayed
+            }
+            val session: ScreenSession? = sessions.firstOrNull { it.state != ScreenState.DESTROYED }
+            if (session == null) {
+                log.info(message = "Android Auto destroyed the car view: no request brings it back")
                 return@postDelayed
             }
             val intent: Intent = Intent(Intent.ACTION_MAIN)
@@ -97,7 +115,7 @@ internal class ScreenReturn(private val log: AppLog) {
             } catch (error: ProjectionException) {
                 log.warning(message = "Android Auto did not take the request for the car view: $error")
             }
-            ask(session = session, requests = requests - 1)
+            ask(requests = requests - 1)
         }, REQUEST_DELAY_MILLIS)
     }
 }

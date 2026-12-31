@@ -93,6 +93,7 @@ class ProjectionCarScreen : CarScreen() {
             )
         }
         session.setContent(view)
+        screenReturn.onCreated(session = session)
         session.addObserver(
             object : ScreenObserver {
                 override fun onStateChanged(state: ScreenState) {

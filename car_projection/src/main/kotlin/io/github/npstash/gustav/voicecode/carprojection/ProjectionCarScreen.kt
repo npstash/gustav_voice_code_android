@@ -94,20 +94,27 @@ class ProjectionCarScreen : CarScreen() {
             )
         }
         session.setContent(view)
+        screenReturn.onCreated(session = session)
         session.addObserver(
             object : ScreenObserver {
                 override fun onStateChanged(state: ScreenState) {
                     when (state) {
                         ScreenState.CREATED -> {
+                            screenReturn.onFrontLost(session = session)
                             visibleScreens.hide(screen = this@ProjectionCarScreen)
                             owner.moveTo(state = Lifecycle.State.CREATED)
                         }
                         ScreenState.STARTED -> {
+                            screenReturn.onFrontLost(session = session)
                             owner.moveTo(state = Lifecycle.State.STARTED)
                             visibleScreens.show(screen = this@ProjectionCarScreen)
                         }
-                        ScreenState.RESUMED -> owner.moveTo(state = Lifecycle.State.RESUMED)
+                        ScreenState.RESUMED -> {
+                            owner.moveTo(state = Lifecycle.State.RESUMED)
+                            screenReturn.onFront(session = session)
+                        }
                         ScreenState.DESTROYED -> {
+                            screenReturn.onGone(session = session)
                             visibleScreens.hide(screen = this@ProjectionCarScreen)
                             owner.moveTo(state = Lifecycle.State.DESTROYED)
                         }

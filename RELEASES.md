@@ -1,5 +1,12 @@
 # Releases
 
+## 0.9.1 — 2026-12-31 — 5c6326b3085e
+
+### Functional changes
+- When the voice goes on in the car and Android Auto shows its view of the call in place of the car view, the car view comes back to the front by itself (REQ-037).
+- App, car projection, Android Auto: the app asks Android Auto to start the car screen again.
+- App, core, `AppLog`: the app keeps the info lines and the warning lines of its log in the file `log.txt` in its folder on the phone.
+
 ## 0.9.0 — 2026-12-31 — 97b1ed2fb9f5
 
 ### Functional changes

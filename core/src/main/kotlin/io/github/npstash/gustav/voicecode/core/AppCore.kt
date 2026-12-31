@@ -33,6 +33,7 @@ import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -130,6 +131,9 @@ class AppCore(ports: CorePorts, private val scope: CoroutineScope, appVersion: S
 
     /** The time of the clock of the app now: the view compares it with the start of a speech. */
     fun elapsed(): Duration = clock.elapsed()
+
+    /** One item each time the call of the app in the call system of Android becomes active. */
+    val callStarts: Flow<Unit> = ports.audioDevices.callStarts
 
     /** The sound that moves the background now. */
     fun sound(): SoundLevel = when (conversation.state.value.soundSource) {

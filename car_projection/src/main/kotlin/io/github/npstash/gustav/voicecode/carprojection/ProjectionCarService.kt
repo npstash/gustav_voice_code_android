@@ -18,6 +18,7 @@ class ProjectionCarService : ProjectionService() {
     override fun onDestroy() {
         super.onDestroy()
         visibleScreens.clear()
+        screenReturn.reset()
     }
 
     override fun onHostConnectionFailed(error: ProjectionException) {

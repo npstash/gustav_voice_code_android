@@ -109,6 +109,7 @@ None.
 | REQ-037 | App | car service | `car_projection` |
 | REQ-037 | App | car screen | `car_projection` |
 | REQ-037 | App | wiring | `app/src/projection` |
+| REQ-037 | App | audio devices | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/CallAudio.kt` |
 | REQ-037 | App | entry | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` |
 | REQ-037 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationView.kt` |
 | REQ-037 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` |

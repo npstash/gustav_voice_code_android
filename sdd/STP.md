@@ -357,6 +357,7 @@ Preconditions: as M-01; the library file of the projection view is in `.local_as
 9. Open another app on the car screen, then HoViCo. Expected: the view shows the current state, and the connection stays.
 10. Open HoViCo on the phone. Expected: the prompt of the lock shows; after the unlock the connection stays.
 11. Repeat step 2 in the Desktop Head Unit with 800x480, 1280x720 and 1920x1080, each at 160 dpi. Expected: the text and the buttons take the same part of the height.
+12. In the car, with the car as the output device and HoViCo on the car screen, switch the voice off and on. Expected: Android Auto shows its view of the call for a few seconds; then the car view shows again by itself.
 
 ### M-23 — Car view with a locked phone
 

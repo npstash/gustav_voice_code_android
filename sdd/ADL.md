@@ -352,3 +352,5 @@
 - 20261231-11 Opus-5.5/Nestor 3d405834a1ff Before the start of the first word, the peak of the highlight waits at the first word
 - 20261231-12 Opus-5.5/Nestor 3d405834a1ff A link that the Markdown renderer draws itself, e.g. an autolink or a reference link, gets no highlight and counts as a gap
 - 20261231-13 Opus-5.5/Nestor 3d405834a1ff A scroll of the user stops only the scroll that follows the speech and the move to the newest entry after the end of the speech; without a speech a new entry moves the list as before
+- 20261231-14 Fable-5.2/Nestor 282285039f9d Each headset and each car keeps the call in the call system; when the call takes the front of the car screen from the car view, the app asks Android Auto to show the car view again
+- 20261231-15 Fable-5.2/Nestor 282285039f9d The app writes the info lines and the warning lines of its log also into a file in its folder for external files

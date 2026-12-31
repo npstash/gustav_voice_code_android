@@ -312,6 +312,7 @@
   - The app does not run → Android Auto starts it. The app does not come to the front on the phone screen.
   - The area is too narrow for the controls at this size → the car view shall be smaller, so that all controls show.
   - The car view needs no unlock (REQ-031).
+  - The call of the app starts (REQ-010) while the car view is in front, and Android Auto shows its own view of the call → the app shall ask Android Auto to show the car view again. The app shall not ask when the car view was not in front at the start of the call.
   - While the car view is visible, the time limits have no effect (REQ-032, REQ-033, REQ-034). The car view is visible while it is on the car screen.
 
 ## 4. Configuration

@@ -100,6 +100,84 @@ class SpeechHighlightTest {
     }
 
     @Test
+    fun theNewestSoundBeforeTheWordsIsTheStartAndASoundOfAnotherSpeechDoesNotCount() = runTest {
+        val app: TestApp = connected()
+        app.link.content(json = Examples.entry(seq = 1, id = 5))
+        app.link.content(json = Examples.speechTiming(seq = 2, entry = 5))
+        app.link.content(json = Examples.state(seq = 3, state = "Speaking"))
+        runCurrent()
+        sound(app = app, at = app.clock.elapsed())
+        assertNotNull(app.speech()?.startedAt)
+        // The speech of entry 5 plays: its sound starts are no starts of the next speech.
+        advanceTimeBy(5_000)
+        sound(app = app, at = app.clock.elapsed())
+        advanceTimeBy(500)
+        app.link.content(json = Examples.entry(seq = 4, id = 6))
+        app.link.content(json = Examples.speechTiming(seq = 5, entry = 6, words = sentence2))
+        runCurrent()
+        assertEquals(expected = 6L, actual = app.speech()?.entryId)
+        assertNull(app.speech()?.startedAt)
+        // Without a speech that plays, the newest start in the window before the words counts.
+        app.link.content(json = Examples.state(seq = 6, state = "Working"))
+        runCurrent()
+        advanceTimeBy(5_000)
+        sound(app = app, at = app.clock.elapsed())
+        advanceTimeBy(300)
+        val newest: Duration = app.clock.elapsed()
+        sound(app = app, at = newest)
+        advanceTimeBy(400)
+        app.link.content(json = Examples.speechTiming(seq = 7, entry = 6))
+        runCurrent()
+        assertEquals(expected = newest, actual = app.speech()?.startedAt)
+    }
+
+    @Test
+    fun aSpeechWithoutItsSoundEndsWithThePhaseSpeakingAndWithAnotherEntry() = runTest {
+        val app: TestApp = connected()
+        app.link.content(json = Examples.entry(seq = 1, id = 5))
+        app.link.content(json = Examples.state(seq = 2, state = "Speaking"))
+        app.link.content(json = Examples.speechTiming(seq = 3, entry = 5))
+        runCurrent()
+        assertNotNull(app.speech())
+        app.link.content(json = Examples.state(seq = 4, state = "Listening"))
+        runCurrent()
+        assertNull(app.speech())
+        // A later sound does not wake it.
+        advanceTimeBy(5_000)
+        sound(app = app, at = app.clock.elapsed())
+        assertNull(app.speech())
+
+        advanceTimeBy(2_000)
+        app.link.content(json = Examples.speechTiming(seq = 5, entry = 5))
+        runCurrent()
+        assertNotNull(app.speech())
+        app.link.content(json = Examples.entry(seq = 6, kind = "spoken", id = 7))
+        runCurrent()
+        assertNull(app.speech())
+        // An entry with the same ID keeps it.
+        app.link.content(json = Examples.speechTiming(seq = 7, entry = 7))
+        app.link.content(json = Examples.entry(seq = 8, id = 7))
+        runCurrent()
+        assertEquals(expected = 7L, actual = app.speech()?.entryId)
+    }
+
+    @Test
+    fun aReplayOfAnEntryWithOneWordStartsANewSpeech() = runTest {
+        val app: TestApp = connected()
+        val one: List<String> = listOf(Examples.word(start = 0, end = 3, startMs = 0, endMs = 180))
+        app.link.content(json = Examples.entry(seq = 1, text = "Yes", id = 5))
+        app.link.content(json = Examples.speechTiming(seq = 2, entry = 5, words = one))
+        runCurrent()
+        sound(app = app, at = app.clock.elapsed())
+        assertNotNull(app.speech()?.startedAt)
+        advanceTimeBy(5_000)
+        app.link.content(json = Examples.speechTiming(seq = 3, entry = 5, words = one))
+        runCurrent()
+        assertNull(app.speech()?.startedAt)
+        assertEquals(expected = 1, actual = app.speech()?.words?.size)
+    }
+
+    @Test
     fun theEndOfThePhaseSpeakingEndsTheHighlightAtOnce() = runTest {
         val app: TestApp = connected()
         app.link.content(json = Examples.entry(seq = 1, id = 5))

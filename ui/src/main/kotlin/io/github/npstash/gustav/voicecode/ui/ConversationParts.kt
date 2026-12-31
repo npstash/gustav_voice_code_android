@@ -2,8 +2,6 @@ package io.github.npstash.gustav.voicecode.ui
 
 import android.content.ClipData
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +33,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,7 +47,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -126,7 +127,8 @@ internal fun Entries(
     }
     val startedAt: Duration? = speech?.startedAt
     val peak: MutableState<Double?> = remember { mutableStateOf(null) }
-    // The peak follows the clock at each frame until the gradient left the text.
+    // The peak follows the clock at each frame until the gradient left the known words. New words give a new layout:
+    // the peak follows the clock again.
     LaunchedEffect(layout, startedAt, reach) {
         if (layout == null || startedAt == null) {
             peak.value = null
@@ -142,22 +144,23 @@ internal fun Entries(
         }
     }
     val highlight: TextHighlight? = remember(layout, reach) { layout?.let { TextHighlight(layout = it, peak = peak, reach = reach) } }
-    // Only the start and the end of the highlight change this value: the list does not draw again at each frame.
-    val playing: Boolean by remember(highlight, startedAt) {
-        derivedStateOf { highlight != null && startedAt != null && peak.value != null }
-    }
+    // The speech plays from its first sound until the state removes it, also in a pause between two sentences.
+    val playing: Boolean = startedAt != null
     val currentLayout: HighlightLayout? by rememberUpdatedState(newValue = layout)
+    val currentEntries: List<ConversationEntry> by rememberUpdatedState(newValue = state.entries)
     val textPlace: TextPlace = remember { TextPlace() }
-    // A scroll of the user stops the automatic scroll until the next reply or replay.
-    var userScrolled: Boolean by remember { mutableStateOf(false) }
-    var jumpLater: Boolean by remember { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { interaction: Interaction ->
-            if (interaction is DragInteraction.Start) {
-                userScrolled = true
+    // A scroll of the user stops the automatic scroll until the next reply or replay. Each scroll of the user goes
+    // through the nested scroll, also with a mouse wheel or a rotary control; a scroll of the code does not.
+    val userScrolled: MutableState<Boolean> = remember { mutableStateOf(false) }
+    val userScroll: NestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                userScrolled.value = true
+                return Offset.Zero
             }
         }
     }
+    var jumpLater: Boolean by remember { mutableStateOf(false) }
     // The newest entry is at the bottom: the list follows it. While a speech plays, the list goes there after its end.
     LaunchedEffect(state.entries.size) {
         if (state.entries.isNotEmpty()) {
@@ -168,34 +171,37 @@ internal fun Entries(
             }
         }
     }
-    LaunchedEffect(playing) {
-        if (!playing && jumpLater) {
+    LaunchedEffect(speech == null) {
+        if (speech == null && jumpLater) {
             jumpLater = false
-            if (!userScrolled && state.entries.isNotEmpty()) {
-                listState.scrollToItem(index = state.entries.size - 1)
+            if (!userScrolled.value && currentEntries.isNotEmpty()) {
+                listState.scrollToItem(index = currentEntries.size - 1)
             }
         }
     }
     // A reply, a notice or a replay starts: its bubble shows, with its top first if it is higher than the frame. Then
     // the line that the speech reads goes down to a third of the frame and stays there while the text scrolls.
     val spokenIndex: Int = spoken?.let { state.entries.lastIndexOf(element = it) } ?: -1
-    LaunchedEffect(spokenIndex, startedAt) {
-        if (spokenIndex < 0 || startedAt == null) {
+    val spokenId: Long? = spoken?.id
+    LaunchedEffect(spokenId, startedAt) {
+        // A change of the list, e.g. an entry that the list drops, does not start this again: it finds the entry by its ID.
+        fun index(): Int = currentEntries.indexOfLast { it.id == spokenId && isMarkdown(kind = it.kind) }
+        if (spokenId == null || startedAt == null || index() < 0) {
             return@LaunchedEffect
         }
-        userScrolled = false
+        userScrolled.value = false
         val info: LazyListLayoutInfo = listState.layoutInfo
-        val shown: LazyListItemInfo? = info.visibleItemsInfo.firstOrNull { it.index == spokenIndex }
+        val shown: LazyListItemInfo? = info.visibleItemsInfo.firstOrNull { it.index == index() }
         val visible: Boolean = shown != null && shown.offset >= info.viewportStartOffset &&
             shown.offset + shown.size <= info.viewportEndOffset
         if (!visible) {
-            listState.scrollToItem(index = spokenIndex)
+            listState.scrollToItem(index = index())
         }
         snapshotFlow { peak.value }.collect { current: Double? ->
-            val item: LazyListItemInfo? = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == spokenIndex }
+            val item: LazyListItemInfo? = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index() }
             val height: Int = listState.layoutInfo.viewportSize.height
             val count: Int = currentLayout?.count ?: 0
-            if (current == null || userScrolled || item == null || item.size <= height || count == 0) {
+            if (current == null || userScrolled.value || item == null || item.size <= height || count == 0) {
                 return@collect
             }
             val line: Float = textPlace.top - textPlace.listTop + textPlace.height * (current / count).coerceIn(0.0, 1.0).toFloat()
@@ -234,7 +240,7 @@ internal fun Entries(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { coordinates: LayoutCoordinates ->
+                modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(connection = userScroll).onGloballyPositioned { coordinates: LayoutCoordinates ->
                     textPlace.listTop = coordinates.positionInRoot().y
                 },
                 state = listState,

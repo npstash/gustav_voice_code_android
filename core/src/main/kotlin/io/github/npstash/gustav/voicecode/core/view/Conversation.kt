@@ -174,7 +174,10 @@ class ConversationLogic(
     /** The time at which the first words of the current speech came. Its first sound from SOUND_EARLY_MAX before it starts it. */
     private var speechCame: Duration = Duration.ZERO
 
-    /** The starts of the sound of the service in the last SOUND_EARLY_MAX, the oldest first. */
+    /**
+     * The starts of the sound of the service in the last SOUND_EARLY_MAX, the oldest first. A start while another
+     * speech plays belongs to that speech: it is not in the list.
+     */
     private val recentStarts: ArrayDeque<Duration> = ArrayDeque()
 
     val state: StateFlow<ConversationState> = mutableState.asStateFlow()
@@ -194,8 +197,12 @@ class ConversationLogic(
         // The first sound of the service after the first words of a speech starts the time of its words, one time.
         scope.launch {
             soundStarts.collect { start: Duration ->
-                recentStarts.addLast(start)
-                while (recentStarts.size > 1 && recentStarts.first() < start - SOUND_EARLY_MAX) {
+                val current: ConversationState = mutableState.value
+                val othersPlay: Boolean = current.speech?.startedAt != null && current.conversationState == ConversationPhase.Speaking
+                if (!othersPlay) {
+                    recentStarts.addLast(start)
+                }
+                while (recentStarts.isNotEmpty() && recentStarts.first() < start - SOUND_EARLY_MAX) {
                     recentStarts.removeFirst()
                 }
                 mutableState.update { state ->
@@ -337,14 +344,18 @@ class ConversationLogic(
                 agentChat = item.chat,
                 status = item.status,
                 replay = item.replay,
-                // The end of the phase Speaking ends a highlight at once. The words of a speech that did not start yet stay.
+                // The end of the phase Speaking ends the speech at once, also one that did not get its sound.
                 speech = start.speech.takeUnless {
-                    it?.startedAt != null && start.conversationState == ConversationPhase.Speaking &&
-                        item.state != ConversationPhase.Speaking
+                    start.conversationState == ConversationPhase.Speaking && item.state != ConversationPhase.Speaking
                 },
             )
             is SpeechTimingItem -> start.copy(speech = onSpeechTiming(speech = start.speech, item = item))
-            is EntryItem -> onEntry(state = start, item = item)
+            is EntryItem -> {
+                // An entry with another ID ends a speech that did not get its sound: no later sound belongs to it.
+                val pending: SpeechHighlight? = start.speech
+                val ends: Boolean = pending != null && pending.startedAt == null && !item.history && item.id != pending.entryId
+                onEntry(state = if (ends) start.copy(speech = null) else start, item = item)
+            }
             is HistoryEndItem -> start.copy(historyLoading = false)
             is DeliveryItem -> onDelivery(state = start, item = item)
             else -> start
@@ -390,8 +401,8 @@ class ConversationLogic(
     )
 
     /**
-     * The words of one sentence of a speech. The words of another entry, or words that start before the start of the
-     * last known word, start a new speech: e.g. a replay of the same entry.
+     * The words of one sentence of a speech. The words of another entry, or words that start at or before the start of
+     * the last known word, start a new speech: e.g. a replay of the same entry.
      */
     private fun onSpeechTiming(speech: SpeechHighlight?, item: SpeechTimingItem): SpeechHighlight? {
         if (item.words.isEmpty()) {
@@ -399,13 +410,13 @@ class ConversationLogic(
         }
         val known: List<SpokenWord> = speech?.takeIf { it.entryId == item.entry }?.words.orEmpty()
         val firstStart: Int = item.words.minOf { it.startMs }
-        val continues: Boolean = speech != null && known.isNotEmpty() && firstStart >= known.maxOf { it.startMs }
+        val continues: Boolean = speech != null && known.isNotEmpty() && firstStart > known.maxOf { it.startMs }
         if (speech != null && continues) {
             return speech.copy(words = (known + item.words).sortedBy { it.startMs })
         }
         speechCame = clock.elapsed()
-        // The sound can start a short time before its words come.
-        val early: Duration? = recentStarts.firstOrNull { it >= speechCame - SOUND_EARLY_MAX && it <= speechCame }
+        // The sound can start a short time before its words come: the newest start before them is its start.
+        val early: Duration? = recentStarts.lastOrNull { it >= speechCame - SOUND_EARLY_MAX && it <= speechCame }
         return SpeechHighlight(entryId = item.entry, words = item.words.sortedBy { it.startMs }, startedAt = early)
     }
 

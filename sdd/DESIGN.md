@@ -742,7 +742,7 @@ Each view has one state type and one action type in `core`. The state is immutab
 | `tone`, `soundSource` | Made from the other fields: the colour of the background and the sound that moves it (REQ-029) |
 | `canSend` | A typed command can go out now |
 | `load` | The load of the content: the load of the last change `Connected` |
-| `speech` | The speech of a reply, a notice or a replay whose words the view highlights: the ID of its entry, the word times that came, and the time of its first sound; or null (REQ-042). The first `speech_timing` of an entry starts it; the first start of the sound of the service from SOUND_EARLY_MAX (1 s) before it gives the time, one time. Words of another entry, or words that start before the start of the last known word, start a new speech, e.g. a replay. The end of the phase Speaking removes a speech that has its first sound |
+| `speech` | The speech of a reply, a notice or a replay whose words the view highlights: the ID of its entry, the word times that came, and the time of its first sound; or null (REQ-042). The first `speech_timing` of an entry starts it. The time comes one time: from the newest start of the sound of the service in SOUND_EARLY_MAX (1 s) before it, else from the first start after it. A start of the sound while another speech plays with the phase Speaking belongs to that speech. Words of another entry, or words that start at or before the start of the last known word, start a new speech, e.g. a replay. The end of the phase Speaking removes the speech; an entry with another ID removes a speech that has no time yet |
 
 | Action | Effect |
 | --- | --- |

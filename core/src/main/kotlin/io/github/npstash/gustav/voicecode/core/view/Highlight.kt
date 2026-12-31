@@ -30,7 +30,13 @@ class HighlightLayout(private val text: String, shown: IntArray, words: List<Spo
         var end: Int = 0
     }
 
+    /** The UTF-16 index of each code point of the text, and the length of the text at the end. */
+    private val offsets: IntArray = codePointOffsets(text = text)
+
     private val parts: List<Part> = merge(words = words.sortedBy { it.startMs }.map { word -> part(word = word) })
+
+    /** The gap of each position of the text, and of the end of the text: IN_PART, or the number of the gap. */
+    private val gaps: IntArray = gapsOf()
 
     /** The place of each shown character: its index in the counted characters, or -1 if the view does not count it. */
     val places: IntArray = IntArray(size = shown.size) { -1 }
@@ -42,6 +48,8 @@ class HighlightLayout(private val text: String, shown: IntArray, words: List<Spo
 
     init {
         val unspoken: BooleanArray = unspokenGaps(shown = shown)
+        // The number of counted characters before each position of the text.
+        val countedBefore = IntArray(size = text.length + 2)
         var next = 0
         for (index in shown.indices) {
             val gap: Int = gapOf(position = shown[index])
@@ -50,13 +58,17 @@ class HighlightLayout(private val text: String, shown: IntArray, words: List<Spo
                 if (shown[index] in placeAtPosition.indices) {
                     placeAtPosition[shown[index]] = next
                 }
+                countedBefore[shown[index].coerceIn(0, text.length) + 1] += 1
                 next += 1
             }
         }
         count = next
+        for (position in 1 until countedBefore.size) {
+            countedBefore[position] += countedBefore[position - 1]
+        }
         for (part in parts) {
-            part.first = countedBefore(shown = shown, position = part.from)
-            part.end = maxOf(part.first, countedBefore(shown = shown, position = part.to))
+            part.first = countedBefore[part.from]
+            part.end = maxOf(part.first, countedBefore[part.to])
         }
     }
 
@@ -105,9 +117,9 @@ class HighlightLayout(private val text: String, shown: IntArray, words: List<Spo
     }
 
     private fun part(word: SpokenWord): Part {
-        val points: Int = text.codePointCount(0, text.length)
-        val from: Int = text.offsetByCodePoints(0, word.textStart.coerceIn(0, points))
-        val to: Int = text.offsetByCodePoints(0, word.textEnd.coerceIn(0, points))
+        val last: Int = offsets.size - 1
+        val from: Int = offsets[word.textStart.coerceIn(0, last)]
+        val to: Int = offsets[word.textEnd.coerceIn(0, last)]
         return Part(from = from, to = maxOf(from, to), startMs = word.startMs, endMs = maxOf(word.startMs, word.endMs))
     }
 
@@ -134,26 +146,30 @@ class HighlightLayout(private val text: String, shown: IntArray, words: List<Spo
     }
 
     /**
-     * The gap of a position that no part has: 0 before the first part, k between the parts k-1 and k, the number of
-     * parts after the last part. IN_PART for a position of a part, NO_GAP for a position outside each gap.
+     * The gap of each position in one sweep: IN_PART for a position of a part; else the number of parts that end at or
+     * before it. That is 0 before the first part, k between the parts k-1 and k, and the number of parts after the last.
      */
-    private fun gapOf(position: Int): Int {
-        if (parts.isEmpty()) {
-            return NO_GAP
+    private fun gapsOf(): IntArray {
+        val covers = IntArray(size = text.length + 2)
+        val ends = IntArray(size = text.length + 2)
+        for (part in parts) {
+            covers[part.from] += 1
+            covers[part.to] -= 1
+            ends[part.to] += 1
         }
-        if (parts.any { position >= it.from && position < it.to }) {
-            return IN_PART
+        val result = IntArray(size = text.length + 1)
+        var cover = 0
+        var ended = 0
+        for (position in 0..text.length) {
+            cover += covers[position]
+            ended += ends[position]
+            result[position] = if (cover > 0) IN_PART else ended
         }
-        if (position < parts.first().from) {
-            return 0
-        }
-        for (index in 1 until parts.size) {
-            if (position >= parts[index - 1].to && position < parts[index].from) {
-                return index
-            }
-        }
-        return if (position >= parts.last().to) parts.size else NO_GAP
+        return result
     }
+
+    /** The gap of a position: IN_PART, the number of the gap, or NO_GAP without parts or outside the text. */
+    private fun gapOf(position: Int): Int = if (parts.isEmpty() || position !in gaps.indices) NO_GAP else gaps[position]
 
     /** A gap with a shown letter or digit is text that the service did not speak. */
     private fun unspokenGaps(shown: IntArray): BooleanArray {
@@ -167,22 +183,25 @@ class HighlightLayout(private val text: String, shown: IntArray, words: List<Spo
         return unspoken
     }
 
-    private fun countedBefore(shown: IntArray, position: Int): Int {
-        var counted = 0
-        for (index in shown.indices) {
-            if (places[index] >= 0 && shown[index] < position) {
-                counted += 1
-            }
-        }
-        return counted
-    }
-
     private fun fraction(time: Double, start: Int, end: Int): Double =
         if (end <= start) 1.0 else ((time - start) / (end - start)).coerceIn(0.0, 1.0)
 
     private companion object {
         const val IN_PART: Int = -1
         const val NO_GAP: Int = -2
+
+        fun codePointOffsets(text: String): IntArray {
+            val result = IntArray(size = text.codePointCount(0, text.length) + 1)
+            var index = 0
+            var point = 0
+            while (index < text.length) {
+                result[point] = index
+                index += Character.charCount(text.codePointAt(index))
+                point += 1
+            }
+            result[point] = text.length
+            return result
+        }
     }
 }
 

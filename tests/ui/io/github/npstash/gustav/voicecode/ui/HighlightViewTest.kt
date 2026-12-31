@@ -8,11 +8,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,7 +128,7 @@ class HighlightViewTest {
         speech = if (speaking) SpeechHighlight(entryId = 1, words = words(text = replay.text), startedAt = Duration.ZERO) else null,
     )
 
-    private fun show(state: MutableState<ConversationState>) {
+    private fun show(state: MutableState<ConversationState>, elapsed: () -> Duration = { Duration.ZERO }) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             AppUi(
@@ -137,8 +141,8 @@ class HighlightViewTest {
                 ),
                 serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
-                // The clock stands at the first sound: the highlight stays at the first word.
-                elapsed = { Duration.ZERO },
+                // The clock stands at the first sound unless the test sets it: the highlight stays at the first word.
+                elapsed = elapsed,
                 onNavigation = {},
                 onConversation = {},
                 onCommands = {},
@@ -148,6 +152,51 @@ class HighlightViewTest {
             )
         }
         frames()
+    }
+
+    @Test
+    fun aPauseAfterTheKnownWordsIsNoEndOfTheSpeech() {
+        val state: MutableState<ConversationState> = mutableStateOf(conversation(entries = listOf(replay) + commands(count = 40), speaking = true))
+        // The clock is long after the known words: the highlight left them, and the next sentence did not come yet.
+        show(state = state, elapsed = { Duration.parse("60s") })
+        rule.onNodeWithText(text = replay.text).assertIsDisplayed()
+        state.value = state.value.copy(entries = state.value.entries + ConversationEntry(id = 99, kind = EntryKind.Spoken, text = "Command new"))
+        frames()
+        rule.onNodeWithText(text = "Command new").assertDoesNotExist()
+        state.value = state.value.copy(speech = null)
+        frames()
+        rule.onNodeWithText(text = "Command new").assertIsDisplayed()
+    }
+
+    @Test
+    fun aScrollOfTheUserStopsTheMoveToTheNewestEntryAfterTheSpeech() {
+        val state: MutableState<ConversationState> = mutableStateOf(conversation(entries = listOf(replay) + commands(count = 40), speaking = true))
+        show(state = state)
+        rule.onNodeWithText(text = replay.text).assertIsDisplayed()
+        rule.onNodeWithText(text = replay.text).performTouchInput { swipeDown() }
+        frames()
+        state.value = state.value.copy(entries = state.value.entries + ConversationEntry(id = 99, kind = EntryKind.Spoken, text = "Command new"))
+        frames()
+        state.value = state.value.copy(speech = null)
+        frames()
+        rule.onNodeWithText(text = "Command new").assertDoesNotExist()
+    }
+
+    @Test
+    fun anEntryThatTheListDropsDoesNotMoveTheListBackToTheSpokenEntry() {
+        val first = ConversationEntry(id = 100, kind = EntryKind.Spoken, text = "The oldest command")
+        val state: MutableState<ConversationState> =
+            mutableStateOf(conversation(entries = listOf(first, replay) + commands(count = 40), speaking = true))
+        show(state = state)
+        rule.onNodeWithText(text = replay.text).assertIsDisplayed()
+        // The user scrolls away from the spoken entry.
+        repeat(times = 6) { rule.onRoot().performTouchInput { swipe(start = center, end = Offset(x = centerX, y = 0f)) } }
+        frames()
+        rule.onNodeWithText(text = replay.text).assertDoesNotExist()
+        // The list drops its oldest entry: the index of the spoken entry changes.
+        state.value = state.value.copy(entries = state.value.entries.drop(n = 1))
+        frames()
+        rule.onNodeWithText(text = replay.text).assertDoesNotExist()
     }
 
     private fun frames() {

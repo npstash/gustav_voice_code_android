@@ -97,6 +97,7 @@ import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import io.github.npstash.gustav.voicecode.theme.VoiceCodeTheme
 import io.github.npstash.gustav.voicecode.theme.Design
 import java.io.File
+import kotlin.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -224,6 +225,7 @@ class ScreensTest {
                 settings = settings.copy(background = background),
                 serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
+                elapsed = { Duration.ZERO },
                 onNavigation = { actions += it.toString() },
                 onConversation = { actions += it.toString() },
                 onCommands = { actions += it.toString() },
@@ -609,6 +611,7 @@ class ScreensTest {
                 settings = settings,
                 serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
+                elapsed = { Duration.ZERO },
                 onNavigation = { actions += it.toString() },
                 onConversation = { actions += it.toString() },
                 onCommands = { actions += it.toString() },
@@ -654,6 +657,7 @@ class ScreensTest {
                     settings = settings,
                     serviceSettings = ServiceSettingsState(),
                     sound = { SoundLevel.Silence },
+                    elapsed = { Duration.ZERO },
                     onNavigation = { actions += it.toString() },
                     onConversation = { actions += it.toString() },
                     onCommands = { actions += it.toString() },
@@ -804,6 +808,7 @@ class ScreensTest {
                 ),
                 serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
+                elapsed = { Duration.ZERO },
                 onNavigation = {},
                 onConversation = {},
                 onCommands = {},

@@ -1,5 +1,19 @@
 # Releases
 
+## 0.9.0 — 2026-12-31 — 97b1ed2fb9f5
+
+### Functional changes
+- The app needs Voice Code 0.7.0: each spoken word has its place in the text of the reply (App: Voice Code, room protocol).
+- The text of a reply, a notice or a replay gets a yellow highlight that follows the spoken words, on the phone and in the car (REQ-042, REQ-037).
+- While a reply, a notice or a replay plays, the conversation follows the speech in a high bubble and goes to a replay far up. A new entry moves it only after the end of the speech, and your own scroll stops this until the next reply (REQ-043).
+- The guard is on or off, and off by default. Each other stored value is not valid: the view Settings shows it as a problem, and the guard is off (REQ-030).
+- The setting "Highlight reach (letters)" sets the width of the highlight and applies at once (REQ-025).
+- The app finds the starts of the sound of the service in the audio that it plays (App, core, port SoundMeter).
+- The car view gets the clock of the app for the highlight (App, car_projection, source of the car view).
+
+### UI changes
+- The button of the guard is red when the guard is on and white when it is off (UI-01).
+
 ## 0.8.1 — 2026-12-30 — cbdb2217171b
 
 ### Functional changes

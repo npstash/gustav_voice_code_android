@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
                 settings = settings,
                 serviceSettings = serviceSettings,
                 sound = core::sound,
+                elapsed = core::elapsed,
                 onNavigation = core.navigation::onAction,
                 onConversation = core.conversation::onAction,
                 onCommands = core.commands::onAction,

@@ -9,10 +9,12 @@ import io.github.npstash.gustav.voicecode.core.view.DevicesAction
 import io.github.npstash.gustav.voicecode.core.view.DevicesState
 import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The states that the projection view draws, and the functions that get its actions.
+ * `elapsed` gives the time of the clock of the app for the highlight of the spoken words.
  * `onVisible` gets true when the view is on the car screen, and false when it goes away.
  */
 class ProjectionSource(
@@ -21,6 +23,7 @@ class ProjectionSource(
     val settings: StateFlow<SettingsState>,
     val devices: StateFlow<DevicesState>,
     val sound: () -> SoundLevel,
+    val elapsed: () -> Duration,
     val onConversation: (ConversationAction) -> Unit,
     val onCommands: (CommandsAction) -> Unit,
     val onDevices: (DevicesAction) -> Unit,

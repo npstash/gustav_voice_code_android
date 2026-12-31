@@ -109,8 +109,8 @@ class WireTest {
     @Test
     fun anEntryWithTheSpokenTextAndTheWordsGivesThemAndAnEntryWithoutThemGivesNull() {
         val words: List<SpokenWord> = listOf(
-            SpokenWord(start = 0, end = 3, startMs = 0, endMs = 180),
-            SpokenWord(start = 4, end = 8, startMs = 180, endMs = 520),
+            SpokenWord(start = 0, end = 3, textStart = 0, textEnd = 3, startMs = 0, endMs = 180),
+            SpokenWord(start = 4, end = 8, textStart = 4, textEnd = 8, startMs = 180, endMs = 520),
         )
         val full: Parsed<ContentItem> =
             Wire.parseContent(text = Examples.entry(seq = 2, spokenText = "The text", spokenWords = Examples.WORDS))
@@ -143,8 +143,8 @@ class WireTest {
         assertEquals(expected = 2L, actual = item.entry)
         assertEquals(
             expected = listOf(
-                SpokenWord(start = 0, end = 3, startMs = 0, endMs = 180),
-                SpokenWord(start = 4, end = 8, startMs = 180, endMs = 520),
+                SpokenWord(start = 0, end = 3, textStart = 0, textEnd = 3, startMs = 0, endMs = 180),
+                SpokenWord(start = 4, end = 8, textStart = 4, textEnd = 8, startMs = 180, endMs = 520),
             ),
             actual = item.words,
         )
@@ -155,6 +155,29 @@ class WireTest {
         assertIs<Parsed.Invalid>(Wire.parseContent(text = noEntry))
         val wrongWord: String = Examples.speechTiming(seq = 8, entry = 2, words = listOf("""{"start": 0, "end": 3}"""))
         assertIs<Parsed.Invalid>(Wire.parseContent(text = wrongWord))
+    }
+
+    @Test
+    fun aWordHasItsPlaceInTheTextOfTheEntryAndAWordWithoutItIsNotValid() {
+        // The words of a replacement have the place of the whole replaced text.
+        val words: List<String> = listOf(
+            Examples.word(start = 0, end = 4, startMs = 0, endMs = 200, textStart = 10, textEnd = 42),
+            Examples.word(start = 5, end = 12, startMs = 200, endMs = 600, textStart = 10, textEnd = 42),
+        )
+        val parsed: Parsed<ContentItem> = Wire.parseContent(text = Examples.speechTiming(seq = 5, entry = 2, words = words))
+        assertIs<Parsed.Item<ContentItem>>(parsed)
+        val item: ContentItem = parsed.item
+        assertIs<SpeechTimingItem>(item)
+        assertEquals(expected = listOf(10, 10), actual = item.words.map { it.textStart })
+        assertEquals(expected = listOf(42, 42), actual = item.words.map { it.textEnd })
+        for (field in listOf("text_start", "text_end")) {
+            val word: String = without(json = Examples.word(start = 0, end = 3, startMs = 0, endMs = 180), field = field)
+            assertIs<Parsed.Invalid>(Wire.parseContent(text = Examples.speechTiming(seq = 6, entry = 2, words = listOf(word))), field)
+            assertIs<Parsed.Invalid>(
+                Wire.parseContent(text = Examples.entry(seq = 7, spokenText = "The text", spokenWords = listOf(word))),
+                field,
+            )
+        }
     }
 
     @Test

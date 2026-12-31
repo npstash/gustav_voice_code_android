@@ -414,6 +414,10 @@ BUTTONS: list[tuple[str, str, str]] = [
     ("Guard", "white", "exclamation"), ("Chats", "white", "chats"), ("Menu", "white", "menu"),
 ]
 CAR_SCALE: float = 1.375
+# The peak of the highlight of the spoken words: the colour of the text, and the glow around it.
+HIGHLIGHT: str = "#FFD54F"
+HIGHLIGHT_GLOW: str = WHITE
+HIGHLIGHT_GLOW_REACH: float = 6.0
 # The app draws a circle with dots. The layer opacity gives about the same brightness, and the white icon stays visible on white.
 CIRCLE_LOOK: float = 0.45
 
@@ -422,35 +426,44 @@ def _caption(content: str) -> Box:
     return text(name="caption", content=content, size=12, color=TEXT_SOFT)
 
 
+def _section(title: str, rows: list[Box]) -> Box:
+    return Box(name=title, axis=Axis.COLUMN, gap=8, children=[text(name="title", content=title, size=16, color=WHITE, style="SemiBold")] + rows)
+
+
+def _row(name: str, token: Box) -> Box:
+    return Box(name=name, axis=Axis.ROW, gap=12, counter_align=Align.CENTER, children=[token, _caption(content=token.name)])
+
+
+def highlight_section() -> Box:
+    """The section of the page Tokens with the peak of the highlight: its fill and its glow."""
+    peak: Box = Box(name="highlight/peak", width=48, height=32, fill=HIGHLIGHT, radius=6, glow=HIGHLIGHT_GLOW, glow_reach=HIGHLIGHT_GLOW_REACH)
+    return _section(title="Highlight", rows=[_row(name="highlight peak", token=peak)])
+
+
 def tokens_page() -> Box:
-    def section(title: str, rows: list[Box]) -> Box:
-        return Box(name=title, axis=Axis.COLUMN, gap=8, children=[text(name="title", content=title, size=16, color=WHITE, style="SemiBold")] + rows)
-
-    def row(name: str, token: Box) -> Box:
-        return Box(name=name, axis=Axis.ROW, gap=12, counter_align=Align.CENTER, children=[token, _caption(content=token.name)])
-
-    colors: list[Box] = [row(name=f"color {name}", token=Box(name=f"color/{name}", width=48, height=32, fill=value, radius=6,
+    colors: list[Box] = [_row(name=f"color {name}", token=Box(name=f"color/{name}", width=48, height=32, fill=value, radius=6,
                                                               stroke=OUTLINE_SOFT, stroke_width=1))
                          for name, value in THEME.items()]
-    spacings: list[Box] = [row(name=f"spacing {name}", token=Box(name=f"spacing/{name}", width=value, height=16, fill=THEME["primary"]))
+    spacings: list[Box] = [_row(name=f"spacing {name}", token=Box(name=f"spacing/{name}", width=value, height=16, fill=THEME["primary"]))
                            for name, value in {"xs": 4.0, "s": 8.0, "m": 12.0, "l": 16.0, "xl": 24.0}.items()]
-    radii: list[Box] = [row(name=f"radius {name}", token=Box(name=f"radius/{name}", width=56, height=40, radius=value, fill=THEME["surfaceVariant"],
+    radii: list[Box] = [_row(name=f"radius {name}", token=Box(name=f"radius/{name}", width=56, height=40, radius=value, fill=THEME["surfaceVariant"],
                                                               stroke=OUTLINE, stroke_width=1))
                         for name, value in {"s": 8.0, "m": 14.0, "l": 22.0}.items()]
-    sizes: list[Box] = [row(name="size dot", token=Box(name="size/dot", width=1, height=1, fill=WHITE)),
-                        row(name="size popup", token=Box(name="size/popupMax", width=480, height=360, radius=14, fill=PANEL))]
+    sizes: list[Box] = [_row(name="size dot", token=Box(name="size/dot", width=1, height=1, fill=WHITE)),
+                        _row(name="size popup", token=Box(name="size/popupMax", width=480, height=360, radius=14, fill=PANEL))]
     styles: list[Box] = [text(name=f"text/{name}", content=f"{name} {int(size)}", size=size, style=style, color=WHITE)
                          for name, (size, style) in TEXT_STYLES.items()]
     styles.append(text(name="text/carEntry", content="carEntry 22", size=22, color=WHITE))
-    opacities: list[Box] = [row(name=f"opacity {name}", token=Box(name=f"opacity/{name}", width=48, height=32, fill=THEME["primary"], opacity=value))
+    opacities: list[Box] = [_row(name=f"opacity {name}", token=Box(name=f"opacity/{name}", width=48, height=32, fill=THEME["primary"], opacity=value))
                             for name, value in {"disabled": 0.5, "behindPopup": BEHIND_POPUP}.items()]
     sheet: Box = Box(name="Tokens", axis=Axis.ROW, gap=48, padding=(32, 32, 32, 32), fill="#101418", position=(0, 0),
-                     children=[section(title="Colours", rows=colors),
-                               section(title="Spacing", rows=spacings),
-                               section(title="Corner radius", rows=radii),
-                               section(title="Text styles", rows=styles),
-                               section(title="Opacity", rows=opacities),
-                               section(title="Sizes", rows=sizes)])
+                     children=[_section(title="Colours", rows=colors),
+                               _section(title="Spacing", rows=spacings),
+                               _section(title="Corner radius", rows=radii),
+                               _section(title="Text styles", rows=styles),
+                               _section(title="Opacity", rows=opacities),
+                               _section(title="Sizes", rows=sizes),
+                               highlight_section()])
     return Box(name="Tokens", kind=Kind.PAGE, children=[sheet])
 
 
@@ -477,15 +490,12 @@ def _set(name: str, variants: list[Box], x: float, y: float) -> Box:
     return Box(name=name, kind=Kind.COMPONENT_SET, position=(x, y), padding=(0, 0, gap, gap), children=variants)
 
 
-def _button(name: str, circle: str, source: str, kind: Kind = Kind.FRAME, mark: bool = False, opacity: float = 1.0,
-            size: float = 48) -> Box:
+def _button(name: str, circle: str, source: str, kind: Kind = Kind.FRAME, opacity: float = 1.0, size: float = 48) -> Box:
     children: list[Box] = [
         Box(name="circle", kind=Kind.RECTANGLE, width=52, height=52, radius=26, fill=CIRCLES[circle], core=0.3, opacity=CIRCLE_LOOK,
             position=((size - 52) / 2, (size - 52) / 2)),
         Box(name="icon", kind=Kind.ICON, icon=source, width=22, height=22, fill=WHITE, position=((size - 22) / 2, (size - 22) / 2)),
     ]
-    if mark:
-        children.append(Box(name="mark", kind=Kind.TEXT, text="auto", font_size=9, line_height=10, fill=WHITE, position=(15, 38)))
     return Box(name=name, kind=kind, width=size, height=size, opacity=opacity, children=children)
 
 
@@ -511,7 +521,7 @@ def _action(name: str, scale: float = 1.0) -> Box:
 
 def components_page() -> Library:
     buttons: list[Box] = [
-        _button(name=f"circle={circle}", circle=circle, source=source, kind=Kind.COMPONENT, mark=circle == "white")
+        _button(name=f"circle={circle}", circle=circle, source=source, kind=Kind.COMPONENT)
         for circle, source in {"white": "exclamation", "blue": "plug", "red": "mic", "green": "voice"}.items()
     ]
 
@@ -638,7 +648,7 @@ def components_page() -> Library:
 def _bar(name: str, axis: Axis, active: str | None = None, menu: bool = True, gap: float = 4.0) -> Box:
     """The buttons in their order. The button of the open popup is green."""
     return Box(name=name, axis=axis, gap=gap, stretch=True, primary_align=Align.CENTER, children=[
-        _button(name=label, circle="green" if label == active else circle, source=source, mark=label == "Guard")
+        _button(name=label, circle="green" if label == active else circle, source=source)
         for label, circle, source in BUTTONS if menu or label != "Menu"
     ])
 

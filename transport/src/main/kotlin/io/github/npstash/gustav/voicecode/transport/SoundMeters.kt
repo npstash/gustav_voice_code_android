@@ -27,6 +27,10 @@ private const val SPEECH_TOP_DB: Double = -15.0
 /** A sound that is older than this is over. */
 private const val STALE_NANOS: Long = 200_000_000
 
+/** The strength of speech from which a step has sound, and the steps without sound before a start of a sound. */
+private const val START_LEVEL: Float = 0.15f
+private const val QUIET_STEPS: Int = 5
+
 private const val FULL_SCALE: Float = 32_768f
 
 private fun decibels(power: Double): Double = 20 * log10(x = sqrt(x = power) + 1e-9)
@@ -171,10 +175,33 @@ internal class BandMeter(clock: () -> Long = System::nanoTime) {
     }
 }
 
-/** Makes the strength of speech from the loudness of each step, for the circle. */
-internal class SpeechMeter(clock: () -> Long = System::nanoTime) {
+/**
+ * Finds each start of a sound: a step with sound after QUIET_STEPS steps without sound. The first step with sound
+ * is a start too.
+ */
+internal class SoundStarts(private val onStart: () -> Unit) {
+    private var quiet: Int = QUIET_STEPS
+
+    fun take(strength: Float) {
+        if (strength >= START_LEVEL) {
+            if (quiet >= QUIET_STEPS) {
+                onStart()
+            }
+            quiet = 0
+        } else if (quiet < QUIET_STEPS) {
+            quiet += 1
+        }
+    }
+}
+
+/**
+ * Makes the strength of speech from the loudness of each step, for the circle. `onStart` gets each start of a
+ * sound after a silence, on the thread of the audio, at the end of its first step.
+ */
+internal class SpeechMeter(clock: () -> Long = System::nanoTime, onStart: () -> Unit = {}) {
     private val latest: Latest<Float> = Latest(silence = 0f, clock = clock)
     private val steps: Steps = Steps(onStep = { step -> take(step = step) })
+    private val starts: SoundStarts = SoundStarts(onStart = onStart)
 
     /** The strength of speech from 0 to 1. */
     fun strength(): Float = latest.get()
@@ -187,6 +214,8 @@ internal class SpeechMeter(clock: () -> Long = System::nanoTime) {
         for (sample in step) {
             power += (sample / FULL_SCALE).toDouble().pow(n = 2)
         }
-        latest.set(value = scale(db = decibels(power = power / STEP), floor = SPEECH_FLOOR_DB, top = SPEECH_TOP_DB))
+        val strength: Float = scale(db = decibels(power = power / STEP), floor = SPEECH_FLOOR_DB, top = SPEECH_TOP_DB)
+        latest.set(value = strength)
+        starts.take(strength = strength)
     }
 }

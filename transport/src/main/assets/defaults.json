@@ -6,8 +6,9 @@
   "rejoin_interval_s": 5,
   "chat_entries_max": 500,
   "background": "flames",
-  "guard_enabled": "service",
+  "guard_enabled": "off",
   "voice_idle_timeout_min": 15,
   "voice_off_timeout_min": 15,
-  "background_time_max_min": 60
+  "background_time_max_min": 60,
+  "highlight_reach_letters": 8
 }

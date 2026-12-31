@@ -13,6 +13,7 @@ internal fun connectProjection(core: AppCore) {
             settings = core.settings.state,
             devices = core.devices.state,
             sound = core::sound,
+            elapsed = core::elapsed,
             onConversation = core.conversation::onAction,
             onCommands = core.commands::onAction,
             onDevices = core.devices::onAction,

@@ -174,6 +174,8 @@ def rules() -> list[Rule]:
                        use="the largest height of the chats"))
     result.append(Rule(token="text.carEntry.size", address=f"{PAGE_TOKENS} > text/carEntry", prop=Prop.FONT_SIZE,
                        use="the text size of a reply on the screen of a car: each entry grows by the same factor"))
+    result += _box(token="highlight", address=f"{PAGE_TOKENS} > highlight/peak", use="the peak of the highlight of the spoken words",
+                   props=[Prop.FILL, Prop.STROKE, Prop.STROKE_WIDTH])
 
     white: str = variant(name="RoundButton", values={"circle": "white"})
     result += [
@@ -182,9 +184,7 @@ def rules() -> list[Rule]:
         Rule(token="roundButton.core", address=f"{white} > circle", prop=Prop.CIRCLE_CORE, use="the opaque part of the circle of a button"),
         Rule(token="roundButton.iconSize", address=f"{white} > icon", prop=Prop.WIDTH, use="the icon of a button"),
         Rule(token="roundButton.iconColor", address=f"{white} > icon", prop=Prop.ICON_COLOR, use="the icon of a button"),
-        Rule(token="roundButton.mark.lineHeight", address=f"{white} > mark", prop=Prop.LINE_HEIGHT, use="the small text of a button"),
     ]
-    result += _text(token="roundButton.mark", address=f"{white} > mark", use="the small text of a button")
     for circle in CIRCLES:
         result.append(Rule(token=f"roundButton.{circle}.color", address=variant(name="RoundButton", values={"circle": circle}) + " > circle",
                            prop=Prop.CIRCLE_COLOR, use=f"the {circle} circle of a button"))

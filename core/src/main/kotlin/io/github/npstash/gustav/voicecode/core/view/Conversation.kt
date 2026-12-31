@@ -13,12 +13,17 @@ import io.github.npstash.gustav.voicecode.core.model.DeliveryResult
 import io.github.npstash.gustav.voicecode.core.model.EntryItem
 import io.github.npstash.gustav.voicecode.core.model.EntryKind
 import io.github.npstash.gustav.voicecode.core.model.HistoryEndItem
+import io.github.npstash.gustav.voicecode.core.model.SpeechTimingItem
+import io.github.npstash.gustav.voicecode.core.model.SpokenWord
 import io.github.npstash.gustav.voicecode.core.model.StateItem
+import io.github.npstash.gustav.voicecode.core.ports.Clock
 import io.github.npstash.gustav.voicecode.core.session.CallResult
 import io.github.npstash.gustav.voicecode.core.session.ConnectStart
 import io.github.npstash.gustav.voicecode.core.session.Session
 import io.github.npstash.gustav.voicecode.core.session.SessionState
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -90,6 +95,8 @@ data class ConversationState(
     val canSend: Boolean = false,
     /** The load of the content: the load of the last change `Connected`. */
     val load: Int = 0,
+    /** The speech of a reply, a notice or a replay whose words the view highlights, or null. */
+    val speech: SpeechHighlight? = null,
 ) {
     /** The app connects or is connected: the user can change the settings of the audio. */
     val canSetMic: Boolean
@@ -152,11 +159,16 @@ class ConversationLogic(
     private val settings: SettingsLogic,
     private val unlock: suspend () -> Boolean,
     private val startedWithoutUnlock: () -> Unit,
+    private val clock: Clock,
+    soundStarts: Flow<Duration>,
     private val scope: CoroutineScope,
 ) {
     private val mutableState: MutableStateFlow<ConversationState> = MutableStateFlow(ConversationState())
     private val calls: ViewCalls = ViewCalls(session = session)
     private var entriesMax: Int = configuration.load().config.chatEntriesMax
+
+    /** The time at which the first words of the current speech came. Its first sound after this time starts it. */
+    private var speechCame: Duration = Duration.ZERO
 
     val state: StateFlow<ConversationState> = mutableState.asStateFlow()
 
@@ -169,6 +181,19 @@ class ConversationLogic(
                         voiceOn = current.voiceOn,
                         callActive = current.callActive,
                     )
+                }
+            }
+        }
+        // The first sound of the service after the first words of a speech starts the time of its words, one time.
+        scope.launch {
+            soundStarts.collect { start: Duration ->
+                mutableState.update { state ->
+                    val speech: SpeechHighlight? = state.speech
+                    if (speech != null && speech.startedAt == null && start >= speechCame) {
+                        state.copy(speech = speech.copy(startedAt = start))
+                    } else {
+                        state
+                    }
                 }
             }
         }
@@ -301,7 +326,13 @@ class ConversationLogic(
                 agentChat = item.chat,
                 status = item.status,
                 replay = item.replay,
+                // The end of the phase Speaking ends a highlight at once. The words of a speech that did not start yet stay.
+                speech = start.speech.takeUnless {
+                    it?.startedAt != null && start.conversationState == ConversationPhase.Speaking &&
+                        item.state != ConversationPhase.Speaking
+                },
             )
+            is SpeechTimingItem -> start.copy(speech = onSpeechTiming(speech = start.speech, item = item))
             is EntryItem -> onEntry(state = start, item = item)
             is HistoryEndItem -> start.copy(historyLoading = false)
             is DeliveryItem -> onDelivery(state = start, item = item)
@@ -344,7 +375,26 @@ class ConversationLogic(
         replayFailure = null,
         entries = emptyList(),
         historyLoading = false,
+        speech = null,
     )
+
+    /**
+     * The words of one sentence of a speech. The words of another entry, or words that start before the start of the
+     * last known word, start a new speech: e.g. a replay of the same entry.
+     */
+    private fun onSpeechTiming(speech: SpeechHighlight?, item: SpeechTimingItem): SpeechHighlight? {
+        if (item.words.isEmpty()) {
+            return speech
+        }
+        val known: List<SpokenWord> = speech?.takeIf { it.entryId == item.entry }?.words.orEmpty()
+        val firstStart: Int = item.words.minOf { it.startMs }
+        val continues: Boolean = speech != null && known.isNotEmpty() && firstStart >= known.maxOf { it.startMs }
+        if (speech != null && continues) {
+            return speech.copy(words = (known + item.words).sortedBy { it.startMs })
+        }
+        speechCame = clock.elapsed()
+        return SpeechHighlight(entryId = item.entry, words = item.words.sortedBy { it.startMs }, startedAt = null)
+    }
 
     private fun onEntry(state: ConversationState, item: EntryItem): ConversationState {
         val entry = ConversationEntry(

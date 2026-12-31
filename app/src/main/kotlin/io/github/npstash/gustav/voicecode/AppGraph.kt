@@ -48,8 +48,9 @@ private class DeviceClock : Clock {
 /** One object of each part for the process. It connects the ports of `core` to their implementations. */
 class AppGraph(context: Context) {
     private val log: AppLog = LogcatLog()
+    private val clock: Clock = DeviceClock()
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val transport: Transport = Transport(context = context, log = log, scope = scope)
+    private val transport: Transport = Transport(context = context, log = log, clock = clock, scope = scope)
 
     val wakeLock: ConnectionWakeLock = ConnectionWakeLock(context = context)
     val foreground: ServiceForegroundControl =
@@ -66,7 +67,7 @@ class AppGraph(context: Context) {
             configStore = transport.configStore,
             foregroundControl = foreground,
             permissions = permissions,
-            clock = DeviceClock(),
+            clock = clock,
             log = log,
             soundMeter = transport.soundMeter,
             deviceLock = PhoneLock(context = context, holder = activities, log = log),

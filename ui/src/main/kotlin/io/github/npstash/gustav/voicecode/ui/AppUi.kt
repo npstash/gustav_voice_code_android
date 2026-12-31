@@ -39,6 +39,7 @@ import io.github.npstash.gustav.voicecode.theme.Design
 import io.github.npstash.gustav.voicecode.theme.ToneColors
 import io.github.npstash.gustav.voicecode.theme.ToneLook
 import io.github.npstash.gustav.voicecode.theme.VoiceCodeTheme
+import kotlin.time.Duration
 
 /** The root of the UI. It draws the states of the views and sends the actions of the user. */
 @Composable
@@ -50,6 +51,7 @@ fun AppUi(
     settings: SettingsState,
     serviceSettings: ServiceSettingsState,
     sound: () -> SoundLevel,
+    elapsed: () -> Duration,
     onNavigation: (NavigationAction) -> Unit,
     onConversation: (ConversationAction) -> Unit,
     onCommands: (CommandsAction) -> Unit,
@@ -86,6 +88,7 @@ fun AppUi(
                                 commands = commands,
                                 devices = devices,
                                 settings = settings,
+                                elapsed = elapsed,
                                 onNavigation = onNavigation,
                                 onAction = onConversation,
                                 onCommands = onCommands,
@@ -119,6 +122,7 @@ fun CarUi(
     devices: DevicesState,
     settings: SettingsState,
     sound: () -> SoundLevel,
+    elapsed: () -> Duration,
     onConversation: (ConversationAction) -> Unit,
     onCommands: (CommandsAction) -> Unit,
     onDevices: (DevicesAction) -> Unit,
@@ -139,6 +143,7 @@ fun CarUi(
                         commands = commands,
                         devices = devices,
                         settings = settings,
+                        elapsed = elapsed,
                         onNavigation = null,
                         onAction = onConversation,
                         onCommands = onCommands,

@@ -2,6 +2,8 @@ package io.github.npstash.gustav.voicecode.ui
 
 import android.content.ClipData
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -39,6 +51,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -51,11 +66,14 @@ import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
 import io.github.npstash.gustav.voicecode.core.model.ConversationPhase
 import io.github.npstash.gustav.voicecode.core.model.EntryKind
+import io.github.npstash.gustav.voicecode.core.model.SpokenWord
 import io.github.npstash.gustav.voicecode.core.view.ConversationAction
 import io.github.npstash.gustav.voicecode.core.view.ConversationEntry
 import io.github.npstash.gustav.voicecode.core.view.ConversationState
 import io.github.npstash.gustav.voicecode.core.view.DeliveryStage
 import io.github.npstash.gustav.voicecode.core.view.EntryDelivery
+import io.github.npstash.gustav.voicecode.core.view.HighlightLayout
+import io.github.npstash.gustav.voicecode.core.view.SpeechHighlight
 import io.github.npstash.gustav.voicecode.theme.AgentColors
 import io.github.npstash.gustav.voicecode.theme.Axis
 import io.github.npstash.gustav.voicecode.theme.BoxLook
@@ -65,12 +83,23 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-/** The entries of the conversation in their frame, with the footer below them. `scale` gives the size of the entries and of the footer. */
+/** The places in the window of the list and of the text of the spoken entry, from their last layout. */
+private class TextPlace(var listTop: Float = 0f, var top: Float = 0f, var height: Float = 0f)
+
+/** The part of the height of the frame at which the line that the speech reads stays while the text scrolls. */
+private const val READING_LINE: Float = 1f / 3f
+
+/**
+ * The entries of the conversation in their frame, with the footer below them. `scale` gives the size of the entries
+ * and of the footer. The spoken words of the speech of the state get the highlight with `reach` characters on each
+ * side of its peak; `elapsed` gives the time of the clock of the app.
+ */
 @Composable
 internal fun Entries(
     state: ConversationState,
@@ -78,13 +107,100 @@ internal fun Entries(
     modifier: Modifier,
     canCopy: Boolean,
     scale: Float,
+    reach: Int,
+    elapsed: () -> Duration,
     footer: @Composable () -> Unit,
 ) {
     val listState = rememberLazyListState()
-    // The newest entry is at the bottom: the list follows it.
+    val speech: SpeechHighlight? = state.speech
+    val spoken: ConversationEntry? = speech?.let { current -> state.entries.lastOrNull { it.id == current.entryId && isMarkdown(kind = it.kind) } }
+    val words: List<SpokenWord>? = speech?.words
+    val layout: HighlightLayout? = remember(spoken?.text, words) {
+        if (spoken != null && words != null) {
+            HighlightLayout(text = spoken.text, shown = shownPositions(markdown = spoken.text), words = words)
+        } else {
+            null
+        }
+    }
+    val startedAt: Duration? = speech?.startedAt
+    val peak: MutableState<Double?> = remember { mutableStateOf(null) }
+    // The peak follows the clock at each frame until the gradient left the text.
+    LaunchedEffect(layout, startedAt, reach) {
+        if (layout == null || startedAt == null) {
+            peak.value = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val now: Double? = layout.peak(elapsedMs = (elapsed() - startedAt).inWholeMicroseconds / 1000.0, reach = reach)
+            peak.value = now
+            if (now == null) {
+                break
+            }
+            withFrameMillis { }
+        }
+    }
+    val highlight: TextHighlight? = remember(layout, reach) { layout?.let { TextHighlight(layout = it, peak = peak, reach = reach) } }
+    // Only the start and the end of the highlight change this value: the list does not draw again at each frame.
+    val playing: Boolean by remember(highlight, startedAt) {
+        derivedStateOf { highlight != null && startedAt != null && peak.value != null }
+    }
+    val currentLayout: HighlightLayout? by rememberUpdatedState(newValue = layout)
+    val textPlace: TextPlace = remember { TextPlace() }
+    // A scroll of the user stops the automatic scroll until the next reply or replay.
+    var userScrolled: Boolean by remember { mutableStateOf(false) }
+    var jumpLater: Boolean by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction: Interaction ->
+            if (interaction is DragInteraction.Start) {
+                userScrolled = true
+            }
+        }
+    }
+    // The newest entry is at the bottom: the list follows it. While a speech plays, the list goes there after its end.
     LaunchedEffect(state.entries.size) {
         if (state.entries.isNotEmpty()) {
-            listState.scrollToItem(index = state.entries.size - 1)
+            if (playing) {
+                jumpLater = true
+            } else {
+                listState.scrollToItem(index = state.entries.size - 1)
+            }
+        }
+    }
+    LaunchedEffect(playing) {
+        if (!playing && jumpLater) {
+            jumpLater = false
+            if (!userScrolled && state.entries.isNotEmpty()) {
+                listState.scrollToItem(index = state.entries.size - 1)
+            }
+        }
+    }
+    // A reply, a notice or a replay starts: its bubble shows, with its top first if it is higher than the frame. Then
+    // the line that the speech reads goes down to a third of the frame and stays there while the text scrolls.
+    val spokenIndex: Int = spoken?.let { state.entries.lastIndexOf(element = it) } ?: -1
+    LaunchedEffect(spokenIndex, startedAt) {
+        if (spokenIndex < 0 || startedAt == null) {
+            return@LaunchedEffect
+        }
+        userScrolled = false
+        val info: LazyListLayoutInfo = listState.layoutInfo
+        val shown: LazyListItemInfo? = info.visibleItemsInfo.firstOrNull { it.index == spokenIndex }
+        val visible: Boolean = shown != null && shown.offset >= info.viewportStartOffset &&
+            shown.offset + shown.size <= info.viewportEndOffset
+        if (!visible) {
+            listState.scrollToItem(index = spokenIndex)
+        }
+        snapshotFlow { peak.value }.collect { current: Double? ->
+            val item: LazyListItemInfo? = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == spokenIndex }
+            val height: Int = listState.layoutInfo.viewportSize.height
+            val count: Int = currentLayout?.count ?: 0
+            if (current == null || userScrolled || item == null || item.size <= height || count == 0) {
+                return@collect
+            }
+            val line: Float = textPlace.top - textPlace.listTop + textPlace.height * (current / count).coerceIn(0.0, 1.0).toFloat()
+            val beyond: Float = line - height * READING_LINE
+            if (beyond > 0f) {
+                listState.scrollBy(value = beyond)
+            }
         }
     }
     // The list gets less height, e.g. for a new line of the footer: the newest entry stays visible if it was visible.
@@ -116,14 +232,23 @@ internal fun Entries(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { coordinates: LayoutCoordinates ->
+                    textPlace.listTop = coordinates.positionInRoot().y
+                },
                 state = listState,
                 contentPadding = Design.ConversationPanel.padding,
                 verticalArrangement = Arrangement.spacedBy(space = Design.ConversationPanel.gap, alignment = Alignment.Bottom),
             ) {
-                itemsIndexed(items = state.entries) { _, entry ->
+                itemsIndexed(items = state.entries) { index: Int, entry: ConversationEntry ->
                     CompositionLocalProvider(LocalDensity provides scaled) {
-                        EntryRow(entry = entry, state = state, onAction = onAction, canCopy = canCopy)
+                        EntryRow(
+                            entry = entry,
+                            state = state,
+                            onAction = onAction,
+                            canCopy = canCopy,
+                            highlight = if (index == spokenIndex) highlight else null,
+                            textPlace = if (index == spokenIndex) textPlace else null,
+                        )
                     }
                 }
             }
@@ -143,7 +268,14 @@ private fun bubbleKind(kind: EntryKind): Design.BubbleKind = when (kind) {
 }
 
 @Composable
-private fun EntryRow(entry: ConversationEntry, state: ConversationState, onAction: (ConversationAction) -> Unit, canCopy: Boolean) {
+private fun EntryRow(
+    entry: ConversationEntry,
+    state: ConversationState,
+    onAction: (ConversationAction) -> Unit,
+    canCopy: Boolean,
+    highlight: TextHighlight?,
+    textPlace: TextPlace?,
+) {
     val fromUser: Boolean = entry.kind == EntryKind.Spoken || entry.kind == EntryKind.Typed
     val look: Design.BubbleLook = Design.Bubble.look(kind = bubbleKind(kind = entry.kind))
     val alignment: Alignment = when {
@@ -171,7 +303,16 @@ private fun EntryRow(entry: ConversationEntry, state: ConversationState, onActio
                     style = look.header,
                 )
                 if (isMarkdown(kind = entry.kind)) {
-                    MarkdownText(text = entry.text, style = look.text, modifier = Modifier)
+                    // The place of the text gives the line that the speech reads.
+                    val place: Modifier = if (textPlace == null) {
+                        Modifier
+                    } else {
+                        Modifier.onGloballyPositioned { coordinates: LayoutCoordinates ->
+                            textPlace.top = coordinates.positionInRoot().y
+                            textPlace.height = coordinates.size.height.toFloat()
+                        }
+                    }
+                    MarkdownText(text = entry.text, style = look.text, modifier = place, highlight = highlight)
                 } else {
                     Text(text = entry.text, style = look.text)
                 }

@@ -130,7 +130,7 @@ class SessionTest {
             actual = setup.app.link.calls,
         )
         assertEquals(
-            expected = mapOf(AppAttribute.HOLD to "true", AppAttribute.GUARD_ENABLED to ""),
+            expected = mapOf(AppAttribute.HOLD to "true", AppAttribute.GUARD_ENABLED to "false"),
             actual = setup.app.link.attributes.first(),
         )
         assertFalse(actual = setup.state.voiceOn)
@@ -1430,7 +1430,7 @@ class SessionTest {
             actual = link.attributes,
         )
 
-        // A value that is not valid is not written and goes nowhere. A reset gives the value of the service again.
+        // A value that is not valid is not written and goes nowhere. A reset gives the default off.
         settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "maybe"))
         assertEquals(expected = 1, actual = link.attributes.size)
         settings.onAction(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "off"))
@@ -1438,7 +1438,7 @@ class SessionTest {
         runCurrent()
         assertEquals(expected = "false", actual = link.attributes[1][AppAttribute.GUARD_ENABLED])
         assertEquals(
-            expected = mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to ""),
+            expected = mapOf(AppAttribute.HOLD to "false", AppAttribute.GUARD_ENABLED to "false"),
             actual = link.attributes.last(),
         )
         assertFalse(actual = settings.state.value.pendingConnect)

@@ -73,6 +73,7 @@ import io.github.npstash.gustav.voicecode.core.view.SettingsAction
 import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import io.github.npstash.gustav.voicecode.theme.Design
 import java.io.File
+import kotlin.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -146,7 +147,7 @@ class ConversationLayoutTest {
     private fun show(
         conversation: MutableState<ConversationState> = mutableStateOf(connected),
         commands: MutableState<CommandsState> = mutableStateOf(listed),
-        guard: String = "service",
+        guard: String = "off",
         view: AppView = AppView.Conversation,
         connection: List<SettingValue> = emptyList(),
     ) {
@@ -161,6 +162,7 @@ class ConversationLayoutTest {
                 ),
                 serviceSettings = ServiceSettingsState(),
                 sound = { SoundLevel.Silence },
+                elapsed = { Duration.ZERO },
                 onNavigation = { actions += it.toString() },
                 onConversation = { actions += it.toString() },
                 onCommands = { actions += it.toString() },
@@ -173,13 +175,14 @@ class ConversationLayoutTest {
 
     /** The view on the screen of a car. */
     @Composable
-    private fun CarContent(commands: CommandsState) {
+    private fun CarContent(commands: CommandsState, guard: String = "off", conversation: ConversationState = connected) {
         CarUi(
-            conversation = connected,
+            conversation = conversation,
             commands = commands,
             devices = devices,
-            settings = SettingsState(values = listOf(SettingValue(key = ConfigKey.GuardEnabled, value = "off", source = ValueSource.Default, isSet = true))),
+            settings = SettingsState(values = listOf(SettingValue(key = ConfigKey.GuardEnabled, value = guard, source = ValueSource.Default, isSet = true))),
             sound = { SoundLevel.Silence },
+            elapsed = { Duration.ZERO },
             onConversation = { actions += it.toString() },
             onCommands = { actions += it.toString() },
             onDevices = { actions += it.toString() },
@@ -439,9 +442,8 @@ class ConversationLayoutTest {
     }
 
     @Test
-    fun theGuardOfTheServiceGoesOn() {
-        show(guard = "service")
-        rule.onNodeWithText(text = "auto").assertIsDisplayed()
+    fun theGuardThatIsOffGoesOn() {
+        show(guard = "off")
         click(description = "Guard")
         assertEquals(expected = listOf(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "on").toString()), actual = actions)
     }
@@ -449,7 +451,6 @@ class ConversationLayoutTest {
     @Test
     fun theGuardThatIsOnGoesOff() {
         show(guard = "on")
-        rule.onAllNodesWithText(text = "auto").assertCountEquals(expectedSize = 0)
         picture(name = "portrait_guard_on")
         click(description = "Guard")
         assertEquals(expected = listOf(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "off").toString()), actual = actions)
@@ -576,6 +577,47 @@ class ConversationLayoutTest {
         )
     }
 
+    /** The pixels of the picture of a button: in the colour of the red circle, and white. */
+    private fun colours(description: String, name: String): Pair<Int, Int> {
+        pictures.mkdirs()
+        val file = File(pictures, "$name.png")
+        rule.onNodeWithContentDescription(label = description).captureRoboImage(file = file)
+        val image: Bitmap = BitmapFactory.decodeFile(file.path)
+        var red = 0
+        var white = 0
+        for (x in 0 until image.width) {
+            for (y in 0 until image.height) {
+                val pixel = Color(image.getPixel(x, y))
+                if (pixel.red > 0.5f && pixel.red - pixel.green > 0.25f && pixel.red - pixel.blue > 0.25f) red += 1
+                if (pixel.red > 0.6f && pixel.green > 0.6f && pixel.blue > 0.6f) white += 1
+            }
+        }
+        return red to white
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h480dp-land-mdpi")
+    fun theCarGuardThatIsOnIsRedAndNotDimmed() {
+        rule.setContent { CarContent(commands = listed, guard = "on") }
+        rule.onNodeWithContentDescription(label = "Guard").assertIsEnabled().assert(hasStateDescription(value = "on"))
+        val (red: Int, _) = colours(description = "Guard", name = "car_guard_on")
+        assertTrue(red > 20, "red pixels: $red")
+        click(description = "Guard")
+        assertEquals(expected = listOf(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "off").toString()), actual = actions)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h480dp-land-mdpi")
+    fun theCarGuardThatIsOffIsWhiteAndNotDimmed() {
+        rule.setContent { CarContent(commands = listed, guard = "off") }
+        rule.onNodeWithContentDescription(label = "Guard").assertIsEnabled().assert(hasStateDescription(value = "off"))
+        val (red: Int, white: Int) = colours(description = "Guard", name = "car_guard_off")
+        assertEquals(expected = 0, actual = red)
+        assertTrue(white > 20, "white pixels: $white")
+        click(description = "Guard")
+        assertEquals(expected = listOf(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = "on").toString()), actual = actions)
+    }
+
     @Test
     @Config(qualifiers = "w800dp-h480dp-land-mdpi")
     fun theCarOffersNoWorkspaceThatNeedsAName() {
@@ -601,6 +643,7 @@ class ConversationLayoutTest {
                     settings = SettingsState(),
                     serviceSettings = ServiceSettingsState(),
                     sound = { SoundLevel.Silence },
+                    elapsed = { Duration.ZERO },
                     onNavigation = {},
                     onConversation = {},
                     onCommands = {},
@@ -620,11 +663,11 @@ class ConversationLayoutTest {
     /** An area on the screen of a car, in pixels, and the density that the car gives. */
     private data class CarArea(val width: Int, val height: Int, val density: Float)
 
-    private fun showCarArea(area: MutableState<CarArea>) {
+    private fun showCarArea(area: MutableState<CarArea>, conversation: ConversationState = connected) {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(density = area.value.density, fontScale = 1f)) {
                 val size: DpSize = with(LocalDensity.current) { DpSize(width = area.value.width.toDp(), height = area.value.height.toDp()) }
-                Box(modifier = Modifier.requiredSize(size = size)) { CarContent(commands = listed) }
+                Box(modifier = Modifier.requiredSize(size = size)) { CarContent(commands = listed, conversation = conversation) }
             }
         }
     }
@@ -633,11 +676,13 @@ class ConversationLayoutTest {
     @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
     fun theCarViewHasTheSameSizeAtEachResolutionAndDensity() {
         val area: MutableState<CarArea> = mutableStateOf(CarArea(width = 800, height = 480, density = 1f))
-        showCarArea(area = area)
+        // The reply fits on one line in each area: its height gives the size of the text.
+        val reply = "All tests pass now."
+        showCarArea(area = area, conversation = connected.copy(entries = connected.entries.dropLast(n = 1) + connected.entries.last().copy(text = reply)))
         fun shares(): List<Float> = listOf(
             rule.onNodeWithContentDescription(label = "Connection"),
             rule.onNodeWithText(text = "Fix the tests · voice_code_workspace"),
-            rule.onNodeWithText(text = "The tests are correct now", substring = true),
+            rule.onNodeWithText(text = reply),
         ).map { it.fetchSemanticsNode().size.height.toFloat() / area.value.height }
         val expected: List<Float> = shares()
         for (other in listOf(
@@ -653,6 +698,33 @@ class ConversationLayoutTest {
             }
             picture(name = "car_${other.width}x${other.height}_${other.density}")
         }
+    }
+
+    /** The newest reply has more than one line in the area, and each of its lines is visible. */
+    private fun assertNewestReplyIsVisible() {
+        rule.waitForIdle()
+        val reply: SemanticsNode = rule.onNodeWithText(text = "The tests are correct now", substring = true).fetchSemanticsNode()
+        val line: SemanticsNode = rule.onNodeWithText(text = "Correct them").fetchSemanticsNode()
+        assertTrue(reply.size.height > line.size.height * 1.5, "${reply.size}, ${line.size}")
+        assertEquals(expected = reply.size.height.toFloat(), actual = reply.boundsInRoot.height, absoluteTolerance = 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
+    fun theCarViewOpensWithAllLinesOfTheNewestReply() {
+        showCarArea(area = mutableStateOf(CarArea(width = 1192, height = 1056, density = 1f)))
+        assertNewestReplyIsVisible()
+    }
+
+    @Test
+    @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
+    fun aNewAreaOfTheCarKeepsAllLinesOfTheNewestReplyVisible() {
+        val area: MutableState<CarArea> = mutableStateOf(CarArea(width = 800, height = 480, density = 1f))
+        showCarArea(area = area)
+        rule.waitForIdle()
+        area.value = CarArea(width = 1192, height = 1056, density = 1f)
+        assertNewestReplyIsVisible()
+        picture(name = "car_new_area")
     }
 
     @Test

@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
+import io.github.npstash.gustav.voicecode.core.config.GUARD_OFF
+import io.github.npstash.gustav.voicecode.core.config.GUARD_ON
 import io.github.npstash.gustav.voicecode.core.model.AgentChat
 import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
@@ -83,6 +85,7 @@ import io.github.npstash.gustav.voicecode.core.view.SettingsState
 import io.github.npstash.gustav.voicecode.theme.Design
 import io.github.npstash.gustav.voicecode.theme.Spacing
 import io.github.npstash.gustav.voicecode.theme.signalColors
+import kotlin.time.Duration
 
 /** The lists that a button of the bar opens. */
 private enum class Popup { Devices, Chats, Menu }
@@ -92,8 +95,6 @@ private const val NEW_CHAT_COMMAND: String = "new_chat"
 private const val NEW_CHAT_IN_COMMAND: String = "new_chat_in"
 private val chatCommands: Set<String> = setOf(CHATS_COMMAND, NEW_CHAT_COMMAND, NEW_CHAT_IN_COMMAND)
 private const val BACK_CHOICE: Int = 0
-private const val GUARD_ON: String = "on"
-private const val GUARD_OFF: String = "off"
 
 /** The number of lines of the status above the conversation. */
 internal const val SESSION_STATUS_LINES: Int = 3
@@ -116,7 +117,10 @@ internal enum class ConversationLayout {
     Car,
 }
 
-/** The view Conversation with its bar of buttons and its popups. Without `onNavigation` the bar has no menu. */
+/**
+ * The view Conversation with its bar of buttons and its popups. Without `onNavigation` the bar has no menu.
+ * `elapsed` gives the time of the clock of the app for the highlight of the spoken words.
+ */
 @Composable
 internal fun ConversationView(
     layout: ConversationLayout,
@@ -124,6 +128,7 @@ internal fun ConversationView(
     commands: CommandsState,
     devices: DevicesState,
     settings: SettingsState,
+    elapsed: () -> Duration,
     onNavigation: ((NavigationAction) -> Unit)?,
     onAction: (ConversationAction) -> Unit,
     onCommands: (CommandsAction) -> Unit,
@@ -156,6 +161,7 @@ internal fun ConversationView(
             devices = devices,
             settings = settings,
             popup = popup,
+            elapsed = elapsed,
             onClosePopup = { popup = null },
             input = if (typing) input else null,
             onNavigation = onNavigation,
@@ -233,6 +239,7 @@ private fun MainPart(
     devices: DevicesState,
     settings: SettingsState,
     popup: Popup?,
+    elapsed: () -> Duration,
     onClosePopup: () -> Unit,
     input: CommandInput?,
     onNavigation: ((NavigationAction) -> Unit)?,
@@ -262,6 +269,9 @@ private fun MainPart(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     canCopy = !car,
                     scale = if (car) Design.Car.entryScale else 1f,
+                    textScale = if (car) Design.Car.bubbleTextScale else 1f,
+                    reach = settings.highlightReach,
+                    elapsed = elapsed,
                 ) {
                     WorkStatus(state = state, guardProblem = settings.errors.firstOrNull { it.key == ConfigKey.GuardEnabled }?.reason)
                 }
@@ -384,8 +394,6 @@ private fun barButtons(
             circle = accent(on = guard == GUARD_ON, circle = Circle.Accent(color = Design.RoundButton.red)),
             enabled = guard != null,
             onClick = { onSettings(SettingsAction.Set(key = ConfigKey.GuardEnabled, value = if (guard == GUARD_ON) GUARD_OFF else GUARD_ON)) },
-            // Another value than on and off: the configuration of the service decides.
-            mark = if (guard == null || guard == GUARD_ON || guard == GUARD_OFF) null else "auto",
             size = size,
         )
     },

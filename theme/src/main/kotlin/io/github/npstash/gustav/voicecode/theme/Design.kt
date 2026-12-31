@@ -82,6 +82,9 @@ object Design {
 
         /** The size of the entries as a multiple of their size on the phone. */
         val entryScale: Float = Tokens.textCarEntrySize / Tokens.bubbleReplyTextSize
+
+        /** The size of the text of a bubble as a multiple of its size in an entry of the car. */
+        val bubbleTextScale: Float = Tokens.textCarBubbleSize / Tokens.textCarEntrySize
     }
 
     object Status {
@@ -112,13 +115,17 @@ object Design {
         val blue: Color = Color(Tokens.roundButtonBlueColor)
         val red: Color = Color(Tokens.roundButtonRedColor)
         val green: Color = Color(Tokens.roundButtonGreenColor)
-
-        /** The small text at the lower edge of a button. */
-        val mark: TextStyle = text(Tokens.roundButtonMarkSize, Tokens.roundButtonMarkWeight, Tokens.roundButtonMarkColor, lineHeight = Tokens.roundButtonMarkLineHeight)
     }
 
     /** The side of a dot of a circle or of a glow, and of each empty place around it. */
     val dotSize: Dp = Tokens.sizeDot.dp
+
+    /** The peak of the highlight of the spoken words: the colour of the text, and the colour and the reach of its glow. */
+    object Highlight {
+        val color: Color = Color(Tokens.highlightFill)
+        val glow: Color = Color(Tokens.highlightGlow)
+        val glowReach: Dp = Tokens.highlightGlowReach.dp
+    }
 
     /** The popups over the view Conversation. */
     object Popup {

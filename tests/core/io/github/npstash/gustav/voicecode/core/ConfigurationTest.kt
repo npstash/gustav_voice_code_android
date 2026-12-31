@@ -2,6 +2,7 @@ package io.github.npstash.gustav.voicecode.core
 
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
 import io.github.npstash.gustav.voicecode.core.config.ConfigProblem
+import io.github.npstash.gustav.voicecode.core.config.LIVE_KEYS
 import io.github.npstash.gustav.voicecode.core.config.Configuration
 import io.github.npstash.gustav.voicecode.core.config.LoadedConfig
 import io.github.npstash.gustav.voicecode.core.config.SetResult
@@ -25,7 +26,8 @@ class ConfigurationTest {
         assertEquals(expected = 10.seconds, actual = loaded.config.loginTimeout)
         assertEquals(expected = 5.seconds, actual = loaded.config.rejoinInterval)
         assertEquals(expected = 500, actual = loaded.config.chatEntriesMax)
-        assertEquals(expected = null, actual = loaded.config.guardEnabled)
+        assertEquals(expected = false, actual = loaded.config.guardEnabled)
+        assertEquals(expected = 8, actual = loaded.config.highlightReach)
         assertTrue(actual = loaded.values.all { it.source == ValueSource.Default })
         assertEquals(
             expected = listOf(ConfigKey.ServiceUrl, ConfigKey.Username, ConfigKey.Password),
@@ -61,6 +63,31 @@ class ConfigurationTest {
     }
 
     @Test
+    fun theGuardIsOnOrOffAndEachOtherStoredValueIsAProblemAndOff() {
+        for ((text, on) in listOf("on" to true, "off" to false)) {
+            val loaded: LoadedConfig = Configuration(store = FakeConfigStore(local = """{"guard_enabled": "$text"}""")).load()
+            assertEquals(expected = on, actual = loaded.config.guardEnabled)
+            assertEquals(expected = emptyList(), actual = loaded.problems)
+        }
+        for (stored in listOf("\"maybe\"", "\"ON\"", "true", "\"\"")) {
+            val loaded: LoadedConfig = Configuration(store = FakeConfigStore(local = """{"guard_enabled": $stored}""")).load()
+            assertEquals(expected = false, actual = loaded.config.guardEnabled, stored)
+            assertEquals(expected = listOf(ConfigKey.GuardEnabled), actual = loaded.problems.map { it.key }, stored)
+            assertEquals(expected = "off", actual = loaded.values.single { it.key == ConfigKey.GuardEnabled }.text)
+        }
+    }
+
+    @Test
+    fun theReachOfTheHighlightIsAWholeNumberFrom1To30AndAppliesAtOnce() {
+        val loaded: LoadedConfig = Configuration(store = FakeConfigStore(local = """{"highlight_reach_letters": 12}""")).load()
+        assertEquals(expected = 12, actual = loaded.config.highlightReach)
+        assertTrue(actual = ConfigKey.HighlightReachLetters in LIVE_KEYS)
+        val wrong: LoadedConfig = Configuration(store = FakeConfigStore(local = """{"highlight_reach_letters": 31}""")).load()
+        assertEquals(expected = 8, actual = wrong.config.highlightReach)
+        assertEquals(expected = listOf(ConfigKey.HighlightReachLetters), actual = wrong.problems.map { it.key })
+    }
+
+    @Test
     fun aLocalFileThatIsNotJsonGivesTheDefaultsAndAReason() {
         for (text in listOf("{not json", "[1, 2]")) {
             val loaded: LoadedConfig = Configuration(store = FakeConfigStore(local = text)).load()
@@ -80,10 +107,11 @@ class ConfigurationTest {
             ConfigKey.LoginTimeoutS to listOf("1", "60", "2.5"),
             ConfigKey.RejoinIntervalS to listOf("1", "300"),
             ConfigKey.ChatEntriesMax to listOf("50", "5000"),
-            ConfigKey.GuardEnabled to listOf("service", "on", "off"),
+            ConfigKey.GuardEnabled to listOf("on", "off"),
             ConfigKey.VoiceIdleTimeoutMin to listOf("1", "60"),
             ConfigKey.VoiceOffTimeoutMin to listOf("1", "60"),
             ConfigKey.BackgroundTimeMaxMin to listOf("1", "240"),
+            ConfigKey.HighlightReachLetters to listOf("1", "8", "30"),
         )
         val notValid: Map<ConfigKey, List<String>> = mapOf(
             ConfigKey.ServiceUrl to listOf(
@@ -97,10 +125,11 @@ class ConfigurationTest {
             ConfigKey.LoginTimeoutS to listOf("0", "61", "ten"),
             ConfigKey.RejoinIntervalS to listOf("0.5", "301"),
             ConfigKey.ChatEntriesMax to listOf("49", "5001", "100.5"),
-            ConfigKey.GuardEnabled to listOf("true", "yes", ""),
+            ConfigKey.GuardEnabled to listOf("maybe", "true", "yes", ""),
             ConfigKey.VoiceIdleTimeoutMin to listOf("0", "61", "2.5"),
             ConfigKey.VoiceOffTimeoutMin to listOf("0", "61", "2.5"),
             ConfigKey.BackgroundTimeMaxMin to listOf("0", "241", "2.5"),
+            ConfigKey.HighlightReachLetters to listOf("0", "31", "2.5", "eight"),
         )
         for ((key, texts) in valid) {
             for (text in texts) {

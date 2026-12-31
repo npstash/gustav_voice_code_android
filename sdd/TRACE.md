@@ -86,6 +86,16 @@ None.
 | REQ-028 | App | session | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` |
 | REQ-028 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationParts.kt` |
 | REQ-028 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/MarkdownText.kt` |
+| REQ-042 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` |
+| REQ-042 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Highlight.kt` |
+| REQ-042 | App | model | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/ContentItems.kt` |
+| REQ-042 | App | sound meter | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SoundMeters.kt` |
+| REQ-042 | App | sound meter | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Sounds.kt` |
+| REQ-042 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/MarkdownText.kt` |
+| REQ-042 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationParts.kt` |
+| REQ-042 | App | design tokens | `theme/tokens.json` |
+| REQ-042 | App | configuration | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/config/Configuration.kt` |
+| REQ-043 | App | screens | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationParts.kt` |
 | REQ-029 | App | view logic | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Tone.kt` |
 | REQ-029 | App | sound meter | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SoundMeters.kt` |
 | REQ-029 | App | background | `background` |

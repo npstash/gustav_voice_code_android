@@ -86,6 +86,7 @@ class ProjectionCarScreen : CarScreen() {
                 devices = devices,
                 settings = settings,
                 sound = source.sound,
+                elapsed = source.elapsed,
                 onConversation = { action: ConversationAction -> source.onConversation(carAction(action = action)) },
                 onCommands = source.onCommands,
                 onDevices = source.onDevices,

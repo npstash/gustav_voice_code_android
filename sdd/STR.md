@@ -6,8 +6,8 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 282285039f9d + changes |
-| Version of the app | 0.8.2 |
+| Commit | 5c6326b3085e + changes |
+| Version of the app | 0.9.1 |
 | Date of the test run | 2026-12-31 |
 | Build | With the module `car_projection`: the library file of the Gustav Android Auto SDK 0.2.0 was present |
 
@@ -15,7 +15,7 @@
 
 | Test framework | Tests passed |
 | --- | --- |
-| JUnit (the modules `core`, `transport`, `background` and `ui`) | 304 |
+| JUnit (the modules `core`, `transport`, `background` and `ui`) | 350 |
 | pytest (the design tool) | 37 |
 
 Checks passed: 7
@@ -49,8 +49,8 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `design/` | 72 % |
 | `generated/` | 100 % |
 | `theme/` | 99 % |
-| `transport/` | 56 % |
-| `ui/` | 93 % |
+| `transport/` | 57 % |
+| `ui/` | 92 % |
 | `app/src/*/kotlin/io/github/npstash/gustav/voicecode/Projection.kt` | 0 % |
 | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppAccess.kt` | 0 % |
 | `app/src/main/kotlin/io/github/npstash/gustav/voicecode/AppGraph.kt` | 0 % |
@@ -66,23 +66,24 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionCarService.kt` | 0 % |
 | `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionSource.kt` | 0 % |
 | `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ScreenReturn.kt` | 0 % |
-| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/AppCore.kt` | 99 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/AppCore.kt` | 98 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/Limits.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/Access.kt` | 99 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/DisconnectAlerts.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/SessionLimits.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/config/Configuration.kt` | 97 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/Calls.kt` | 89 % |
-| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/ContentItems.kt` | 93 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/ContentItems.kt` | 94 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/FallbackEnum.kt` | 83 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/model/Wire.kt` | 96 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/ports/Ports.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/ports/ServiceLink.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/session/Session.kt` | 98 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Commands.kt` | 100 % |
-| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Conversation.kt` | 99 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/DeviceMemory.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Devices.kt` | 100 % |
+| `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Highlight.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Navigation.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/ServiceSettings.kt` | 97 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/view/Settings.kt` | 100 % |
@@ -95,7 +96,7 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `design/src/figma_design/icons.py` | 100 % |
 | `design/src/figma_design/importer.py` | 90 % |
 | `design/src/figma_design/kiwi.py` | 93 % |
-| `design/src/figma_design/seed.py` | 28 % |
+| `design/src/figma_design/seed.py` | 29 % |
 | `design/src/figma_design/tree.py` | 90 % |
 | `generated/io/github/npstash/gustav/voicecode/theme/Tokens.kt` | 100 % |
 | `theme/src/main/kotlin/io/github/npstash/gustav/voicecode/theme/Design.kt` | 99 % |
@@ -114,20 +115,20 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SendRetry.kt` | 100 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SilenceGate.kt` | 100 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SoundMeters.kt` | 100 % |
-| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Sounds.kt` | 0 % |
+| `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Sounds.kt` | 67 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/SystemCall.kt` | 7 % |
 | `transport/src/main/kotlin/io/github/npstash/gustav/voicecode/transport/Transport.kt` | 0 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AppUi.kt` | 97 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/AudioIcons.kt` | 100 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/CommandInput.kt` | 88 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/CommandsScreen.kt` | 92 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationParts.kt` | 93 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationParts.kt` | 94 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ConversationView.kt` | 95 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceLists.kt` | 99 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DeviceSettings.kt` | 95 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/DottedGlow.kt` | 100 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/MarkdownText.kt` | 99 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/MarkdownText.kt` | 86 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/PopupHoles.kt` | 100 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/RoundButton.kt` | 100 % |
 | `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/ServiceSettings.kt` | 84 % |
-| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/SettingsScreen.kt` | 85 % |
+| `ui/src/main/kotlin/io/github/npstash/gustav/voicecode/ui/SettingsScreen.kt` | 84 % |

@@ -1,11 +1,29 @@
 # Releases
 
-## 0.8.2 — 2026-12-31 — 282285039f9d
+## 0.9.1 — 2026-12-31 — 5c6326b3085e
 
 ### Functional changes
 - When the voice goes on in the car and Android Auto shows its view of the call in place of the car view, the car view comes back to the front by itself (REQ-037).
 - App, car projection, Android Auto: the app asks Android Auto to start the car screen again.
 - App, core, `AppLog`: the app keeps the info lines and the warning lines of its log in the file `log.txt` in its folder on the phone.
+
+## 0.9.0 — 2026-12-31 — 97b1ed2fb9f5
+
+### Functional changes
+- The app needs Voice Code 0.7.0: each spoken word has its place in the text of the reply (App: Voice Code, room protocol).
+- The text of a reply, a notice or a replay gets a yellow highlight that follows the spoken words, on the phone and in the car (REQ-042, REQ-037).
+- While a reply, a notice or a replay plays, the conversation follows the speech in a high bubble and goes to a replay far up. A new entry moves it only after the end of the speech, and your own scroll stops this until the next reply (REQ-043).
+- The guard is on or off, and off by default. Each other stored value is not valid: the view Settings shows it as a problem, and the guard is off (REQ-030).
+- The setting "Highlight reach (letters)" sets the width of the highlight and applies at once (REQ-025).
+- The app finds the starts of the sound of the service in the audio that it plays (App, core, port SoundMeter).
+- The car view gets the clock of the app for the highlight (App, car_projection, source of the car view).
+
+### UI changes
+- The button of the guard is red when the guard is on and white when it is off (UI-01).
+- In the car view, the text of a bubble is larger than the rest of the entry (REQ-037).
+
+### Bug fixes
+- The newest entry stays fully visible when the car view gets another area while it is open (UI-01).
 
 ## 0.8.1 — 2026-12-30 — cbdb2217171b
 

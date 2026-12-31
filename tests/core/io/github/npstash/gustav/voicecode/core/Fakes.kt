@@ -46,8 +46,8 @@ import kotlinx.coroutines.test.TestScope
 
 const val DEFAULTS_JSON: String = """{"service_url": "", "username": "", "password": "",
     "login_timeout_s": 10, "rejoin_interval_s": 5, "chat_entries_max": 500, "background": "flames",
-    "guard_enabled": "service", "voice_idle_timeout_min": 15, "voice_off_timeout_min": 15,
-    "background_time_max_min": 60}"""
+    "guard_enabled": "off", "voice_idle_timeout_min": 15, "voice_off_timeout_min": 15,
+    "background_time_max_min": 60, "highlight_reach_letters": 8}"""
 
 const val LOCAL_JSON: String =
     """{"service_url": "https://voice-code.example.org", "username": "tester", "password": "example-password"}"""
@@ -274,6 +274,11 @@ class FakeSoundMeter : SoundMeter {
     override fun microphone(): List<Float> = List(size = SoundLevel.BANDS) { 0.1f }
 
     override fun service(): Float = 0.9f
+
+    /** The test gives each start of the sound of the service with its time. */
+    val starts: MutableSharedFlow<Duration> = MutableSharedFlow(extraBufferCapacity = 16)
+
+    override val serviceSoundStarts: Flow<Duration> = starts
 }
 
 class FakeGate : VoiceGate {
@@ -439,6 +444,7 @@ class TestApp(scope: TestScope) {
     val lock: FakeDeviceLock = FakeDeviceLock()
     val alert: FakeDisconnectAlert = FakeDisconnectAlert()
     val exit: FakeAppExit = FakeAppExit()
+    val soundMeter: FakeSoundMeter = FakeSoundMeter()
     val core: AppCore by lazy {
         AppCore(
             ports = CorePorts(
@@ -451,7 +457,7 @@ class TestApp(scope: TestScope) {
                 permissions = permissions,
                 clock = clock,
                 log = log,
-                soundMeter = FakeSoundMeter(),
+                soundMeter = soundMeter,
                 deviceLock = lock,
                 disconnectAlert = alert,
                 appExit = exit,

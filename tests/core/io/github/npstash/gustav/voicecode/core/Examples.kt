@@ -31,9 +31,9 @@ object Examples {
             "original": ${quote(original)}, "language": "en", "notice_kind": null, "agent": "claude", "history": $history,
             "spoken_text": ${quote(spokenText)}, "spoken_words": ${list(spokenWords)}}"""
 
-    /** One word of the spoken text of a reply, in the schema of the service. */
-    fun word(start: Int, end: Int, startMs: Int, endMs: Int): String =
-        """{"start": $start, "end": $end, "start_ms": $startMs, "end_ms": $endMs}"""
+    /** One word of the spoken text of a reply, in the schema of the service. Without a text place, the place of the spoken text. */
+    fun word(start: Int, end: Int, startMs: Int, endMs: Int, textStart: Int = start, textEnd: Int = end): String =
+        """{"start": $start, "end": $end, "text_start": $textStart, "text_end": $textEnd, "start_ms": $startMs, "end_ms": $endMs}"""
 
     /** The words of the spoken text "The text": both words, with their times. */
     val WORDS: List<String> = listOf(

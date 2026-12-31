@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -48,9 +47,7 @@ internal sealed interface Circle {
     data class Blinking(val color: Color) : Circle
 }
 
-/**
- * A button of the bar: an icon on a circle of dots, with an optional small mark at its lower edge.
- */
+/** A button of the bar: an icon on a circle of dots. */
 @Composable
 internal fun RoundButton(
     icon: ImageVector,
@@ -59,7 +56,6 @@ internal fun RoundButton(
     circle: Circle,
     enabled: Boolean,
     onClick: () -> Unit,
-    mark: String? = null,
     size: Dp = Design.RoundButton.size,
 ) {
     Box(
@@ -89,9 +85,6 @@ internal fun RoundButton(
             is Circle.Blinking -> BlinkingDots(color = circle.color)
         }
         Icon(imageVector = icon, contentDescription = null, tint = Design.RoundButton.icon, modifier = Modifier.size(Design.RoundButton.iconSize))
-        if (mark != null) {
-            Text(text = mark, style = Design.RoundButton.mark, maxLines = 1, modifier = Modifier.align(Alignment.BottomCenter))
-        }
     }
 }
 

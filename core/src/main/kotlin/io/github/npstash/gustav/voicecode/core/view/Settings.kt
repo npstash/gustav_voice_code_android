@@ -2,6 +2,7 @@ package io.github.npstash.gustav.voicecode.core.view
 
 import io.github.npstash.gustav.voicecode.core.config.BACKGROUNDS
 import io.github.npstash.gustav.voicecode.core.config.ConfigKey
+import io.github.npstash.gustav.voicecode.core.config.HIGHLIGHT_REACH_DEFAULT
 import io.github.npstash.gustav.voicecode.core.config.LIVE_KEYS
 import io.github.npstash.gustav.voicecode.core.config.Configuration
 import io.github.npstash.gustav.voicecode.core.config.LoadedConfig
@@ -31,6 +32,8 @@ data class SettingsState(
     val pendingConnect: Boolean = false,
     /** The background of the view Conversation. */
     val background: String = BACKGROUNDS.first(),
+    /** The letters on each side of the peak of the highlight of the spoken words. */
+    val highlightReach: Int = HIGHLIGHT_REACH_DEFAULT,
 )
 
 sealed interface SettingsAction {
@@ -67,7 +70,7 @@ class SettingsLogic(private val configuration: Configuration, private val onChan
         when (result) {
             is SetResult.Written -> show(
                 extra = emptyList(),
-                // The background and the guard apply at once.
+                // Some keys apply at once, e.g. the background and the guard.
                 pendingConnect = mutableState.value.pendingConnect || key !in LIVE_KEYS,
             ).also { onChange(key) }
             is SetResult.NotValid -> show(
@@ -113,6 +116,7 @@ class SettingsLogic(private val configuration: Configuration, private val onChan
             errors = loaded.problems.map { SettingError(key = it.key, reason = it.reason) } + extra,
             pendingConnect = pendingConnect,
             background = loaded.config.background,
+            highlightReach = loaded.config.highlightReach,
         )
     }
 }

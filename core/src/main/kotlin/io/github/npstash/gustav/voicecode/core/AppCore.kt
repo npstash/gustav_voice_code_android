@@ -31,6 +31,7 @@ import io.github.npstash.gustav.voicecode.core.view.NavigationLogic
 import io.github.npstash.gustav.voicecode.core.view.ServiceSettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SettingsLogic
 import io.github.npstash.gustav.voicecode.core.view.SoundSource
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -108,6 +109,8 @@ class AppCore(ports: CorePorts, private val scope: CoroutineScope, appVersion: S
         settings = settings,
         unlock = access::unlock,
         startedWithoutUnlock = access::connectStartedWithoutUnlock,
+        clock = ports.clock,
+        soundStarts = ports.soundMeter.serviceSoundStarts,
         scope = scope,
     )
     private val sessionLimits: SessionLimits = SessionLimits(
@@ -124,6 +127,10 @@ class AppCore(ports: CorePorts, private val scope: CoroutineScope, appVersion: S
     private val meter: SoundMeter = ports.soundMeter
     private val log: AppLog = ports.log
     private val exit: AppExit = ports.appExit
+    private val clock: Clock = ports.clock
+
+    /** The time of the clock of the app now: the view compares it with the start of a speech. */
+    fun elapsed(): Duration = clock.elapsed()
 
     /** One item each time the call of the app in the call system of Android becomes active. */
     val callStarts: Flow<Unit> = ports.audioDevices.callStarts

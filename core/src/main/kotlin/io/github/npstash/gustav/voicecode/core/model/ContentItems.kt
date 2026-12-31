@@ -135,8 +135,8 @@ data class Choice(
 )
 
 /**
- * One spoken word of a reply: its characters in the spoken text, and its time from the start of the speech
- * of the reply.
+ * One spoken word of an entry: its characters in the spoken text and in the text of the entry, and its time from
+ * the start of the speech of the entry. Each position counts Unicode code points.
  */
 @Serializable
 data class SpokenWord(
@@ -144,6 +144,10 @@ data class SpokenWord(
     val start: Int,
     /** The position after the last character of the word in the spoken text. */
     val end: Int,
+    /** The position of the first character in the text of the entry. A word of a replacement has the replaced text. */
+    @SerialName("text_start") val textStart: Int,
+    /** The position after the last character in the text of the entry. */
+    @SerialName("text_end") val textEnd: Int,
     @SerialName("start_ms") val startMs: Int,
     @SerialName("end_ms") val endMs: Int,
 )

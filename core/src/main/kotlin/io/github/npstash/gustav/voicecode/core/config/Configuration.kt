@@ -27,14 +27,19 @@ enum class ConfigKey(val wireName: String, val secret: Boolean = false) {
     VoiceIdleTimeoutMin(wireName = "voice_idle_timeout_min"),
     VoiceOffTimeoutMin(wireName = "voice_off_timeout_min"),
     BackgroundTimeMaxMin(wireName = "background_time_max_min"),
+    HighlightReachLetters(wireName = "highlight_reach_letters"),
 }
 
 /** The backgrounds of the view Conversation. */
 val BACKGROUNDS: List<String> = listOf("flames", "plain")
 
-/** The values of the guard: the configuration of the service, on or off. */
-const val GUARD_SERVICE: String = "service"
-val GUARD_CHOICES: List<String> = listOf(GUARD_SERVICE, "on", "off")
+/** The values of the guard. */
+const val GUARD_ON: String = "on"
+const val GUARD_OFF: String = "off"
+val GUARD_CHOICES: List<String> = listOf(GUARD_ON, GUARD_OFF)
+
+/** The default of the letters on each side of the peak of the highlight. The default file has the same value. */
+const val HIGHLIGHT_REACH_DEFAULT: Int = 8
 
 /** The keys whose change applies at once, without a new connect. */
 val LIVE_KEYS: Set<ConfigKey> = setOf(
@@ -43,6 +48,7 @@ val LIVE_KEYS: Set<ConfigKey> = setOf(
     ConfigKey.VoiceIdleTimeoutMin,
     ConfigKey.VoiceOffTimeoutMin,
     ConfigKey.BackgroundTimeMaxMin,
+    ConfigKey.HighlightReachLetters,
 )
 
 enum class ValueSource {
@@ -59,14 +65,16 @@ data class AppConfig(
     val rejoinInterval: Duration,
     val chatEntriesMax: Int,
     val background: String,
-    /** The guard on or off for the conversation of the app. Null: the configuration of the service. */
-    val guardEnabled: Boolean?,
+    /** The guard on or off for the conversation of the app. */
+    val guardEnabled: Boolean,
     /** The time without a new conversation entry until the voice goes off. */
     val voiceIdleTimeout: Duration,
     /** The time with the voice off until the app disconnects. */
     val voiceOffTimeout: Duration,
     /** The time in the background until the app disconnects. */
     val backgroundTimeMax: Duration,
+    /** The letters on each side of the peak of the highlight of the spoken words. */
+    val highlightReach: Int,
 ) {
     /** The keys that a connect needs and that have no value. */
     val missingForConnect: List<ConfigKey>
@@ -80,7 +88,7 @@ data class AppConfig(
         "AppConfig(serviceUrl=$serviceUrl, username=$username, loginTimeout=$loginTimeout, " +
             "rejoinInterval=$rejoinInterval, chatEntriesMax=$chatEntriesMax, background=$background, " +
             "guardEnabled=$guardEnabled, voiceIdleTimeout=$voiceIdleTimeout, " +
-            "voiceOffTimeout=$voiceOffTimeout, backgroundTimeMax=$backgroundTimeMax)"
+            "voiceOffTimeout=$voiceOffTimeout, backgroundTimeMax=$backgroundTimeMax, highlightReach=$highlightReach)"
 }
 
 /** The effective value of one key as text, and the file that gives it. */
@@ -228,14 +236,11 @@ class Configuration(private val store: ConfigStore) {
         rejoinInterval = number(values = values, key = ConfigKey.RejoinIntervalS).seconds,
         chatEntriesMax = number(values = values, key = ConfigKey.ChatEntriesMax).toInt(),
         background = values.getValue(ConfigKey.Background).content,
-        guardEnabled = when (values.getValue(ConfigKey.GuardEnabled).content) {
-            "on" -> true
-            "off" -> false
-            else -> null
-        },
+        guardEnabled = values.getValue(ConfigKey.GuardEnabled).content == GUARD_ON,
         voiceIdleTimeout = number(values = values, key = ConfigKey.VoiceIdleTimeoutMin).minutes,
         voiceOffTimeout = number(values = values, key = ConfigKey.VoiceOffTimeoutMin).minutes,
         backgroundTimeMax = number(values = values, key = ConfigKey.BackgroundTimeMaxMin).minutes,
+        highlightReach = number(values = values, key = ConfigKey.HighlightReachLetters).toInt(),
     )
 
     private fun number(values: Map<ConfigKey, JsonPrimitive>, key: ConfigKey): Double =
@@ -254,7 +259,7 @@ class Configuration(private val store: ConfigStore) {
         ConfigKey.ServiceUrl, ConfigKey.Username, ConfigKey.Background, ConfigKey.GuardEnabled -> JsonPrimitive(text.trim())
         ConfigKey.Password -> JsonPrimitive(text)
         ConfigKey.LoginTimeoutS, ConfigKey.RejoinIntervalS, ConfigKey.ChatEntriesMax, ConfigKey.VoiceIdleTimeoutMin,
-        ConfigKey.VoiceOffTimeoutMin, ConfigKey.BackgroundTimeMaxMin ->
+        ConfigKey.VoiceOffTimeoutMin, ConfigKey.BackgroundTimeMaxMin, ConfigKey.HighlightReachLetters ->
             text.trim().toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(text)
     }
 
@@ -270,7 +275,7 @@ class Configuration(private val store: ConfigStore) {
             if (text in BACKGROUNDS) null else "Must be ${BACKGROUNDS.joinToString(separator = " or ")}"
         }
         ConfigKey.GuardEnabled -> checkText(element = element) { text ->
-            if (text in GUARD_CHOICES) null else "Must be ${GUARD_CHOICES.joinToString(separator = ", ")}"
+            if (text in GUARD_CHOICES) null else "Must be ${GUARD_CHOICES.joinToString(separator = " or ")}"
         }
         ConfigKey.LoginTimeoutS -> checkNumber(element = element, min = 1.0, max = 60.0, integer = false)
         ConfigKey.RejoinIntervalS -> checkNumber(element = element, min = 1.0, max = 300.0, integer = false)
@@ -278,6 +283,7 @@ class Configuration(private val store: ConfigStore) {
         ConfigKey.VoiceIdleTimeoutMin -> checkNumber(element = element, min = 1.0, max = 60.0, integer = true)
         ConfigKey.VoiceOffTimeoutMin -> checkNumber(element = element, min = 1.0, max = 60.0, integer = true)
         ConfigKey.BackgroundTimeMaxMin -> checkNumber(element = element, min = 1.0, max = 240.0, integer = true)
+        ConfigKey.HighlightReachLetters -> checkNumber(element = element, min = 1.0, max = 30.0, integer = true)
     }
 
     private fun checkText(element: JsonElement, reason: (String) -> String?): Checked {

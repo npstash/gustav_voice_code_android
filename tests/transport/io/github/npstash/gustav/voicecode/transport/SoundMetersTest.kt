@@ -6,13 +6,20 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SoundMetersTest {
     private var now: Long = 0
+    private var starts: Int = 0
     private val bandMeter: BandMeter = BandMeter(clock = { now })
-    private val speechMeter: SpeechMeter = SpeechMeter(clock = { now })
+    private val speechMeter: SpeechMeter = SpeechMeter(clock = { now }, onStart = { starts += 1 })
 
     /** 200 ms of a tone in buffers of 10 ms, to the two meters. */
     private fun feed(hz: Double, loudness: Double, rate: Int = 48_000, channels: Int = 1) {
@@ -65,6 +72,54 @@ class SoundMetersTest {
         now += 300_000_000
         assertEquals(expected = 0f, actual = bandMeter.bands().max())
         assertEquals(expected = 0f, actual = speechMeter.strength())
+    }
+
+    @Test
+    fun theFirstSoundAndEachSoundAfterASilenceIsAStart() {
+        feed(hz = 300.0, loudness = 0.0)
+        assertEquals(expected = 0, actual = starts)
+        feed(hz = 300.0, loudness = 0.5)
+        assertEquals(expected = 1, actual = starts)
+        // More sound is no new start, and a quiet sound is no sound.
+        feed(hz = 500.0, loudness = 0.5)
+        feed(hz = 500.0, loudness = 0.001)
+        assertEquals(expected = 1, actual = starts)
+        feed(hz = 300.0, loudness = 0.5)
+        assertEquals(expected = 2, actual = starts)
+    }
+
+    @Test
+    fun aShortPauseInTheSoundIsNoNewStart() {
+        val steps = SoundStarts(onStart = { starts += 1 })
+        steps.take(strength = 0.8f)
+        repeat(times = 4) { steps.take(strength = 0f) }
+        steps.take(strength = 0.8f)
+        assertEquals(expected = 1, actual = starts)
+        repeat(times = 5) { steps.take(strength = 0f) }
+        steps.take(strength = 0.8f)
+        assertEquals(expected = 2, actual = starts)
+    }
+
+    @Test
+    fun theServiceGivesEachStartOfItsSoundWithItsTime() = runTest {
+        var clock: Duration = 10.seconds
+        val sounds = Sounds(now = { clock })
+        val given: MutableList<Duration> = mutableListOf()
+        val job: Job = backgroundScope.launch { sounds.serviceSoundStarts.collect { given += it } }
+        runCurrent()
+        val buffer: ByteBuffer = ByteBuffer.allocate(640).order(ByteOrder.LITTLE_ENDIAN)
+        for (index in 0 until 320) {
+            buffer.putShort((16_000 * sin(x = 2 * PI * 300.0 * index / 16_000)).toInt().toShort())
+        }
+        sounds.onService(data = buffer.array(), channels = 1, rate = 16_000)
+        runCurrent()
+        // The time is the end of the first step with the sound.
+        assertEquals(expected = listOf(10.seconds), actual = given)
+        clock = 11.seconds
+        sounds.onService(data = buffer.array(), channels = 1, rate = 16_000)
+        runCurrent()
+        assertEquals(expected = 1, actual = given.size)
+        job.cancel()
     }
 
     @Test

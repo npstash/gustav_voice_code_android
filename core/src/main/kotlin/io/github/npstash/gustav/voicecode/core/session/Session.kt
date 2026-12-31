@@ -971,7 +971,7 @@ class Session(
         link.setAttributes(
             attributes = mapOf(
                 AppAttribute.HOLD to holdActive.toString(),
-                AppAttribute.GUARD_ENABLED to (config.guardEnabled?.toString() ?: ""),
+                AppAttribute.GUARD_ENABLED to config.guardEnabled.toString(),
             ),
         )
     }

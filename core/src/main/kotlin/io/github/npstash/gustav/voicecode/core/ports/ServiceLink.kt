@@ -24,7 +24,7 @@ object AppAttribute {
     /** `true`: the service drops its speech. `false`: the service speaks. */
     const val HOLD: String = "voice_code.hold"
 
-    /** `true` or `false`: the guard on or off. No value: the configuration of the service. */
+    /** `true` or `false`: the guard on or off. */
     const val GUARD_ENABLED: String = "voice_code.guard_enabled"
 }
 

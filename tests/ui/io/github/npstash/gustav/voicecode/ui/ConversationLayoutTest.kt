@@ -175,9 +175,9 @@ class ConversationLayoutTest {
 
     /** The view on the screen of a car. */
     @Composable
-    private fun CarContent(commands: CommandsState, guard: String = "off") {
+    private fun CarContent(commands: CommandsState, guard: String = "off", conversation: ConversationState = connected) {
         CarUi(
-            conversation = connected,
+            conversation = conversation,
             commands = commands,
             devices = devices,
             settings = SettingsState(values = listOf(SettingValue(key = ConfigKey.GuardEnabled, value = guard, source = ValueSource.Default, isSet = true))),
@@ -663,11 +663,11 @@ class ConversationLayoutTest {
     /** An area on the screen of a car, in pixels, and the density that the car gives. */
     private data class CarArea(val width: Int, val height: Int, val density: Float)
 
-    private fun showCarArea(area: MutableState<CarArea>) {
+    private fun showCarArea(area: MutableState<CarArea>, conversation: ConversationState = connected) {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(density = area.value.density, fontScale = 1f)) {
                 val size: DpSize = with(LocalDensity.current) { DpSize(width = area.value.width.toDp(), height = area.value.height.toDp()) }
-                Box(modifier = Modifier.requiredSize(size = size)) { CarContent(commands = listed) }
+                Box(modifier = Modifier.requiredSize(size = size)) { CarContent(commands = listed, conversation = conversation) }
             }
         }
     }
@@ -676,11 +676,13 @@ class ConversationLayoutTest {
     @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
     fun theCarViewHasTheSameSizeAtEachResolutionAndDensity() {
         val area: MutableState<CarArea> = mutableStateOf(CarArea(width = 800, height = 480, density = 1f))
-        showCarArea(area = area)
+        // The reply fits on one line in each area: its height gives the size of the text.
+        val reply = "All tests pass now."
+        showCarArea(area = area, conversation = connected.copy(entries = connected.entries.dropLast(n = 1) + connected.entries.last().copy(text = reply)))
         fun shares(): List<Float> = listOf(
             rule.onNodeWithContentDescription(label = "Connection"),
             rule.onNodeWithText(text = "Fix the tests · voice_code_workspace"),
-            rule.onNodeWithText(text = "The tests are correct now", substring = true),
+            rule.onNodeWithText(text = reply),
         ).map { it.fetchSemanticsNode().size.height.toFloat() / area.value.height }
         val expected: List<Float> = shares()
         for (other in listOf(
@@ -696,6 +698,33 @@ class ConversationLayoutTest {
             }
             picture(name = "car_${other.width}x${other.height}_${other.density}")
         }
+    }
+
+    /** The newest reply has more than one line in the area, and each of its lines is visible. */
+    private fun assertNewestReplyIsVisible() {
+        rule.waitForIdle()
+        val reply: SemanticsNode = rule.onNodeWithText(text = "The tests are correct now", substring = true).fetchSemanticsNode()
+        val line: SemanticsNode = rule.onNodeWithText(text = "Correct them").fetchSemanticsNode()
+        assertTrue(reply.size.height > line.size.height * 1.5, "${reply.size}, ${line.size}")
+        assertEquals(expected = reply.size.height.toFloat(), actual = reply.boundsInRoot.height, absoluteTolerance = 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
+    fun theCarViewOpensWithAllLinesOfTheNewestReply() {
+        showCarArea(area = mutableStateOf(CarArea(width = 1192, height = 1056, density = 1f)))
+        assertNewestReplyIsVisible()
+    }
+
+    @Test
+    @Config(qualifiers = "w1920dp-h1080dp-land-mdpi")
+    fun aNewAreaOfTheCarKeepsAllLinesOfTheNewestReplyVisible() {
+        val area: MutableState<CarArea> = mutableStateOf(CarArea(width = 800, height = 480, density = 1f))
+        showCarArea(area = area)
+        rule.waitForIdle()
+        area.value = CarArea(width = 1192, height = 1056, density = 1f)
+        assertNewestReplyIsVisible()
+        picture(name = "car_new_area")
     }
 
     @Test

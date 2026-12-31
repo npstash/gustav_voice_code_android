@@ -15,6 +15,9 @@
 - The button of the guard is red when the guard is on and white when it is off (UI-01).
 - In the car view, the text of a bubble is larger than the rest of the entry (REQ-037).
 
+### Bug fixes
+- The newest entry stays fully visible when the car view gets another area while it is open (UI-01).
+
 ## 0.8.1 — 2026-12-30 — cbdb2217171b
 
 ### Functional changes

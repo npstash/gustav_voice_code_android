@@ -63,6 +63,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.isSpecified
 import io.github.npstash.gustav.voicecode.core.model.AgentState
 import io.github.npstash.gustav.voicecode.core.model.ConnectionState
@@ -93,6 +94,9 @@ private val clockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm"
 
 /** The places in the window of the list and of the text of the spoken entry, from their last layout. */
 private class TextPlace(var listTop: Float = 0f, var top: Float = 0f, var height: Float = 0f)
+
+/** The size and the position of the list in one layout. `atEnd`: the end of the newest entry is visible. */
+private data class ListPlace(val size: IntSize, val count: Int, val first: Int, val offset: Int, val atEnd: Boolean)
 
 /** The part of the height of the frame at which the line that the speech reads stays while the text scrolls. */
 private const val READING_LINE: Float = 1f / 3f
@@ -211,18 +215,31 @@ internal fun Entries(
             }
         }
     }
-    // The list gets less height, e.g. for a new line of the footer: the newest entry stays visible if it was visible.
+    // The list gets another size or its entries get higher, e.g. for a new line of the footer or a new area on the screen
+    // of a car: the end of the newest entry stays visible if it was visible. A scroll and a new entry do not start this.
     LaunchedEffect(listState) {
-        var height: Int = 0
-        var atEnd: Boolean = true
-        snapshotFlow { listState.layoutInfo.viewportSize.height to !listState.canScrollForward }.collect { (newHeight: Int, newAtEnd: Boolean) ->
-            if (atEnd && newHeight < height) {
-                listState.scrollBy(value = (height - newHeight).toFloat())
-                atEnd = !listState.canScrollForward
+        var last: ListPlace? = null
+        snapshotFlow {
+            val info: LazyListLayoutInfo = listState.layoutInfo
+            ListPlace(
+                size = info.viewportSize,
+                count = info.totalItemsCount,
+                first = listState.firstVisibleItemIndex,
+                offset = listState.firstVisibleItemScrollOffset,
+                atEnd = !listState.canScrollForward,
+            )
+        }.collect { place: ListPlace ->
+            val before: ListPlace? = last
+            val sameEntries: Boolean = before != null && before.size != IntSize.Zero && before.count == place.count
+            val scrolled: Boolean = before != null && before.size == place.size && (before.first != place.first || before.offset != place.offset)
+            if (before != null && before.atEnd && !place.atEnd && sameEntries && !scrolled) {
+                while (listState.canScrollForward && listState.scrollBy(value = place.size.height.toFloat()) > 0f) {
+                    // Each step measures the entries that it shows.
+                }
+                last = place.copy(first = listState.firstVisibleItemIndex, offset = listState.firstVisibleItemScrollOffset, atEnd = !listState.canScrollForward)
             } else {
-                atEnd = newAtEnd
+                last = place
             }
-            height = newHeight
         }
     }
     val panel: BoxLook = Design.ConversationPanel.look

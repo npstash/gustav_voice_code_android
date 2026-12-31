@@ -6,10 +6,10 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | cbdb2217171b + changes |
-| Version of the app | 0.8.1 |
-| Date of the test run | 2026-12-30 |
-| Build | With the module `car_projection`: the library file of the Gustav Android Auto SDK 0.1.0 was present |
+| Commit | 282285039f9d + changes |
+| Version of the app | 0.8.2 |
+| Date of the test run | 2026-12-31 |
+| Build | With the module `car_projection`: the library file of the Gustav Android Auto SDK 0.2.0 was present |
 
 ## 2. Results
 
@@ -65,6 +65,7 @@ The values are the union of the two test runs: the tests on the JVM and the test
 | `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionCarScreen.kt` | 0 % |
 | `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionCarService.kt` | 0 % |
 | `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ProjectionSource.kt` | 0 % |
+| `car_projection/src/main/kotlin/io/github/npstash/gustav/voicecode/carprojection/ScreenReturn.kt` | 0 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/AppCore.kt` | 99 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/Limits.kt` | 100 % |
 | `core/src/main/kotlin/io/github/npstash/gustav/voicecode/core/access/Access.kt` | 99 % |

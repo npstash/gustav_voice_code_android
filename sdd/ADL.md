@@ -339,3 +339,5 @@
 - 20261229-06 Opus-5.6 58a397b980ff The height of the car view is the height of its screen in the design file; in an area that is too narrow for the buttons, the width gives the scale; the font size setting of Android still applies
 - 20261229-07 Opus-5.6 58a397b980ff The design file has no instance with an own size or opacity, because Figma can drop both; a layer opacity shows the brightness of the dots of a circle in Figma only
 - 20261229-08 Opus-5.6/Nestor 58a397b980ff If the voice is on and the track speech of the service does not come, the app joins again one time; if the track does not come after that, the app stays connected and shows a note
+- 20261231-01 Fable-5.2/Nestor 282285039f9d Each headset and each car keeps the call in the call system; when the call takes the front of the car screen from the car view, the app asks Android Auto to show the car view again
+- 20261231-02 Fable-5.2/Nestor 282285039f9d The app writes the info lines and the warning lines of its log also into a file in its folder for external files

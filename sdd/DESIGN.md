@@ -408,7 +408,7 @@ Module `car_projection` (an Android library module, in the build only with the l
 | Part | Responsibility |
 | --- | --- |
 | car service | The exported service that Android Auto binds to (section 6.1). It names the car screen, and lets the SDK verify the signing certificate of Android Auto before the car view shows. When the service ends, the car view is not visible. |
-| car screen | The car view (REQ-037): it draws `CarUi` of the module `ui` on the area that Android Auto gives, from the states of its source, and sends the actions to its source (section 6.2.3). It sends `ConnectWithoutUnlock` in place of `Connect`. It tells its source when the car view is visible. It holds no logic of the app. |
+| car screen | The car view (REQ-037): it draws `CarUi` of the module `ui` on the area that Android Auto gives, from the states of its source, and sends the actions to its source (section 6.2.3). It sends `ConnectWithoutUnlock` in place of `Connect`. It tells its source when the car view is visible. When the car view loses the front at the start of the call of the app, it asks Android Auto to start the car view again (section 6.1). It holds no logic of the app. |
 
 Module `app` (the Android application module):
 
@@ -521,6 +521,7 @@ Other rules:
   - The call system takes the audio focus for the call of the app. This loss of the focus is no other call. If the focus is still lost 1 s after the end of the call, another app has it.
   - The call system asks the app to hold its call when the user takes another call. The app then ends its own call, and the machine starts a new one after the other call.
   - The user ends the call with a button of the car or of the headset: the port `AudioDevices` gives an item of `hangUps`, and the voice goes off.
+  - Each time the call becomes active, the port `AudioDevices` gives an item of `callStarts`.
   - The phone account of the app has no entries in the call log.
 - A headset, a car and a wired headset use their own microphone. The choice of the microphone applies only with hearing aids and the speaker; the phone records then.
 
@@ -644,6 +645,7 @@ Other rules:
 | Bind | Android Auto binds to the exported car service, from its own app. The service has the action `android.intent.action.MAIN` with the categories `com.google.android.gms.car.category.CATEGORY_PROJECTION` and `CATEGORY_PROJECTION_OEM`. The bind starts the process of the app if it does not run. It starts no activity: the app does not come to the front on the phone. The service does not check which app binds to it. |
 | Check of Android Auto | The app loads code of the Android Auto app that is on the phone. Before the load, it verifies the signing certificate of that app. It trusts the first release certificate of Android Auto, as the current signer or as a part of the proven signing history. If the check fails, the app loads no code and shows no car view. |
 | Car screen | The app draws the car view in its own process, on the area that Android Auto gives it. Android Auto gives the touches of the user and the state of the screen. The car view is visible from the state started until the screen stops, the screen ends or the car service ends. |
+| Return to the front | Android Auto shows its own view of a call when the call of the app starts (REQ-010). If the car view was in front then, the app asks Android Auto to start the car screen of the car service again. Android Auto can ignore the request: the app asks one more time, then stops. |
 
 - The app needs no lock of the phone for this interface (REQ-031). Section 6.2.3 gives the rules.
 - The audio of the app does not use Android Auto: it uses the audio devices of the phone (section 5.1.5).
@@ -664,7 +666,7 @@ Other rules:
 | `ForegroundControl` | Start the foreground service, with the answer if the system refused it; end it; update the notification; set and end the idle state, in which the wake lock is released and the notification says that the app waits | foreground service of `app` |
 | `Permissions` | Ask for the permissions that a connect needs, and give the answers | permissions of `app` |
 | `Clock` | The elapsed time that a change of the date does not change, and a wait | `app`; tests give a fake |
-| `AppLog` | Write a line into the log of the app, with one of three operations: debug, info and warning. `run.sh logcat` prints the log (section 9) | `app`, into the logcat with the tag `VoiceCode` |
+| `AppLog` | Write a line into the log of the app, with one of three operations: debug, info and warning. `run.sh logcat` prints the log (section 9) | `app`, into the logcat with the tag `VoiceCode`. It writes the info lines and the warning lines also into the file `log.txt` in the folder of the app for external files. The file has a maximum size: the file `log.1.txt` holds the lines before it. The lines have no password |
 | `DeviceLock` | If the phone has a lock; ask the user for the lock and give unlocked, or failed with the reason. The request waits until the screen of the app can show the prompt | access of the phone of `app` |
 | `DisconnectAlert` | Play the disconnect sound with the media volume; show the notification of an end with its reason | access of the phone of `app` |
 | `AppExit` | Close the screen of the app; or end the app with its service and its process | access of the phone of `app` |
@@ -846,6 +848,8 @@ The module `app` gives the car view one source. The car view uses `core` only th
 | Sound | The function that gives the latest sound, for the background (REQ-029) |
 | Actions | The action functions of Conversation and of the audio devices |
 | Visible | The car view calls it with true when it is on the car screen, and with false when it goes away. It goes to the access of `core` |
+| Call starts | One item each time the call of the app becomes active (section 5.1.5). The car view uses it for the return to the front (section 6.1) |
+| Log | The port `AppLog` |
 
 The unlock (REQ-031, KF-11):
 
@@ -1402,7 +1406,7 @@ Test phases of `run.sh test`:
 | Jetpack Compose (BOM 2025.10.01), Material 3, Material icons core | App, `ui`, `theme`, `background` | The UI; the icons that the core set has not are vector paths in `ui` |
 | AndroidX Activity Compose 1.11.0 | App, `ui` | The activity with Compose, the back button |
 | Multiplatform Markdown Renderer `com.mikepenz:multiplatform-markdown-renderer-m3` 0.38.1, JetBrains Markdown `org.jetbrains:markdown` 0.7.3 | `ui` | The text of a reply and of a notice as Markdown; the text without the marks for Copy (REQ-017, REQ-028) |
-| Gustav Android Auto SDK 0.1.0, as a library file (section 9) | App, `car_projection` | The interface to Android Auto: the car service, the car screen and the check of the signing certificate. The build uses no other library for this interface |
+| Gustav Android Auto SDK 0.2.0, as a library file (section 9) | App, `car_projection` | The interface to Android Auto: the car service, the car screen, the start of a car screen and the check of the signing certificate. The build uses no other library for this interface |
 | kotlinx.coroutines 1.10.2 | App, `core` | Flows and coroutines |
 | kotlinx.serialization 1.9.0 | App, `core` | JSON of the items and of the configuration |
 | JUnit 4.13.2, kotlin-test, kotlinx-coroutines-test | `core`, `transport`, `ui` | Tests on the JVM |
